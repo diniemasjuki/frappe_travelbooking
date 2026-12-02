@@ -2165,6 +2165,17 @@
 		const tvDir = tvst.sort_dir === -1 ? -1 : 1;
 		const tvView = tvst.view === 'table' ? 'table' : 'grid';
 		const showBk = !!ctx.show_booking_col;
+		// FIX STANDARD (v10.1): kolum boleh pilih — tvst.hide_cols = kunci
+		// kolum tersorok (dropdown Columns dalam toolbar); sel disorok
+		// melalui kelas .tm-hidec-N (CSS travel_manager.css).
+		tvst.hide_cols = Array.isArray(tvst.hide_cols) ? tvst.hide_cols : [];
+		const tvColOrder = ['name', 'nationality',
+			...(showBk ? ['booking'] : []), 'roomcat'];
+		const tvColLabels = { name: __('Traveller'), nationality: __('Document'),
+			booking: __('Booking'), roomcat: __('Reservation') };
+		const tvHideCls = tvColOrder
+			.map((k, i) => (tvst.hide_cols || []).includes(k) ? ` tm-hidec-${i + 2}` : '')
+			.join('');
 		const res = tvSort ? rows.slice().sort((a, b) => {
 			const va = TV_SORTS[tvSort].val(a);
 			const vb = TV_SORTS[tvSort].val(b);
@@ -2331,9 +2342,9 @@
 				title="${esc(__('Sort by') + ' ' + __(label))}">${esc(__(label))}
 				<span class="mba-tv-sort-ico">${arrow}</span></th>`;
 		};
-		const table = `
-			<div class="mba-table-wrap mba-tv-tablewrap"${tvView === 'table' && rows.length ? '' : ' style="display:none;"'}">
-				<table class="mba-table">
+			const table = `
+			<div class="mba-table-wrap mba-tv-tablewrap"${tvView === 'table' && rows.length ? '' : ' style="display:none;"'}>
+				<table class="mba-table${tvHideCls}">
 					<thead><tr>
 						<th class="mba-tv-check"><input type="checkbox" class="mba-tv-checkall"
 							title="${esc(__('Select all rows'))}" aria-label="${esc(__('Select all rows'))}"></th>
@@ -2413,6 +2424,23 @@
 						${unlinkedChk}
 					</div>
 					<div class="mba-tv-toolbar-right">
+						<!-- FIX STANDARD (v10.1): kolum boleh pilih — dropdown
+						     STOK Bootstrap (data-toggle). -->
+						<div class="dropdown tblk-cols">
+							<button type="button" class="btn btn-default btn-xs" data-toggle="dropdown"
+								aria-haspopup="true" aria-expanded="false"
+								title="${esc(__('Choose display columns'))}">
+								${frappe.utils.icon('columns-3', 'sm')} ${frappe.utils.icon('chevron-down', 'sm')}
+							</button>
+							<div class="dropdown-menu tblk-cols-menu">
+								${tvColOrder.map((k) => `
+								<label class="dropdown-item">
+									<input type="checkbox" class="tblk-colcb" data-key="${k}"
+										${(tvst.hide_cols || []).includes(k) ? '' : 'checked'}>
+									<span>${esc(tvColLabels[k])}</span>
+								</label>`).join('')}
+							</div>
+						</div>
 						${useFilters
 							? `<select class="mba-tv-limitsel" title="${esc(__('Rows to show'))}">${ROW_LIMITS.map((n) => `<option value="${n}" ${n === limitN ? 'selected' : ''}>${n === 0 ? __('All rows') : __('{0} rows', [n])}</option>`).join('')}</select>`
 							: limit_options('tv', tvst.limit)}
@@ -2465,6 +2493,17 @@
 		sortBy.wrapper.find('.btn-order')
 			.prop('disabled', !tvSort)
 			.attr('title', tvSort ? sortBy.wrapper.find('.btn-order').attr('title') : __('Guest order has no direction'));
+
+		// FIX STANDARD (v10.1): kolum boleh pilih — checkbox dropdown kolum.
+		// Binding terus pada markup segar (direct binding, bukan delegated).
+		target.find('.tblk-colcb').on('change', function () {
+			const k = $(this).data('key');
+			const set = new Set(tvst.hide_cols || []);
+			if (this.checked) set.delete(k);
+			else set.add(k);
+			tvst.hide_cols = [...set];
+			render_traveller_list(opts);
+		});
 
 		// Butang Download → dropdown espresso framework (frappe.ui.Dropdown).
 		// Item ialah pautan href native — pelayar memproses muat turun

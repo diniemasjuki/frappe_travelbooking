@@ -60,6 +60,7 @@ from travel_booking.api.so_helpers import (
     _compute_payment_status,
     _activate_booking,
     _maybe_auto_invoice_so,
+    sales_person_for_user,
     _resolve_so_currency_and_rate,
     _resolve_cashback_discount_account,
     _safe_date as _safe_transfer_date,
@@ -1026,11 +1027,43 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
         }
         if sales_partner:
             so_payload["sales_partner"] = sales_partner
-        if sales_persons:
-            # Optional — staff dalaman RareCruise yang uruskan booking ni,
-            # boleh lebih dari SATU (customer tambah melalui "+ Add
-            # another" di wizard). Disimpan terus dalam SO's child table
-            # 'Sales Team' sahaja (bukan Booking doctype).
+        # ── ATRIBUSI SALESPERSON (SO.sales_team → diwarisi Sales Invoice) ──
+        # Sumber senarai (urutan keutamaan):
+        #   1. Pilihan eksplisit wizard (sales_persons) — HANYA dipercayai
+        #      bila booking_actor SAH (resolve_booking_actor mengesahkan
+        #      session user betul-betul ber-role on-behalf). Param dari
+        #      Guest/user biasa DIABAikan — elak forgery attribution.
+        #      Staff dalaman boleh pilih lebih dari SATU (customer tambah
+        #      melalui "+ Add another" di wizard).
+        #   2. AUTO: saluran "Staff" (on-behalf oleh staf) → Sales Person
+        #      milik session user — pemetaan standard ERPNext (User →
+        #      Employee.user_id → Sales Person.employee, rujuk
+        #      sales_person_for_user). Coverage penuh walaupun wizard
+        #      tertinggal tick — setiap booking staf mesti beratribusi.
+        # Saluran Direct/Affiliate/B2B tanpa pilihan → SO tanpa sales_team
+        # (memang tiada salesperson terlibat — affiliate dah diatributkan
+        # pada sales_partner di atas).
+        sp_list = []
+        if booking_actor and sales_persons:
+            sp_list = sales_persons
+        if isinstance(sp_list, str):
+            try:
+                sp_list = json.loads(sp_list)
+            except (ValueError, TypeError):
+                sp_list = []
+        sp_list = [sp for sp in (sp_list or []) if sp]  # buang kosong/duplikat
+        sp_list = list(dict.fromkeys(sp_list))
+        if not sp_list:
+            _channel_now = (booking_actor.get("channel") if booking_actor else None) or "Direct"
+            if _channel_now == "Staff":
+                _sp_auto = sales_person_for_user(session_user)
+                if _sp_auto:
+                    sp_list = [_sp_auto]
+        if sp_list:
+            # Disimpan terus dalam SO's child table 'Sales Team' sahaja
+            # (bukan Booking doctype) supaya ERPNext standard — reporting
+            # "Sales Person-wise Transaction Summary" & kopy mapper SO→SI
+            # berfungsi tanpa kod tambahan.
             #
             # NOTA PENTING: ERPNext ENFORCE "Total allocated percentage for
             # sales team should be 100" semasa simpan Sales Order — kita
@@ -1040,21 +1073,15 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
             # semua sales person dipilih — customer tak nampak/isi peratus
             # ni langsung, cuma teknikal untuk penuhi validation ERPNext.
             # Admin boleh edit manual di Desk kemudian kalau nak nisbah lain.
-            sp_list = sales_persons
-            if isinstance(sp_list, str):
-                sp_list = json.loads(sp_list)
-            sp_list = [sp for sp in (sp_list or []) if sp]  # buang kosong/duplikat
-            sp_list = list(dict.fromkeys(sp_list))
-            if sp_list:
-                n = len(sp_list)
-                base_pct = round(100.0 / n, 2)
-                rows = []
-                for i, sp in enumerate(sp_list):
-                    # Baris terakhir dapat baki supaya jumlah TEPAT 100.00
-                    # (elak ralat float, cth 3 orang: 33.33+33.33+33.34=100).
-                    pct = base_pct if i < n - 1 else round(100.0 - base_pct * (n - 1), 2)
-                    rows.append({"sales_person": sp, "allocated_percentage": pct})
-                so_payload["sales_team"] = rows
+            n = len(sp_list)
+            base_pct = round(100.0 / n, 2)
+            rows = []
+            for i, sp in enumerate(sp_list):
+                # Baris terakhir dapat baki supaya jumlah TEPAT 100.00
+                # (elak ralat float, cth 3 orang: 33.33+33.33+33.34=100).
+                pct = base_pct if i < n - 1 else round(100.0 - base_pct * (n - 1), 2)
+                rows.append({"sales_person": sp, "allocated_percentage": pct})
+            so_payload["sales_team"] = rows
         if cashback_percent > 0:
             # CASHBACK — SO kekal GROSS (tiada additional discount). Kelayakan
             # dicatat pada Booking.checkout_method ("Manual Transfer") untuk
@@ -1381,6 +1408,21 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
         "customer_message":     (customer_message or None),
     })
     booking.insert(ignore_permissions=True)
+
+    # ── PIC DALAMAN CUSTOMER (first-writer-wins) ──
+    # Sales Person pertama yang berjaya meng-attribute booking ni menjadi
+    # pemilik akaun Customer di ERPNext (custom_sales_person) — prestasi
+    # jualan boleh dibaca terus dari profil Customer, bukan sekadar SO/SI.
+    # TIDAK menindan nilai sedia ada (customer sedia ada milik salesperson
+    # lain kekal) — admin boleh ubah manual di Desk / tm_customer.
+    # Feature-detect macam rc_display_currency — selamat bila field belum
+    # di-migrate.
+    if (sp_list and customer_name
+            and frappe.get_meta("Customer").has_field("custom_sales_person")
+            and not frappe.db.get_value("Customer", customer_name,
+                                        "custom_sales_person")):
+        frappe.db.set_value("Customer", customer_name, "custom_sales_person",
+                            sp_list[0], update_modified=False)
 
     # SO utama didaftarkan pada REGISTRI Booking.sales_orders ([Nov 2026]
     # menggantikan Sales Order.custom_booking — arah rujukan dibalikkan:

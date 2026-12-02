@@ -4,20 +4,29 @@
 #
 # [Nov 2026] Direktori SEMUA profil traveller (doctype Traveller) untuk
 # admin: senarai datatable (carian SERVER-SIDE — profil dibina dari
-# portal /traveller & booking desk, jumlah auto-bertambah), penapis
+# portal /traveller & booking flow, jumlah auto-bertambah), penapis
 # status/kewarganegaraan/kategori umur, agregat booking (bilangan +
 # booking terkini melalui Booking Reservation.traveller).
 #
+# [v10.1] PENULISAN (arahan pemilik — page traveller kini boleh cipta &
+# sunting profil tanpa borang doctype):
+#   • get_traveller      — profil PENUH + booking berpaut (modal/page).
+#   • create_traveller   — cipta profil (name = ic_number, autoname doctype).
+#   • save_traveller     — simpan medan tersenarai (doc.save penuh).
+#   • delete_traveller   — padam (manager sahaja; ditolak bila booking
+#                          berpaut).
+#   Gerbang: bacaan = 4 role desk; cipta/simpan = Tour Operator / Tour
+#   Manager / System Manager; padam = Tour Manager / System Manager.
+#
 # DOKTRIN (selari customer_admin.py):
 #   • Bacaan = 4 role desk (TRIP_COMMAND_CENTER_ROLES) — profil traveller
-#     membawa PII (emel, telefon, IC, paspport); tiada akses guest.
+#     membawa PII (emel, telefon, IC, pasport); tiada akses guest.
 #   • Agregat SATU panggilan per kumpulan (bukan N+1); cap 1000 + `total`
 #     utk amaran pemotongan (corak get_customers_directory /
 #     get_dates_directory).
-#   • Tiada tulis — direktori bacaan sahaja (mutasi profil kekal melalui
-#     portal /traveller & flow booking sedia ada).
 
 import frappe
+from frappe import _
 from frappe.utils import cint
 
 from travel_booking.api.trip_command_center import (
@@ -25,9 +34,47 @@ from travel_booking.api.trip_command_center import (
 	_check_command_center_roles,
 )
 
+# Penulis profil: operator/manager; Pemadam: pengurusan sahaja.
+_TRAVELLER_WRITE_ROLES = {"System Manager", "Tour Manager", "Tour Operator"}
+_TRAVELLER_DELETE_ROLES = {"System Manager", "Tour Manager"}
+
+# Medan profil yang boleh disunting dari page Travel Manager (doktrin:
+# medan sistem — name/creation/modified/age — TIDAK boleh; status
+# editorial di-gate berasingan kepada pengurusan).
+_EDITABLE_TRAVELLER_FIELDS = [
+	"title", "first_name", "last_name", "gender", "date_of_birth",
+	"ic_number", "passport_no", "passport_expiry", "nationality",
+	"email", "phone",
+	"emergency_contact_name", "emergency_contact_phone",
+	"emergency_contact_relationship",
+	"address_line1", "city", "postcode", "state", "country",
+	"dietary_requirements", "medical_conditions", "wheelchair_assistant",
+	"passport_image", "visa_photo",
+]
+
 
 def _require_traveller_admin():
 	_check_command_center_roles(TRIP_COMMAND_CENTER_ROLES, "Traveller Directory")
+
+
+def _require_traveller_write():
+	_require_traveller_admin()
+	if not (_TRAVELLER_WRITE_ROLES & set(frappe.get_roles())):
+		frappe.throw(_("Only Tour Operator / Tour Manager / System Manager "
+			"can create or edit traveller profiles."), frappe.PermissionError)
+
+
+def _require_traveller_delete():
+	_require_traveller_admin()
+	if not (_TRAVELLER_DELETE_ROLES & set(frappe.get_roles())):
+		frappe.throw(_("Only Tour Manager / System Manager can delete a "
+			"traveller profile."), frappe.PermissionError)
+
+
+def _require_traveller_status_gate():
+	if not (_TRAVELLER_DELETE_ROLES & set(frappe.get_roles())):
+		frappe.throw(_("Changing the traveller status requires Tour Manager "
+			"/ System Manager."), frappe.PermissionError)
 
 
 @frappe.whitelist()
@@ -80,11 +127,14 @@ def get_travellers_directory(search: str = "", status: str = "",
 
 	travellers = frappe.db.sql(f"""
 		SELECT t.name, t.full_name, t.first_name, t.last_name,
-		       t.ic_number, t.passport_no, t.passport_expiry,
+		       t.title, t.ic_number, t.passport_no, t.passport_expiry,
+		       t.passport_image, t.visa_photo,
 		       t.nationality, t.gender, t.date_of_birth, t.age,
 		       t.age_category, t.email, t.phone, t.status, t.creation,
 		       t.emergency_contact_name, t.emergency_contact_phone,
 		       t.emergency_contact_relationship,
+		       t.wheelchair_assistant, t.dietary_requirements,
+		       t.medical_conditions, t.medicine_treatment,
 		       t.address_line1, t.city, t.postcode, t.state, t.country
 		FROM `tabTraveller` t
 		WHERE {where}
@@ -116,3 +166,108 @@ def get_travellers_directory(search: str = "", status: str = "",
 		t["last_booking"] = str(b.last_booking) if b and b.last_booking else None
 
 	return {"travellers": travellers, "total": cint(total)}
+
+
+@frappe.whitelist()
+def get_traveller(name: str) -> dict:
+	"""Profil PENUH SATU traveller (modal maklumat + halaman suntingan,
+	v10.1): semua medan dokumen + booking berpaut (20 terkini)."""
+	_require_traveller_admin()
+	if not frappe.db.exists("Traveller", name):
+		frappe.throw(_("Traveller not found."), frappe.DoesNotExistError)
+
+	doc = frappe.get_doc("Traveller", name)
+	fields = [
+		"name", "status", "title", "first_name", "last_name", "full_name",
+		"ic_number", "gender", "date_of_birth", "age", "age_category",
+		"passport_no", "passport_expiry", "passport_image", "nationality",
+		"email", "phone",
+		"emergency_contact_name", "emergency_contact_phone",
+		"emergency_contact_relationship",
+		"address_line1", "city", "postcode", "state", "country",
+		"dietary_requirements", "medical_conditions", "wheelchair_assistant",
+		"visa_photo", "creation", "modified",
+	]
+	traveller = {f: doc.get(f) for f in fields}
+
+	bookings = frappe.db.sql("""
+		SELECT b.name, b.booking_number, b.trip_title, b.departure_date,
+		       b.status, b.payment_status
+		FROM `tabBooking` b
+		WHERE b.name IN (
+			SELECT booking FROM `tabBooking Reservation` WHERE traveller = %(name)s
+		)
+		ORDER BY b.creation DESC
+		LIMIT 20
+	""", {"name": name}, as_dict=True)
+
+	return {"traveller": traveller, "bookings": bookings}
+
+
+@frappe.whitelist()
+def create_traveller(values: dict) -> dict:
+	"""Cipta profil traveller (v10.1 — butang + New Traveller): medan wajib
+	first_name / last_name / ic_number (name = ic_number, autoname doctype —
+	IC mesti unik). Doc.insert() penuh — validasi & hook doctype berjalan."""
+	_require_traveller_write()
+	values = values or {}
+	for req in ("first_name", "last_name", "ic_number"):
+		if not str(values.get(req) or "").strip():
+			frappe.throw(_("{0} is required.").format(req.replace("_", " ").title()))
+
+	ic = str(values.get("ic_number")).strip()
+	dup = frappe.db.exists("Traveller", ic)
+	if dup:
+		frappe.throw(_("A traveller with this IC Number already exists: {0}").format(dup))
+
+	doc = frappe.new_doc("Traveller")
+	for f in _EDITABLE_TRAVELLER_FIELDS:
+		if f == "status":
+			continue
+		if values.get(f) not in (None, ""):
+			doc.set(f, values.get(f))
+	if not doc.get("full_name"):
+		doc.full_name = " ".join(x for x in (doc.first_name, doc.last_name) if x)
+	doc.insert(ignore_permissions=True)
+	return {"name": doc.name, "full_name": doc.full_name}
+
+
+@frappe.whitelist()
+def save_traveller(name: str, values: dict) -> dict:
+	"""Simpan medan tersenarai SATU traveller (v10.1 — halaman suntingan):
+	doc.save() penuh — validasi & hook doctype berjalan. Status editorial
+	berubah hanya dengan Tour Manager / System Manager."""
+	_require_traveller_write()
+	if not frappe.db.exists("Traveller", name):
+		frappe.throw(_("Traveller not found."), frappe.DoesNotExistError)
+
+	doc = frappe.get_doc("Traveller", name)
+	values = values or {}
+	for f in _EDITABLE_TRAVELLER_FIELDS:
+		if f not in values:
+			continue
+		if f == "status":
+			if values.get("status") and values.get("status") != doc.status:
+				_require_traveller_status_gate()
+				doc.set("status", values.get("status"))
+			continue
+		doc.set(f, values.get(f))
+	doc.save(ignore_permissions=True)
+	return {"name": doc.name, "modified": str(doc.modified)}
+
+
+@frappe.whitelist()
+def delete_traveller(name: str) -> dict:
+	"""Padam SATU traveller (v10.1 — pengurusan sahaja): DITOLAK bila
+	Booking Reservation masih berpaut (pengguna diarah reassign dahulu)."""
+	_require_traveller_delete()
+	if not frappe.db.exists("Traveller", name):
+		frappe.throw(_("Traveller not found."), frappe.DoesNotExistError)
+
+	linked = frappe.db.count("Booking Reservation", {"traveller": name})
+	if linked:
+		frappe.throw(_("{0} booking reservation(s) still link to this "
+			"traveller — reassign them before deleting.").format(linked))
+
+	frappe.delete_doc("Traveller", name, ignore_permissions=True)
+	return {"deleted": name}

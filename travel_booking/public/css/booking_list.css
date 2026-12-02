@@ -1,47 +1,61 @@
 /* travel_booking/public/css/booking_list.css
-   Gaya paket generik senarai booking — window.TravelBookingBookingList
-   (public/js/booking_list.js). Kelas prefix .tblk-* — sendiri
-   berkertas (tidak bersandar CSS page pengguna), rupa selari jadual
-   desk frappe (selari .mba-table / .mtb-table).
+   KOMPONEN SENARAI RUJUKAN — gaya paket TravelBookingBookingList
+   (public/js/booking_list.js) DAN senarai generik tmDataTable (page
+   travel-manager, tm_shared.js). Kelas prefix .tblk-* — sendiri
+   berkertas (tidak bersandar CSS page pengguna).
 
-   Elemen selari pakej senarai traveller (manage_booking_app): jalur
-   ringkasan (.tblk-summary), toolbar konsep sama — (1) carian + group
-   date (batch) + butang Filter, (2) panel penapis dinamik (.tblk-cf,
-   ditogol butang Filter), (3) kiri: Bulk Edit + Bulk Delete (icon) ·
-   kanan: bilangan baris + Download + Order By — checkbox bulk edit
-   (.tblk-check), butang call/WA kolum Customer (.tblk-contact-icon),
-   muat turun (.tblk-dl), header jadual boleh sort (.tblk-sort).
+   v10 (Nov 2026): SEMUA warna ialah token Frappe Espresso kanikal
+   (--surface-* / --ink-* / --outline-*) — bertema light & dark secara
+   automatik, tiada warna literal dan tiada fallback #… pada var().
+   Badge status guna komponen stok Frappe .es-badge (tiada .tblk-badge).
+   v10.1: kumpulan .tm-dt-* page travel-manager DIGABUNG ke sini — senarai
+   generik tmDataTable emit kelas .tblk-* SAHAJA; yang duplikasi stok
+   dibuang (warna teks → .text-muted/.text-ink-*, dropdown kolum →
+   .dropdown Bootstrap, lebar select → utiliti .w-auto, susun atur toolbar
+   → utiliti d-flex/gap-*).
+   FAIL INI DIMUATKAN MELALUI hooks.py app_include_css — SETIAP kali fail
+   ini diubah, NAIKKAN nilai ?v= dalam hooks.py (nginx cache setahun).
 
-   Paparan: media query — kad pada telefon, jadual pada desktop; kelas
-   .tblk-view-table pada root memaksa jadual untuk page tanpa kad. */
+   Susun atur (rujukan pemilik — semua senarai/direktori mengikutnya):
+     .tblk-section-title + .tblk-count-pill   tajuk + kiraan
+     .tblk-summary                            jalur ringkasan pendek
+     .tblk-toolbar                            carian + Filter + panel penapis
+     .tblk-cards (telefon) / .tblk-table-wrap > .tblk-table (desktop)
+     .tblk-showing                            bilangan dipapar + Load more
+
+   Paparan: media query — kad pada telefon (<992px), jadual pada desktop
+   (≥992px); kelas .tblk-view-table pada root memaksa jadual untuk page
+   tanpa kad. */
 
 .tblk-root { min-height: 40px; }
 
-.tblk-muted { color: var(--text-muted); }
-.tblk-danger { color: var(--red-600, #e05252) !important; }
-.tblk-success { color: var(--green-600, #1a7a1a) !important; }
+/* Warna teks status — UTILITI STOK (v10.1): text-muted (Bootstrap, bertema)
+   & .text-ink-red-6 / .text-ink-green-7 (Frappe). Kelas .tblk-muted/
+   .tblk-danger/.tblk-success DIBUANG daripada CSS & markup. */
 
 .tblk-loading {
 	padding: 24px 16px;
 	text-align: center;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 }
 
 .tblk-empty {
 	padding: 24px 16px;
 	text-align: center;
-	color: var(--text-muted);
-	border: 1px dashed var(--border-color);
-	border-radius: 8px;
+	color: var(--ink-gray-6);
+	border: 1px dashed var(--outline-gray-3);
+	border-radius: var(--radius);
 	margin: 8px 0;
 }
 
 /* ── Tajuk seksyen + pill kiraan ── */
 .tblk-section-title {
-	font-size: 14px;
-	font-weight: 600;
+	font-size: var(--text-base);
+	font-weight: var(--font-weight-semibold);
+	color: var(--ink-gray-9);
 	margin: 4px 0 10px;
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
 }
@@ -49,17 +63,16 @@
 	display: inline-block;
 	min-width: 20px;
 	padding: 1px 7px;
-	border-radius: 999px;
-	background: var(--control-bg, var(--bg-color));
-	color: var(--text-muted);
-	font-size: 11px;
-	font-weight: 600;
+	border-radius: var(--radius-full, 999px);
+	background: var(--surface-gray-2);
+	color: var(--ink-gray-6);
+	font-size: calc(var(--text-xs) - 1px);
+	font-weight: var(--font-weight-semibold);
 	text-align: center;
 }
 
-/* ── Jalur ringkasan pendek — 3 KOLUM: (1) Bookings / Pax, (2) Rooms /
-   Pending Docs, (3) Collected % + Balance Due (kanan, berwarna ikut
-   tahap). Mirror .mba-tv-summary pakej traveller. ── */
+/* ── Jalur ringkasan pendek — kumpulan item dipisah pemisah menegak,
+   kanan: Collected % (berwarna ikut tahap). ── */
 .tblk-summary {
 	display: flex;
 	flex-wrap: wrap;
@@ -68,13 +81,15 @@
 	justify-content: flex-start;
 	margin: 0 0 8px;
 	padding: 8px 12px;
-	font-size: 11.5px;
-	color: var(--text-muted);
-	background: #fdfdee;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius, 6px);
+	font-size: var(--text-sm);
+	color: var(--ink-gray-6);
+	/* v10.1 (arahan pemilik): tiada latar — jalur telus di atas latar page;
+	   sempadan & radius dikekalkan sebagai penanda seksyen. */
+	background: transparent;
+	border: 1px solid var(--outline-gray-2);
+	border-radius: var(--radius);
 }
-.tblk-summary b { color: var(--text-color); }
+.tblk-summary b { color: var(--ink-gray-8); }
 .tblk-sum-col {
 	display: flex;
 	flex-direction: column;
@@ -84,36 +99,24 @@
 .tblk-sum-sep {
 	width: 1px;
 	align-self: stretch;
-	background: var(--border-color, #d1d8dd);
+	background: var(--outline-gray-3);
 }
 .tblk-sum-col--end {
 	margin-left: auto;
 	align-items: flex-end;
 }
-.tblk-sum-ready { font-weight: 600; color: var(--text-color); }
-.tblk-sum-ready b { font-size: 13px; }
-.tblk-sum-ready--good b { color: var(--bs-success, #22a05a); }
-.tblk-sum-ready--warn b { color: var(--bs-warning, #d18f00); }
-.tblk-sum-ready--bad b { color: var(--bs-danger, #d33); }
+.tblk-sum-ready { font-weight: var(--font-weight-semibold); color: var(--ink-gray-8); }
+.tblk-sum-ready b { font-size: var(--text-base); }
+.tblk-sum-ready--good b { color: var(--ink-green-7); }
+.tblk-sum-ready--warn b { color: var(--ink-yellow-7); }
+.tblk-sum-ready--bad b { color: var(--ink-red-6); }
 
 /* ── Toolbar tapisan — susunan BARIS (block flow): setiap seksyen satu
-   baris penuh sendiri, TIDAK dalam line yang sama —
-   (1) carian + butang Filter,  (2) panel penapis dinamik .tblk-cf bila
-   dibuka (panel box penuh),  (3) baris tapisan standard. ── */
-.tblk-toolbar {
-	position: relative;
-	margin-bottom: 10px;
-}
-/* Baris 1 — carian (dengan butang ✕) + butang Filter, SATU baris penuh.
-   Kotak carian mengisi ruang yang tinggal; butang kekal di hujung kanan. */
-.tblk-toolbar-top {
-	display: flex;
-	width: 100%;
-	gap: 6px;
-	align-items: center;
-	flex-wrap: wrap;
-	margin-bottom: 6px;
-}
+   baris penuh sendiri — (1) carian + butang Filter, (2) panel penapis
+   dinamik .tblk-cf bila dibuka, (3) baris tapisan standard.
+   v10.1: susun atur kontena guna UTILITI stok dalam markup (d-flex, gap,
+   flex-wrap, margin) — kelas .tblk-toolbar* kekal sebagai penanda seksyen
+   SAHAJA (tiada CSS custom di sini lagi). ── */
 /* Pembungkus kotak carian — PAKEJ STANDARD TravelBookingSearchBox
    (markup .mba-searchwrap; gaya asas dalam search_box.css global).
    Selector bawah hanya saiz tempatan + ketinggian input pakej ini;
@@ -122,36 +125,26 @@
 .tblk-searchwrap .tblk-search {
 	width: 100%;
 	height: 28px;
-	font-size: 12px;
+	font-size: var(--text-sm);
 	padding-right: 26px;
 }
-.tblk-toolbar-top > .mba-searchwrap { flex: 1 1 200px; min-width: 160px; }
+.tblk-tt-row1 > .mba-searchwrap { flex: 1 1 200px; min-width: 160px; }
+/* Butang bulk (toolbarLeft) — label sentiasa satu baris. */
+.tblk-toolbar-left .btn { white-space: nowrap; }
 
-.tblk-toolbar-row {
-	display: flex;
-	gap: 6px;
-	align-items: center;
-	justify-content: space-between;
-	flex-wrap: wrap;
+/* Select baris atas (penapis) — form-control-sm stok; flex ikut breakpoint:
+   telefon dua selaris, desktop lebar tetap (bukan width:100%). */
+@media (max-width: 575.98px) {
+	.tblk-tt-row1 select { flex: 1 1 calc(50% - 6px); max-width: none; }
 }
-.tblk-toolbar-left,
-.tblk-toolbar-right {
-	display: inline-flex;
-	gap: 6px;
-	align-items: center;
-	flex-wrap: wrap;
-}
-.tblk-toolbar-right select {
-	height: 28px;
-	font-size: 12.5px;
-	min-width: 90px;
-	max-width: 220px;
+@media (min-width: 576px) {
+	.tblk-tt-row1 select { flex: 0 1 180px; width: auto; min-width: 140px; max-width: 220px; }
 }
 
 /* ── Baris 2 — Panel penapis dinamik: PANEL BOX penuh pada SATU baris
    sendiri di bawah baris carian (bukan inline dengannya). DALAM aliran
    dokumen — bila dibuka ia menolak result ke bawah dan tutup kembali
-   menariknya. Mirror .mba-cf pakej traveller. ── */
+   menariknya. ── */
 .tblk-cf {
 	display: flex;
 	flex-direction: column;
@@ -160,85 +153,56 @@
 	gap: 6px;
 	padding: 8px;
 	margin: 0 0 6px;
-	border: 1px solid var(--border-color, #d1d8dd);
-	border-radius: var(--border-radius, 6px);
-	background: var(--card-bg, var(--control-bg, var(--bg-color, #f8f8f8)));
+	border: 1px solid var(--outline-gray-2);
+	border-radius: var(--radius);
+	background: var(--surface-base);
 }
 .tblk-cf-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 /* Pemilih medan — input autocomplete (datalist semua medan Booking + Customer) */
-.tblk-cf-field-input { height: 28px; font-size: 12.5px; flex: 1 1 220px; max-width: 340px; }
-.tblk-cf-value { height: 28px; font-size: 12.5px; flex: 1 1 160px; max-width: 260px; }
+.tblk-cf-field-input { height: 28px; font-size: var(--text-sm); flex: 1 1 220px; max-width: 340px; }
+.tblk-cf-value { height: 28px; font-size: var(--text-sm); flex: 1 1 160px; max-width: 260px; }
 /* Julat Min–Max — medan nombor/currency/tarikh (bukan input nilai tunggal) */
 .tblk-cf-range { display: inline-flex; align-items: center; gap: 4px; flex: 1 1 160px; max-width: 260px; }
-.tblk-cf-range input { height: 28px; font-size: 12.5px; min-width: 0; flex: 1; }
-.tblk-cf-sep { opacity: 0.6; font-size: 12px; }
+.tblk-cf-range input { height: 28px; font-size: var(--text-sm); min-width: 0; flex: 1; }
+.tblk-cf-sep { opacity: 0.6; font-size: var(--text-sm); }
 .tblk-cf-del { padding: 3px 8px; line-height: 1; }
 .tblk-cf-actions { display: flex; gap: 6px; align-items: center; }
 /* Mod gabungan baris AND | OR — pasangan butang kecil (aktif = tertekan) */
 .tblk-cf-match { display: inline-flex; gap: 0; align-items: center; margin-left: auto; }
-.tblk-cf-match-lbl { font-size: 11.5px; margin-right: 4px; opacity: 0.75; }
+.tblk-cf-match-lbl { font-size: var(--text-sm); margin-right: 4px; opacity: 0.75; }
 .tblk-cf-match-btn { padding: 3px 10px; line-height: 1; font-weight: 500; }
-.tblk-cf-match-btn.active { background: var(--btn-default-bg, #e2e6e9); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12); }
-.tblk-cf-match .tblk-cf-match-btn:first-of-type { border-radius: var(--border-radius, 4px) 0 0 var(--border-radius, 4px); }
-.tblk-cf-match .tblk-cf-match-btn:last-of-type { border-radius: 0 var(--border-radius, 4px) var(--border-radius, 4px) 0; border-left: 0; }
+.tblk-cf-match-btn.active { background: var(--surface-gray-4); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12); }
+.tblk-cf-match .tblk-cf-match-btn:first-of-type { border-radius: var(--radius) 0 0 var(--radius); }
+.tblk-cf-match .tblk-cf-match-btn:last-of-type { border-radius: 0 var(--radius) var(--radius) 0; border-left: 0; }
 
-/* Select baris atas (group date — batch sahaja, slot extras traveller) */
-.tblk-toolbar-top select {
-	height: 28px;
-	font-size: 12.5px;
-	max-width: 220px;
-}
-
-/* ── Butang call / WhatsApp kecil dalam kolum Customer (mirror
-   .mba-contact-icon pakej traveller — piawai sama: ikon xs, jajar kanan) ── */
+/* ── Butang call / WhatsApp kecil dalam kolum Customer ── */
 .tblk-contact-icon {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	width: 18px;
 	height: 18px;
-	border-radius: var(--border-radius);
-	color: var(--text-muted);
+	border-radius: var(--radius);
+	color: var(--ink-gray-6);
 	text-decoration: none !important;
 	vertical-align: middle;
 	transition: background 0.12s, color 0.12s;
 }
 .tblk-contact-icon .icon { width: 12px; height: 12px; vertical-align: middle; }
 .tblk-contact-icon:hover {
-	background: var(--control-bg, var(--bg-color));
-	color: var(--text-color);
+	background: var(--surface-gray-2);
+	color: var(--ink-gray-8);
 }
-.tblk-contact-icon--wa { color: var(--green-600, #1a7a1a); }
-.tblk-contact-icon--wa:hover { background: var(--green-100, #e8f8e8); }
+.tblk-contact-icon--wa { color: var(--ink-green-7); }
+.tblk-contact-icon--wa:hover { background: var(--surface-green-2); }
+/* Baris telefon & ikon kenalan — susun atur guna UTILITI stok dalam markup
+   (d-flex/gap-1.5/ms-auto); .tblk-contact-line/.tblk-contact-acts kekal
+   sebagai penanda sahaja (tiada CSS custom). */
 
-/* Baris telefon piawai — no. telefon kiri, ikon kenalan jajar kanan
-   (mirror .mba-contact-line page Manage Booking App) */
-.tblk-contact-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.tblk-contact-acts { margin-left: auto; display: inline-flex; gap: 2px; flex: 0 0 auto; }
+/* ── Muat turun + Order By (toolbar kanan) — susun atur utiliti stok
+   (d-inline-flex); .tblk-dl/.tblk-dl-label/.tblk-sortby = hook JS sahaja. */
 
-/* ── Muat turun + Order By (toolbar kanan) ── */
-.tblk-dl { display: inline-flex; }
-.tblk-dl-btn .icon { vertical-align: middle; }
-.tblk-sortby { display: inline-flex; }
-
-/* ── Badge status ── */
-.tblk-badge {
-	display: inline-block;
-	padding: 1px 7px;
-	border-radius: 999px;
-	font-size: 11px;
-	font-weight: 600;
-	line-height: 1.6;
-	white-space: nowrap;
-}
-.tblk-badge--green  { background: var(--green-100, #e8f8e8);  color: var(--green-700, #1a7a1a); }
-.tblk-badge--blue   { background: var(--blue-100, #e3edfc);   color: var(--blue-700, #235bd8); }
-.tblk-badge--orange { background: var(--orange-100, #fdeee0); color: var(--orange-700, #b75404); }
-.tblk-badge--yellow { background: var(--yellow-100, #fdf6dd); color: var(--yellow-800, #8a6d0b); }
-.tblk-badge--red    { background: var(--red-100, #fde8e8);    color: var(--red-700, #c0392b); }
-.tblk-badge--gray   { background: var(--gray-200, #ececec);   color: var(--gray-700, #666); }
-
-/* ── Kad booking (telefon / togol paparan) ── */
+/* ── Kad senarai (telefon / togol paparan) ── */
 .tblk-cards {
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -246,77 +210,80 @@
 	margin-bottom: 10px;
 }
 .tblk-bkcard {
-	border: 1px solid var(--border-color);
-	border-radius: 8px;
+	border: 1px solid var(--outline-gray-2);
+	border-radius: var(--radius);
 	padding: 10px 12px;
-	background: var(--card-bg);
+	background: var(--surface-base);
 	cursor: pointer;
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
+	/* rentetan panjang (nama trip, emel) pecah dan tidak menolak kad */
+	min-width: 0;
+	overflow-wrap: anywhere;
 }
-.tblk-bkcard:hover { border-color: var(--gray-400, #d0d0d0); }
+.tblk-bkcard:hover { border-color: var(--outline-gray-4); }
 .tblk-bkcard-top {
 	display: flex;
 	justify-content: space-between;
 	align-items: center;
 	gap: 8px;
 }
-.tblk-bkcard-no { font-weight: 700; font-size: 13px; overflow-wrap: anywhere; }
-.tblk-bkcard-badges { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.tblk-bkcard-no { font-weight: var(--font-weight-bold); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.tblk-bkcard-badges { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; justify-content: flex-end; flex-shrink: 0; }
 .tblk-bkcard-cust { font-weight: 500; }
-.tblk-bkcard-meta { color: var(--text-muted); font-size: 12px; }
+.tblk-bkcard-meta { color: var(--ink-gray-6); font-size: var(--text-xs); }
 .tblk-bkcard-foot {
 	display: flex;
 	justify-content: space-between;
 	align-items: center;
 	gap: 8px;
-	font-size: 12px;
+	font-size: var(--text-xs);
 }
 .tblk-bkcard-foot > span:last-child { text-align: right; }
 
-/* ── Jadual booking (desktop / togol paparan) ── */
+/* ── Jadual senarai (desktop / togol paparan) ── */
 .tblk-table-wrap {
 	overflow-x: auto;
 }
 .tblk-table {
 	width: 100%;
 	border-collapse: collapse;
-	background: var(--card-bg);
-	font-size: 12.5px;
+	background: var(--surface-base);
+	font-size: var(--text-sm);
 }
 .tblk-table th, .tblk-table td {
-	border-bottom: 1px solid var(--border-color);
+	border-bottom: 1px solid var(--outline-gray-1);
 	padding: 8px 10px;
 	text-align: left;
 	vertical-align: top;
 }
 .tblk-table thead th {
-	font-size: 11px;
+	font-size: var(--text-xs);
 	text-transform: uppercase;
 	letter-spacing: 0.4px;
-	color: var(--text-muted);
-	background: var(--control-bg, var(--bg-color));
+	color: var(--ink-gray-6);
+	background: var(--surface-gray-2);
 	white-space: nowrap;
 	position: sticky;
 	top: 0;
+	z-index: 3;
 }
 .tblk-table .num { text-align: right; white-space: nowrap; }
 .tblk-table tbody tr { cursor: pointer; }
-.tblk-table tbody tr:hover { background: var(--control-bg, var(--bg-color)); }
+.tblk-table tbody tr:hover { background: var(--surface-gray-2); }
 .tblk-table tfoot td {
-	font-weight: 600;
-	border-top: 2px solid var(--border-color);
-	background: var(--card-bg);
+	font-weight: var(--font-weight-semibold);
+	border-top: 2px solid var(--outline-gray-2);
+	background: var(--surface-base);
 }
-.tblk-tfoot-label { color: var(--text-muted); font-weight: 400 !important; }
+.tblk-tfoot-label { color: var(--ink-gray-6); font-weight: var(--font-weight-regular) !important; }
 
-/* Header jadual boleh sort (klik → sort, klik lagi → tukar arah) —
-   mirror .mba-tv-sort pakej traveller. */
+/* Header jadual boleh sort (klik → sort, klik lagi → tukar arah) */
 .tblk-sort { cursor: pointer; user-select: none; white-space: nowrap; }
-.tblk-sort:hover { background: var(--gray-100, #f0f0f0); }
+.tblk-sort:hover { background: var(--surface-gray-3); }
 .tblk-sort-ico { opacity: 0.5; font-size: 10px; margin-left: 2px; }
-.tblk-sort.is-sorted .tblk-sort-ico { opacity: 1; color: var(--brand-primary, var(--blue-500, #4f7bfd)); }
+.tblk-sort.is-sorted .tblk-sort-ico { opacity: 1; color: var(--ink-blue-8); }
 
 /* Kolum checkbox bulk edit/download (jadual + kad) — sempit, tengah. */
 .tblk-check {
@@ -329,8 +296,8 @@
 
 .tblk-cell-main { font-weight: 500; }
 .tblk-cell-sub {
-	color: var(--text-muted);
-	font-size: 11px;
+	color: var(--ink-gray-6);
+	font-size: calc(var(--text-xs) - 1px);
 	margin-top: 2px;
 	white-space: nowrap;
 }
@@ -340,15 +307,92 @@
 
 .tblk-msg-btn {
 	padding: 2px 4px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 }
-.tblk-msg-btn:hover { color: var(--text-color); }
+.tblk-msg-btn:hover { color: var(--ink-gray-8); }
 .tblk-msg-body { max-width: 480px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* ── Dialog Bulk Edit (mirror .mba-tvbulk pakej traveller) ── */
+/* ── Dialog Bulk Edit ── */
 .tblk-bulk { padding: 4px 2px; }
-.tblk-bulk-meta { font-size: 12px; color: var(--text-muted); margin: 6px 0; }
+.tblk-bulk-meta { font-size: var(--text-xs); color: var(--ink-gray-6); margin: 6px 0; }
 .tblk-bulk-actions { display: flex; gap: 8px; }
+
+/* ══ Senarai generik (tmDataTable, page travel-manager) ══
+   v10.1: kelas .tm-dt-* DIBUANG — semua kelas di sini ialah .tblk-*;
+   yang duplikasi stok diganti terus (dropdown kolum → .dropdown Bootstrap,
+   lebar select saiz halaman → utiliti .w-auto, warna → utiliti stok). */
+
+/* Baris & kad senarai STATIK — klik dikawal kelas .pointer pemanggil
+   (berbeza dengan senarai booking, yang setiap baris membuka order). */
+.tblk-table.tblk-static tbody tr { cursor: default; }
+.tblk-table.tblk-static tbody tr:hover { background: transparent; }
+.tblk-table.tblk-static tbody tr.pointer { cursor: pointer; }
+.tblk-table.tblk-static tbody tr.pointer:hover,
+.tblk-bkcard.tblk-static.pointer:hover { background: var(--surface-gray-1); }
+.tblk-bkcard.tblk-static { cursor: default; }
+.tblk-bkcard.tblk-static.pointer { cursor: pointer; }
+
+/* Kad generik (tiada opts.card) — tajuk + grid label→nilai daripada
+   lajur jadual. */
+.tblk-bkcard-title {
+	min-width: 0;
+	font-size: var(--text-sm);
+	font-weight: var(--font-weight-medium);
+	overflow-wrap: anywhere;
+}
+.tblk-bkcard-title > b { font-weight: var(--font-weight-bold); }
+.tblk-kv {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: 2px 10px;
+	font-size: var(--text-sm);
+}
+.tblk-kv-label {
+	color: var(--ink-gray-6);
+	font-size: var(--text-xs);
+	white-space: nowrap;
+}
+.tblk-kv-val { min-width: 0; overflow-wrap: anywhere; }
+/* Nilai tanpa label (header lajur kosong — cth. butang aksi) — rentang
+   penuh grid, jajar kanan seperti lajur asal. */
+.tblk-kv-val--full {
+	grid-column: 1 / -1;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 4px;
+}
+
+/* Kepala kumpulan (opts.groupOf) dalam paparan kad — rentangan penuh
+   grid; kelas/data-* baris header jadual dibawa sekali (butang lipat
+   handler delegated kekal berfungsi). */
+.tblk-group-head {
+	grid-column: 1 / -1;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 4px 0 2px;
+	padding: 6px 10px;
+	background: var(--surface-gray-2);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
+	font-size: var(--text-sm);
+	font-weight: var(--font-weight-semibold);
+	color: var(--ink-gray-8);
+}
+
+/* Kolum tersorok (column-toggle) — nth <td> / thead dibuang markup. */
+.tblk-colhide { display: none !important; }
+
+/* Dropdown KOLUM — komponen STOK Bootstrap (.dropdown/.dropdown-menu +
+   data-toggle): item = label checkbox jajar mendatar. */
+.tblk-cols-menu .dropdown-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	cursor: pointer;
+}
 
 /* ── Footer showing + ringkas (paparan kad) ── */
 .tblk-showing {
@@ -357,13 +401,13 @@
 	align-items: center;
 	gap: 8px;
 	padding: 8px 2px;
-	color: var(--text-muted);
-	font-size: 12px;
+	color: var(--ink-gray-6);
+	font-size: var(--text-xs);
 }
 .tblk-tab-total {
 	padding: 8px 2px;
-	color: var(--text-muted);
-	font-size: 12px;
+	color: var(--ink-gray-6);
+	font-size: var(--text-xs);
 }
 
 /* ── Root .tblk-view-table — page tanpa kad (show_cards:false) memaksa
@@ -373,7 +417,9 @@
 .tblk-root.tblk-view-table .tblk-table-wrap { display: block; }
 .tblk-root.tblk-view-table .tblk-tab-total { display: none; }
 
-/* Telefon (<992px): kad sahaja; desktop (≥992px): jadual menggantikan kad. */
+/* Telefon (<992px): kad sahaja; desktop (≥992px): jadual menggantikan kad.
+   992px = breakpoint lg Bootstrap — serasi frappe.is_mobile()/isDesktop()
+   pakej booking. */
 @media (max-width: 991.98px) {
 	.tblk-cards { display: grid; }
 	.tblk-table-wrap { display: none; }

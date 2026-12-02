@@ -59,16 +59,16 @@
 					<td>${esc(r.age_option || 'General')}</td>
 					<td>${esc(r.selection_mode || '-')}</td>
 					<td>${r.mandatory
-						? '<span class="text-danger font-weight-bold">Required</span>'
+						? '<span class="text-ink-red-6 font-weight-bold">Required</span>'
 						: '<span class="text-extra-muted">Optional</span>'}</td>
 					<td>${r.qty || 1}</td>
 				</tr>`).join('');
 			// [Nov 2026] Seksyen BETA — badge (BETA) pada tajuk; butang Edit
 			// DEFAULT di hujung KANAN (ml-auto) tanpa kapsyen lain.
 			const compCard = card(12, `📦 DEFAULT PRODUCTS & COMPONENTS (${defComps.length})
-				<span class="badge badge-warning text-uppercase font-weight-bold"
+				<span class="es-badge text-uppercase font-weight-bold" data-theme="amber"
 					style="font-size:10px;letter-spacing:.5px">BETA</span>
-				<button class="btn btn-xs btn-primary ml-auto tm-edit-defcomp">Edit Defaults</button>`,
+				<button class="btn btn-xs btn-default ml-auto tm-edit-defcomp">Edit Defaults</button>`,
 				defComps.length
 					? `<div id="tm-dir-comp-scroll" class="overflow-auto">${tmTable(
 						['Type', 'Reference', 'For', 'Selection', 'Required', 'Qty'], defCompRows)}</div>`
@@ -91,8 +91,9 @@
 				const code = d.schedule_code || d.cruise_schedule || '';
 				if (!code)
 					return '<span class="text-extra-muted">—</span>';
-				return `<span class="badge badge-light text-monospace"
-					style="border:1px solid var(--border-color,#e2e2e2)">${esc(code)}</span>`;
+				// Badge stok .es-badge (sempadan & latar bertema) — menggantikan
+				// badge Bootstrap + border inline lama (v10).
+				return `<span class="es-badge text-monospace" data-theme="gray">${esc(code)}</span>`;
 			};
 			const dateRowHtml = (d) => `
 				<tr class="tm-date-row pointer" data-date="${esc(d.name)}"
@@ -106,10 +107,10 @@
 					<td class="text-center">${d.sold_pax || 0}</td>
 					${isCruiseTrip ? `<td>${schedChip(d)}</td>` : ''}
 				</tr>`;
-			const dateCard = card(12, `🗓️ TRAVEL DATES & OFFERS (${dateList.length} tarikh · ${totalOffers} offers)
-				<button class="btn btn-xs btn-primary ml-auto tm-new-date">+ New Travel Date</button>`,
-				dateList.length ? '<div id="tm-dates-dt"></div>'
-					: '<p class="text-muted small">No travel dates yet — create one.</p>');
+			// v10.1 (arahan pemilik): senarai tarikh GUNA tblk-section-title —
+			// tajuk + pill kiraan + butang aksi DALAM tajuk (btn-default);
+			// tiada kad pembungkus (sama seperti semua direktori page ini).
+			const dateCard = '<div id="tm-dates-dt"></div>';
 
 			// [Nov 2026] SALES FOR THIS TRIP dipindahkan ke halaman
 			// trip/<trip>/sales (load_trip_sales) — panel & wiring dihapus.
@@ -143,15 +144,26 @@
 				default_components_dialog(trip, links, () => load_trip_directory(trip)));
 			// Datatable TRAVEL DATES — carian/penapis/pagination client-side,
 			// susunan tarikh berlepas (server dah asc; sortVal pastikan).
-			// footer: true — select "Per page" & pagination hidup dalam
-			// card-footer kad (bukan inline bawah jadual; Nov 2026).
-			if (dateList.length) {
-				tmDataTable('#tm-dates-dt', dateList, {
-					footer: true,
-					pageSize: 10,
-					searchPlaceholder: 'Search departure / schedule…',
-					filterLabel: 'All statuses',
-					emptyMsg: 'No travel dates match.',
+			// Tajuk seksi + kiraan + butang utama DALAM tajuk (v10.1).
+			tmDataTable('#tm-dates-dt', dateList, {
+				title: `🗓️ Travel Dates & Offers <span class="text-muted text-small">· ${totalOffers} offer${totalOffers === 1 ? '' : 's'}</span>`,
+				countId: 'tm-dir-date-count',
+				actions: `<button type="button" class="btn btn-default btn-sm tm-new-date">+ New Travel Date</button>`,
+				persistKey: 'tm-dir-cols',
+				sortable: [
+					{ key: 'dep', val: (d) => d.departure_date || '' },
+					{ key: 'ret', val: (d) => d.return_date || '' },
+					{ key: 'cat', val: (d) => (d.trip_category || '').toLowerCase() },
+					{ key: 'status', val: (d) => d.status || '' },
+					{ key: 'pax', val: (d) => d.sold_pax || 0 },
+					...(isCruiseTrip ? [{ key: 'sched',
+						val: (d) => d.schedule_code || d.cruise_schedule || '' }] : []),
+				],
+				footer: true,
+				pageSize: 10,
+				searchPlaceholder: 'Search departure / schedule…',
+				filterLabel: 'All statuses',
+				emptyMsg: 'No travel dates yet — create one.',
 					// Pax — center (header + sel; Nov 2026). Category — master
 					// Trip Category (Nov 2026, arahan pemilik).
 					headers: isCruiseTrip
@@ -167,12 +179,12 @@
 					filterOf: (d) => d.status || '',
 					sortVal: (d) => d.departure_date || '',
 					rowHtml: dateRowHtml,
-				});
-			}
+			});
 			// Travel Date — klik baris → modal maklumat penuh. Delegasi pada
 			// $body dengan NAMASPACE (._tmdat) + .off() dahulu — handler
 			// lama (load sebelumnya / SPA navigation / onDone reload) mesti
 			// dibuang supaya SATU klik = SATU modal (tidak bertindan).
+			// Kelas .pointer <tr> dibawa ke kad telefon (tmDataTable).
 			$body.off('click._tmdat', '#tm-dates-dt .tm-date-row')
 				.on('click._tmdat', '#tm-dates-dt .tm-date-row', function (ev) {
 					if ($(ev.target).closest('button, a').length) return;

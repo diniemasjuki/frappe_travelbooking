@@ -38,6 +38,8 @@ def get_gantt_data(filters: str | None = None) -> list:
             base_filters["status"] = filters["status"]
         if filters.get("trip_group_date"):
             base_filters["trip_group_date"] = filters["trip_group_date"]
+        if filters.get("batch"):
+            base_filters["batch"] = filters["batch"]
 
         # Fetch slots
         slots = frappe.get_all(
@@ -52,9 +54,21 @@ def get_gantt_data(filters: str | None = None) -> list:
                 "current_crew",
                 "trip_name",
                 "trip_group_date",
+                "batch",
             ],
             order_by="start_date asc",
         )
+
+        # Batch labels (no. + nama) untuk paparan — satu query, elak N+1.
+        batch_names = {}
+        batch_refs = {s.batch for s in slots if s.batch}
+        if batch_refs:
+            for b in frappe.get_all(
+                    "Travel Batch",
+                    filters={"name": ["in", list(batch_refs)]},
+                    fields=["name", "batch_name"]):
+                batch_names[b.name] = (
+                    f"{b.name} · {b.batch_name}" if b.batch_name else b.name)
 
         gantt_data = []
         for slot in slots:
@@ -72,15 +86,18 @@ def get_gantt_data(filters: str | None = None) -> list:
             ])
 
             # Format for Gantt chart
+            batch_label = batch_names.get(slot.batch or "", "")
             gantt_task = {
                 "id": slot.name,
-                "name": f"{slot.name}: {slot.trip_name or 'Unlinked Slot'}",
+                "name": f"{slot.name}: {batch_label or slot.trip_name or 'Unlinked Slot'}",
                 "start": str(slot.start_date),
                 "end": str(slot.end_date),
                 "progress": 100 if slot.status == "Completed" else (50 if slot.status == "Confirmed" else 0),
                 "status": slot.status,
                 "trip_name": slot.trip_name,
                 "trip_group_date": slot.trip_group_date,
+                "batch": slot.batch or "",
+                "batch_label": batch_label,
                 "max_crew": slot.max_crew or 1,
                 "current_crew": slot.current_crew or 0,
                 "crew_assigned": crew_list,
@@ -121,6 +138,8 @@ def get_calendar_events(start: str, end: str, filters: str | None = None) -> lis
 
         if filters.get("status"):
             event_filters["status"] = filters["status"]
+        if filters.get("batch"):
+            event_filters["batch"] = filters["batch"]
         if filters.get("crew"):
             # Filter by crew via child table
             crew_slots = frappe.get_all(
@@ -146,6 +165,7 @@ def get_calendar_events(start: str, end: str, filters: str | None = None) -> lis
                 "end_date",
                 "status",
                 "trip_name",
+                "batch",
                 "max_crew",
                 "current_crew",
             ],
@@ -165,6 +185,7 @@ def get_calendar_events(start: str, end: str, filters: str | None = None) -> lis
                 "extendedProps": {
                     "status": slot.status,
                     "trip_name": slot.trip_name,
+                    "batch": slot.batch or "",
                     "max_crew": slot.max_crew,
                     "current_crew": slot.current_crew,
                 },
@@ -578,6 +599,7 @@ def create_slot(
     max_crew: str | None = None,
     slot_name: str | None = None,
     notes: str | None = None,
+    batch: str | None = None,
 ) -> dict:
     """Create a new Crew Slot with an initial crew allocation.
 
@@ -591,6 +613,8 @@ def create_slot(
         max_crew: maximum crew capacity (default "1")
         slot_name: explicit name for the slot (prompt autoname)
         notes: optional notes
+        batch: optional Travel Batch anchor — slot krew untuk keseluruhan
+            batch (tarikh kosong mewarisi julat batch melalui controller)
 
     Returns:
         dict with created slot details
@@ -601,6 +625,9 @@ def create_slot(
 
         if not crew_id or not frappe.db.exists("Crew", crew_id):
             frappe.throw(_("Invalid crew member"))
+
+        if batch and not frappe.db.exists("Travel Batch", batch):
+            frappe.throw(_("Travel Batch {0} not found").format(batch))
 
         crew_doc = frappe.get_doc("Crew", crew_id)
         role = role_in_slot or crew_doc.role_position or "Staff"
@@ -614,7 +641,7 @@ def create_slot(
             name = f"{base}-{counter}"
             counter += 1
 
-        slot = frappe.get_doc({
+        slot_doc = {
             "doctype": "Crew Slot",
             "__newname": name,
             "start_date": frappe.utils.getdate(start_date),
@@ -627,10 +654,17 @@ def create_slot(
                 "role_in_slot": role,
                 "allocation_status": "Assigned",
             }],
-        })
+        }
+        if batch:
+            slot_doc["batch"] = batch
 
-        if notes:
-            slot.notes = notes
+        slot = frappe.get_doc(slot_doc)
+
+        # notes wajib pada doctype — default ikut konteks anchor bila
+        # pemanggil tidak menulis apa-apa.
+        slot.notes = notes or (
+            f"Travel Batch {batch}" if batch else "Crew slot"
+        )
 
         slot.insert()
         frappe.db.commit()
@@ -642,6 +676,7 @@ def create_slot(
             "status": slot.status,
             "crew_id": crew_id,
             "crew_name": crew_doc.crew_name,
+            "batch": slot.batch or "",
             "max_crew": slot.max_crew,
             "current_crew": slot.current_crew,
         }

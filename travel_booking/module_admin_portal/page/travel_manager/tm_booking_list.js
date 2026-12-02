@@ -58,19 +58,14 @@ function booking_list_dir_ctx() {
 	return ctx;
 }
 
-// Layout — baris aksi (+ Booking Baru → wizard booking-group/new)
-// + kontena komponen. Idempoten; $body dijana semula setiap kali
+// Layout — kontena komponen sahaja (v10.1): butang aksi "+ Booking Baru"
+// KINI DALAM tblk-section-title komponen (opsyen actions — arahan
+// pemilik, btn-default). Idempoten; $body dijana semula setiap kali
 // view lain aktif.
 function ensure_booking_list_layout() {
 	if ($body.find('#tm-bkl-root').length) return;
 	$body.html(`
 		<div class="tm-bkl">
-			<div class="d-flex align-items-center justify-content-end my-2">
-				<button type="button" class="btn btn-primary btn-sm tm-bkl-new-booking"
-					title="${esc(__('Cipta booking baru bagi pihak pelanggan (wizard desk)'))}">
-					+ ${__('Booking Baru')}
-				</button>
-			</div>
 			<div id="tm-bkl-root"></div>
 		</div>`);
 }
@@ -96,9 +91,16 @@ function load_booking_list() {
 			// SENARAI FLAT — semua booking tanpa skop group date;
 			// API get_all_bookings, creation DESC (terkini dahulu).
 			all_scope: true,
+			// [Dis 2026] penapis Travel Batch (BT-YYYY-####) — booking
+			// ahli mana-mana tarikh pergi dalam batch terpilih.
+			batch_filter: true,
 			state: BKL.state,
 			title: '📋 ' + __('All Bookings'),
 			show_title: true,
+			// Butang aksi page — DALAM tblk-section-title (v10.1, btn-default).
+			actions: `<button type="button" class="btn btn-default btn-sm tm-bkl-new-booking"
+				title="${esc(__('Cipta booking baru bagi pihak pelanggan (wizard desk)'))}">
+				+ ${__('Booking Baru')}</button>`,
 			show_summary: true,
 			show_cards: true,
 			columns: 'full',

@@ -80,6 +80,7 @@ from travel_booking.api.so_helpers import (
     _resolve_booking_from_so,
     _resolve_so_currency_and_rate,
     _write_booking_items,
+    sales_team_rows_for_booking,
 )
 from travel_booking.api.pricing import _get_pricing_map, _validate_selection_capacity
 from travel_booking.api.constants import DEFAULT_SELLING_PRICE_LIST, TRAVEL_ITEM_CODE
@@ -682,6 +683,10 @@ def _create_additional_traveller_order_core(ctx: dict, cabin_no: int, category: 
     _original_user = frappe.local.session.user
     frappe.local.session.user = "Administrator"
     try:
+        # Atribusi salesperson diwarisi dari SO utama booking (rujuk
+        # sales_team_rows_for_booking) — SO split/share bukan kehilangan
+        # attribution salesperson asal.
+        _share_sales_team = sales_team_rows_for_booking(booking.name)
         so = frappe.get_doc({
             "doctype":                "Sales Order",
             "customer":               booking.customer,
@@ -694,6 +699,7 @@ def _create_additional_traveller_order_core(ctx: dict, cabin_no: int, category: 
             "currency":               so_currency,
             "conversion_rate":        conversion_rate,
             "disable_rounded_total":  1,
+            **({"sales_team": _share_sales_team} if _share_sales_team else {}),
         })
         so.insert(ignore_permissions=True)
         so.flags.ignore_permissions = True
@@ -964,6 +970,7 @@ def create_new_cabin_order(booking_number: str, room_category: str,
     _original_user = frappe.local.session.user
     frappe.local.session.user = "Administrator"
     try:
+        _newcabin_sales_team = sales_team_rows_for_booking(booking.name)
         so = frappe.get_doc({
             "doctype":                "Sales Order",
             "customer":               booking.customer,
@@ -976,6 +983,7 @@ def create_new_cabin_order(booking_number: str, room_category: str,
             "currency":               so_currency,
             "conversion_rate":        conversion_rate,
             "disable_rounded_total":  1,
+            **({"sales_team": _newcabin_sales_team} if _newcabin_sales_team else {}),
         })
         so.insert(ignore_permissions=True)
         so.flags.ignore_permissions = True

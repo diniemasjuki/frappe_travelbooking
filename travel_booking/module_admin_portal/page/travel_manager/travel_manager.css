@@ -1,35 +1,217 @@
 /* travel_booking/module_admin_portal/page/travel_manager/travel_manager.css
-   TRAVEL MANAGER v9 — MIGRASI CSS GLOBAL (Nov 2026).
-   Komponen utama kini STOK daripada Bootstrap Frappe (desk.bundle.css
-   dimuatkan pada semua page desk):
-     panel kad        → .card / .card-header / .card-body / .card-footer
-     breadcrumb       → .breadcrumb (Bootstrap)
-     tab halaman pakej→ .nav-tabs / .tab-pane (Bootstrap)
-     kad senarai telefon → .card + .card-body (Bootstrap)
-     jadual listing   → .table.table-sm (Bootstrap)
-     toolbar/nav/actions → utiliti d-flex / flex-wrap / gap-* / text-muted
-     teks/status      → text-muted, text-extra-muted, text-danger,
-                        text-ink-green-7, text-large (utiliti desk/espresso)
-   Fail ini tinggal untuk: page shell, APP BAR jenama (gradien), MENU
-   telefon, padding .tm-body, dan sedikit odds tiada padanan stok.
-   Namespace: tm-.
+   TRAVEL MANAGER v10 — UI KIT BERTEMA (Nov 2026).
+
+   Satu bahasa reka bentuk untuk seluruh page, mengikut susun atur
+   SENARAI BOOKING (rujukan pemilik):
+     tajuk + pill kiraan → strip ringkasan → toolbar → kad (<992px) /
+     jadual (≥992px) → pager.
+
+   STANDARD: Bootstrap 4.6.2 yang dibawa Frappe v17 — BUKAN Bootstrap 5
+   (tiada data-bs-* / .form-select / .offcanvas di Desk build ini) —
+   ditambah token Frappe Espresso.
+
+   TOKEN (tiada warna literal / fallback #… di luar §0 — seluruh fail,
+   termasuk keluarga Booking .mba-* dan wizard .wbz-*):
+     latar page            var(--surface-base)
+     kad / panel           var(--surface-elevation-1) · kad .card (bridge): --surface-elevation-2
+     latar kawalan / hover var(--surface-gray-2)   · halus: --surface-gray-1
+     teks                  var(--ink-gray-8)       · muted: --ink-gray-6
+     garis                 var(--outline-gray-1)   · jelas: --outline-gray-2
+     aksen (chip aktif)    isi --surface-blue-7 · teks --ink-blue-1
+     status                .es-badge data-theme="green|blue|amber|red|gray…"
+     ramp warna            teks --ink-{c}-N · isi --surface-{c}-N · garis --outline-{c}-N
+     radius                var(--radius) · var(--radius-md)
+     fon                   var(--text-xs|sm|base) · --font-weight-*
+   Alias lama (--card-bg, --control-bg, --border-color, --text-muted,
+   --brand-primary…) TIDAK diguna: sebahagiannya ditandakan DEPRECATED
+   oleh Frappe, sebahagiannya langsung tidak wujud pada v17 (fallback
+   warna terang selalu terpakai → mod gelap pecah).
+
+   SKOP: body.tm-page — ditoggle oleh shell travel_manager.js mengikut
+   route. Meliputi kandungan page DAN dialog yang dibuka daripadanya;
+   page Desk lain tidak terjejas.
+
+   STRUKTUR FAIL (turutan):
+     §0  Skop, token jenama & dark bridge (komponen Bootstrap yang Frappe
+         tidak temaikan: .card, .nav-tabs, .breadcrumb, .page-link…)
+     §1  Page shell          §5  Desktop ≥768px
+     §2  App bar (jenama)    §6  Sentuh — sasaran ketukan
+     §3  Menu panel telefon  §7–8 z-index autocomplete / modal cabin rates
+     ══  KELUARGA BOOKING (.mba-*) — Booking Group / Order / Rooming
+     ══  Wizard booking (.wbz-*)
 
    Structure (travel_manager.js):
-     .page-head  → .tm-appbar  (gradient bar: brand + tabs; stays glued to
-                                the top on scroll via Frappe's sticky page-head)
-     .page-body  → .breadcrumb (tm-bc — komponen stok)
+     .page-head  → .tm-appbar  (gradient bar: brand + tabs; NOT sticky —
+                                scrolls away with the page, v10.1)
+     .page-body  → .breadcrumb (tm-bc — komponen stok, latar telus)
                   .tm-body     (view content)
-   Mobile (<768px): the top tabs are hidden — navigation lives in a MENU
+   Phone (<768px): the top tabs are hidden — navigation lives in a MENU
    PANEL opened by the ☰ button in the app bar (drop-down sheet with
    backdrop). Frappe's own phone nav (bottom bar) stays untouched, so the
    page never stacks two bottom bars.
    Content width follows the Frappe layout setting (User Settings → Layout:
    Compact / Full Width) — same convention as the manage-booking-app page. */
 
+/* ── 0. Skop, token jenama & dark bridge ───────────────────── */
+body.tm-page {
+	/* Palet JENAMA, overlay & kertas — SATU-SATUNYA warna literal dalam
+	   fail ini (selain bayang hitam neutral). Gradien jenama (app bar) kekal
+	   sama dalam kedua-dua tema seperti logo; overlay (skrim, lightbox)
+	   sengaja gelap dalam kedua-dua tema. */
+	--tm-brand-a: #1e3a8a;
+	--tm-brand-b: #1d4ed8;
+	--tm-brand-c: #2563eb;
+	--tm-on-brand: #fff;
+	--tm-on-brand-muted: rgba(255, 255, 255, 0.75);
+	--tm-on-brand-fill: rgba(255, 255, 255, 0.13);
+	--tm-on-brand-fill-hover: rgba(255, 255, 255, 0.22);
+	--tm-on-brand-line: rgba(255, 255, 255, 0.35);
+	--tm-scrim: rgba(15, 23, 42, 0.35);
+	--tm-scrim-heavy: rgba(15, 23, 42, 0.82);
+	--tm-overlay-btn: rgba(15, 23, 42, 0.55);
+	--tm-overlay-btn-hover: rgba(30, 58, 138, 0.8);
+	--tm-overlay-text: rgba(255, 255, 255, 0.92);
+	--tm-overlay-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+	--tm-black: #000;
+	/* KERTAS — elemen yang WAJIB putih dalam kedua-dua tema: tile kod QR
+	   (imbasan), bingkai pratonton PDF dan kawalan overlay di atas foto. */
+	--tm-paper: #fff;
+}
+/* DARK BRIDGE — Frappe hanya temaikan sebahagian komponen Bootstrap 4.6
+   (.table, .form-control, .btn-default/.btn-primary, .modal, .dropdown).
+   Yang berikut kekal warna terang dalam mod gelap, jadi nilainya ditukar
+   kepada token Espresso DI DALAM skop page sahaja. Selektor = selektor
+   asal Bootstrap ditambah prefix body.tm-page (khususan lebih tinggi).
+   Kad: --surface-elevation-2 (putih dalam light, kelabu terangkat dalam
+   dark) — sama seperti .frappe-card Desk. */
+body.tm-page .card {
+	background-color: var(--surface-elevation-2);
+	border-color: var(--outline-gray-2);
+	border-radius: var(--radius-md);
+}
+body.tm-page .card-header,
+body.tm-page .card-footer {
+	background-color: var(--surface-gray-1);
+	border-color: var(--outline-gray-1);
+}
+/* Tajuk kad — seperti tajuk kad rujukan (Booking Order): tebal, warna teks
+   penuh. (Kelas Bootstrap .text-body = warna MUTED dalam Frappe, jadi ia
+   tidak lagi dipakai pada header.) */
+body.tm-page .card-header {
+	color: var(--ink-gray-9);
+	font-size: var(--text-base);
+	font-weight: var(--font-weight-semibold);
+}
+/* Butang outline Bootstrap — literal terang (#171717 teks: hilang dalam
+   mod gelap). .btn-outline (Frappe) sudah bertema; hanya warna teks &
+   sempadan hasil Bootstrap yang perlu ditukar. */
+body.tm-page .btn-outline-primary {
+	color: var(--ink-gray-9);
+	border-color: var(--outline-gray-4);
+}
+body.tm-page .btn-outline-primary:hover,
+body.tm-page .btn-outline-primary:not(:disabled):not(.disabled):active {
+	color: var(--surface-base);
+	background-color: var(--ink-gray-8);
+	border-color: var(--ink-gray-8);
+}
+body.tm-page .btn-outline-secondary {
+	color: var(--ink-gray-6);
+	border-color: var(--outline-gray-3);
+}
+body.tm-page .btn-outline-secondary:hover,
+body.tm-page .btn-outline-secondary:not(:disabled):not(.disabled):active {
+	color: var(--surface-base);
+	background-color: var(--ink-gray-5);
+	border-color: var(--ink-gray-5);
+}
+body.tm-page .breadcrumb {
+	padding: 8px 12px;
+	margin-bottom: 0;
+	background-color: transparent;
+	border-radius: var(--radius);
+}
+body.tm-page .breadcrumb-item + .breadcrumb-item::before {
+	color: var(--ink-gray-5);
+}
+body.tm-page .breadcrumb-item.active { color: var(--ink-gray-8); }
+body.tm-page .nav-tabs { border-bottom-color: var(--outline-gray-2); }
+body.tm-page .nav-tabs .nav-link { color: var(--ink-gray-6); }
+body.tm-page .nav-tabs .nav-link:hover,
+body.tm-page .nav-tabs .nav-link:focus {
+	color: var(--ink-gray-8);
+	border-color: var(--outline-gray-1) var(--outline-gray-1) var(--outline-gray-2);
+}
+body.tm-page .nav-tabs .nav-link.active,
+body.tm-page .nav-tabs .nav-item.show .nav-link {
+	color: var(--ink-gray-9);
+	background-color: var(--surface-base);
+	border-color: var(--outline-gray-2) var(--outline-gray-2) var(--surface-base);
+}
+body.tm-page .page-link {
+	color: var(--ink-gray-8);
+	background-color: var(--surface-base);
+	border-color: var(--outline-gray-2);
+}
+body.tm-page .page-link:hover,
+body.tm-page .page-link:focus {
+	color: var(--ink-gray-9);
+	background-color: var(--surface-gray-2);
+	border-color: var(--outline-gray-2);
+}
+body.tm-page .page-item.active .page-link {
+	color: var(--surface-base);
+	background-color: var(--ink-gray-8);
+	border-color: var(--ink-gray-8);
+}
+body.tm-page .page-item.disabled .page-link {
+	color: var(--ink-gray-4);
+	background-color: var(--surface-gray-1);
+	border-color: var(--outline-gray-1);
+}
+/* Jadual konteks Bootstrap (literal terang). */
+body.tm-page .table-light,
+body.tm-page .table-light > td,
+body.tm-page .table-light > th,
+body.tm-page .table .thead-light th {
+	background-color: var(--surface-gray-2);
+}
+body.tm-page .table-primary,
+body.tm-page .table-primary > td,
+body.tm-page .table-primary > th {
+	color: var(--ink-gray-8);
+	background-color: var(--surface-blue-2);
+}
+body.tm-page .input-group-text {
+	color: var(--ink-gray-8);
+	background-color: var(--surface-gray-2);
+	border-color: var(--outline-gray-2);
+}
+/* Variant alert Bootstrap yang TIDAK ditambah tema oleh Frappe (Frappe
+   hanya temaikan .alert-info/success/warning/danger). */
+body.tm-page .alert-light,
+body.tm-page .alert-secondary {
+	color: var(--ink-gray-8);
+	background-color: var(--surface-gray-2);
+	border-color: var(--outline-gray-2);
+}
+body.tm-page .custom-control-input:not(:checked) ~ .custom-control-label::before {
+	border-color: var(--outline-gray-4);
+}
+body.tm-page .custom-control-input:checked ~ .custom-control-label::before {
+	color: var(--surface-base);
+	border-color: var(--ink-gray-8);
+	background-color: var(--ink-gray-8);
+}
+
 /* ── 1. Page shell ────────────────────────────────────────── */
 .page-container[data-page-route="travel-manager"] .page-head {
 	background: transparent;
 	border-bottom: none;
+	/* v10.1 (arahan pemilik): header TIDAK sticky — menatal keluar seperti
+	   kandungan biasa. (Stok Frappe: position:sticky z-index:6.) */
+	position: static;
+	z-index: auto;
 }
 .page-container[data-page-route="travel-manager"] .page-body {
 	max-width: 100%;
@@ -49,6 +231,23 @@ body:not(.full-width) .page-container[data-page-route="travel-manager"] .page-bo
 }
 body:not(.full-width) .tm-appbar-container {
 	max-width: calc(var(--page-max-width, 900px));
+}
+/* Breadcrumb strip — komponen stok .breadcrumb (latar telus, lihat §0).
+   Warna pautan mengikut breadcrumb stok Frappe (.es-breadcrumbs): teks
+   muted bertahan sederhana, item semasa lebih gelap & tebal. */
+.tm-bc {
+	font-size: var(--text-sm);
+	color: var(--ink-gray-6);
+}
+.tm-bc a {
+	color: var(--ink-gray-6);
+	font-weight: var(--font-weight-medium);
+	text-decoration: none;
+}
+.tm-bc a:hover { color: var(--ink-gray-8); text-decoration: underline; }
+.tm-bc .breadcrumb-item.active strong {
+	color: var(--ink-gray-9);
+	font-weight: var(--font-weight-semibold);
 }
 /* View inset — utiliti stok tidak meliputi padding kawasan kandungan */
 .tm-body {
@@ -71,14 +270,14 @@ body:not(.full-width) .tm-appbar-container {
 	font-weight: 400;
 }
 
-/* ── 2. App bar (top header) — identiti jenama, kekal custom ─ */
+/* ── 2. App bar (top header) — identiti jenama ────────────── */
 .tm-appbar {
 	position: relative; /* anchor for the mobile menu panel */
-	background: linear-gradient(120deg, #1e3a8a 0%, #1d4ed8 55%, #2563eb 100%);
-	color: #fff;
+	background: linear-gradient(120deg, var(--tm-brand-a) 0%, var(--tm-brand-b) 55%, var(--tm-brand-c) 100%);
+	color: var(--tm-on-brand);
 	border-radius: 0;
 	padding: 10px 12px 0;
-	box-shadow: var(--shadow-sm, 0 1px 3px rgba(30, 58, 138, 0.25));
+	box-shadow: var(--shadow-sm);
 }
 .tm-appbar-row {
 	display: flex;
@@ -96,8 +295,8 @@ body:not(.full-width) .tm-appbar-container {
 	font-size: 20px;
 	line-height: 1;
 	/* soft circle behind the logo so the emoji reads over the gradient */
-	background: rgba(255, 255, 255, 0.18);
-	border-radius: 10px;
+	background: var(--tm-on-brand-fill);
+	border-radius: var(--radius-md);
 	width: 34px;
 	height: 34px;
 	display: inline-flex;
@@ -107,7 +306,7 @@ body:not(.full-width) .tm-appbar-container {
 }
 .tm-brand-text { min-width: 0; }
 .tm-brand-title {
-	font-weight: 700;
+	font-weight: var(--font-weight-bold);
 	font-size: 15px;
 	line-height: 1.2;
 	letter-spacing: 0.01em;
@@ -116,8 +315,8 @@ body:not(.full-width) .tm-appbar-container {
 	text-overflow: ellipsis;
 }
 .tm-brand-sub {
-	color: rgba(255, 255, 255, 0.75);
-	font-size: 11px;
+	color: var(--tm-on-brand-muted);
+	font-size: var(--text-xs);
 	line-height: 1.3;
 	white-space: nowrap;
 	overflow: hidden;
@@ -134,17 +333,18 @@ body:not(.full-width) .tm-appbar-container {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
-	background: rgba(255, 255, 255, 0.16);
-	border: 1px solid rgba(255, 255, 255, 0.35);
-	color: #fff;
-	font-size: 12px;
-	font-weight: 600;
-	border-radius: 8px;
+	background: var(--tm-on-brand-fill);
+	border: 1px solid var(--tm-on-brand-line);
+	color: var(--tm-on-brand);
+	font-size: var(--text-sm);
+	font-weight: var(--font-weight-semibold);
+	border-radius: var(--radius);
 	padding: 6px 10px;
 	cursor: pointer;
 }
-.tm-appbar-btn:hover { background: rgba(255, 255, 255, 0.26); }
+.tm-appbar-btn:hover { background: var(--tm-on-brand-fill-hover); }
 .tm-appbar-btn:active { transform: translateY(1px); }
+.tm-appbar-btn:focus-visible { outline: 2px solid var(--tm-on-brand); outline-offset: 2px; }
 .tm-appbar-btn-label { display: none; } /* phone: icon only */
 
 /* Top tabs — desktop; on phones they are hidden (use the menu panel) */
@@ -155,46 +355,47 @@ body:not(.full-width) .tm-appbar-container {
 	align-items: center;
 	gap: 8px;
 	border: none;
-	background: rgba(255, 255, 255, 0.13);
-	color: #fff;
-	font-size: 12.5px;
-	font-weight: 600;
-	border-radius: 9px 9px 0 0;
+	background: var(--tm-on-brand-fill);
+	color: var(--tm-on-brand);
+	font-size: var(--text-sm);
+	font-weight: var(--font-weight-semibold);
+	border-radius: var(--radius) var(--radius) 0 0;
 	padding: 8px 16px;
 	cursor: pointer;
 	white-space: nowrap;
 }
-.tm-nav-item:hover { background: rgba(255, 255, 255, 0.22); }
+.tm-nav-item:hover { background: var(--tm-on-brand-fill-hover); }
+/* Tab aktif "menyambung" ke latar page (surface-base) dalam kedua-dua tema */
 .tm-nav-item.tm-nav-active {
-	background: var(--card-bg, #fff);
-	color: #1e40af;
-	font-weight: 700;
-	box-shadow: var(--shadow-sm, 0 -1px 3px rgba(0, 0, 0, 0.1));
+	background: var(--surface-base);
+	color: var(--ink-blue-8);
+	font-weight: var(--font-weight-bold);
+	box-shadow: var(--shadow-sm);
 }
 
 /* Top tabs ber-anak (sub-menu Trip — Nov 2026): kumpulan tab + caret ▾
-   membuka dropdown .tm-nav-sub (kad putih di bawah app bar, selari panel
+   membuka dropdown .tm-nav-sub (kad di bawah app bar, selari panel
    menu telefon). Tab induk kekal navigasi; caret sahaja toggle. */
 .tm-nav-group { position: relative; display: inline-flex; align-items: stretch; }
-.tm-nav-group .tm-nav-item.tm-nav-active { border-radius: 9px 0 0 0; }
+.tm-nav-group .tm-nav-item.tm-nav-active { border-radius: var(--radius) 0 0 0; }
 .tm-nav-caret {
 	display: inline-flex;
 	align-items: center;
 	border: none;
 	cursor: pointer;
-	background: rgba(255, 255, 255, 0.13);
-	color: #fff;
+	background: var(--tm-on-brand-fill);
+	color: var(--tm-on-brand);
 	font-size: 10px;
-	border-radius: 0 9px 0 0;
+	border-radius: 0 var(--radius) 0 0;
 	padding: 0 7px;
 	margin-left: 1px;
 }
-.tm-nav-caret:hover { background: rgba(255, 255, 255, 0.22); }
+.tm-nav-caret:hover { background: var(--tm-on-brand-fill-hover); }
 /* Dropdown terbuka + tab induk aktif → caret turut "menyambung" ke kad
-   putih dropdown (:has — kosmetik sahaja, degradasi teratur). */
+   dropdown (:has — kosmetik sahaja, degradasi teratur). */
 .tm-nav-group:has(.tm-nav-sub.open) .tm-nav-caret {
-	background: var(--card-bg, #fff);
-	color: #1e40af;
+	background: var(--surface-base);
+	color: var(--ink-blue-8);
 }
 .tm-nav-sub {
 	display: none;
@@ -202,9 +403,11 @@ body:not(.full-width) .tm-appbar-container {
 	top: 100%;
 	left: 0;
 	min-width: 210px;
-	background: var(--card-bg, #fff);
-	border-radius: 0 10px 10px 10px;
-	box-shadow: var(--shadow-md, 0 12px 28px rgba(15, 23, 42, 0.18));
+	background: var(--surface-base);
+	color: var(--ink-gray-8);
+	border: 1px solid var(--outline-gray-2);
+	border-radius: 0 var(--radius-md) var(--radius-md) var(--radius-md);
+	box-shadow: var(--shadow-md);
 	padding: 6px;
 	z-index: 30;
 }
@@ -222,33 +425,42 @@ body:not(.full-width) .tm-appbar-container {
 	background: none;
 	text-align: left;
 	padding: 8px 10px;
-	border-radius: 8px;
+	border-radius: var(--radius);
 	cursor: pointer;
-	color: var(--text-color, #1f2733);
-	font-size: 12.5px;
-	font-weight: 600;
+	color: var(--ink-gray-8);
+	font-size: var(--text-sm);
+	font-weight: var(--font-weight-semibold);
 	white-space: nowrap;
 }
-.tm-nav-sub-item:hover { background: var(--surface-blue-2, rgba(29, 78, 216, 0.08)); }
+.tm-nav-sub-item:hover { background: var(--surface-gray-2); }
 .tm-nav-sub-item.tm-nav-active {
-	color: #1d4ed8;
-	font-weight: 700;
-	background: var(--surface-blue-2, rgba(29, 78, 216, 0.08));
+	color: var(--ink-blue-8);
+	font-weight: var(--font-weight-bold);
+	background: var(--surface-blue-2);
 }
 
 /* ── 3. Mobile menu panel (drop-down sheet under the app bar) ── */
-/* Opened by the ☰ button on phones (<768px). Both elements sit inside the
-   sticky page-head (z-index 6 stacking context), so the fixed backdrop
-   paints above the page content and below Frappe modals (1050). */
+/* Opened by the ☰ button on phones (<768px). Anchor-nya ialah .tm-appbar
+   (position:relative — top:100% jatuh di bawah bar); backdrop fixed
+   melukis di atas kandungan page dan di bawah modal Frappe (1050).
+   Page-head TIDAK sticky (v10.1 — arahan pemilik), jadi menu sentiasa
+   terbuka semasa user berada di atas halaman.
+   Panel boleh menatal — menu panjang (3 induk + 7 anak berketerangan)
+   tidak terpotong pada skrin pendek (dvh: ikut ketinggian viewport
+   sebenar pelayar telefon). */
 .tm-menu {
 	display: none;
 	position: absolute;
 	top: 100%;
 	left: 0;
 	right: 0;
-	background: var(--card-bg, #fff);
-	border-radius: 0 0 14px 14px;
-	box-shadow: var(--shadow-md, 0 12px 28px rgba(15, 23, 42, 0.18));
+	max-height: calc(100dvh - 140px);
+	overflow-y: auto;
+	-webkit-overflow-scrolling: touch;
+	background: var(--surface-base);
+	border: 1px solid var(--outline-gray-2);
+	border-radius: var(--radius-md);
+	box-shadow: var(--shadow-md);
 	padding: 8px;
 	z-index: 30;
 }
@@ -270,23 +482,27 @@ body:not(.full-width) .tm-appbar-container {
 	background: none;
 	text-align: left;
 	padding: 10px 12px;
-	border-radius: 9px;
+	border-radius: var(--radius);
 	cursor: pointer;
-	color: var(--text-color, #1f2733);
+	color: var(--ink-gray-8);
 }
 .tm-menu-item .tm-menu-icon { font-size: 17px; line-height: 1.2; }
 .tm-menu-item .tm-menu-label {
-	font-weight: 600;
+	font-weight: var(--font-weight-semibold);
 	font-size: 13.5px;
 	line-height: 1.3;
 }
 .tm-menu-item .tm-menu-desc {
-	color: var(--text-muted, #8d99a6);
-	font-size: 11.5px;
+	color: var(--ink-gray-6);
+	font-size: var(--text-xs);
 	line-height: 1.3;
 }
-.tm-menu-item.tm-nav-active { background: var(--surface-blue-2, rgba(29, 78, 216, 0.08)); }
-.tm-menu-item.tm-nav-active .tm-menu-label { color: #1d4ed8; font-weight: 700; }
+.tm-menu-item:hover { background: var(--surface-gray-2); }
+.tm-menu-item.tm-nav-active { background: var(--surface-blue-2); }
+.tm-menu-item.tm-nav-active .tm-menu-label {
+	color: var(--ink-blue-8);
+	font-weight: var(--font-weight-bold);
+}
 /* Anak sub-menu (Trip → Cruise Schedule / Trip Addon) dalam panel ☰ —
    terindent di bawah induk dengan garis panduan kiri (Nov 2026). */
 .tm-menu-sub {
@@ -294,18 +510,18 @@ body:not(.full-width) .tm-appbar-container {
 	flex-direction: column;
 	gap: 2px;
 	margin: 0 8px 6px 34px;
-	border-left: 2px solid var(--border-color, #e2e2e2);
+	border-left: 2px solid var(--outline-gray-2);
 	padding-left: 8px;
 }
 .tm-menu-sub .tm-menu-item { padding: 8px 10px; }
 .tm-menu-sub .tm-menu-icon { font-size: 15px; }
-.tm-menu-sub .tm-menu-label { font-size: 13px; }
-.tm-menu-sub .tm-menu-desc { font-size: 11px; }
+.tm-menu-sub .tm-menu-label { font-size: var(--text-sm); }
+.tm-menu-sub .tm-menu-desc { font-size: var(--text-xs); }
 .tm-menu-backdrop {
 	display: none;
 	position: fixed;
 	inset: 0;
-	background: rgba(15, 23, 42, 0.35);
+	background: var(--tm-scrim);
 	z-index: 20;
 }
 .tm-menu-backdrop.open { display: block; }
@@ -317,37 +533,37 @@ body:not(.full-width) .tm-appbar-container {
 	height: 20px;
 	object-fit: cover;
 	border-radius: 3px;
-	box-shadow: 0 0 0 1px var(--outline-gray-1, rgba(0, 0, 0, 0.08));
+	box-shadow: 0 0 0 1px var(--outline-gray-3);
 }
 /* Jadual key→value dialog (rooming info) */
-.tm-kv-table td:first-child { color: var(--text-muted, #8d99a6); width: 140px; }
-.tm-kv-table tr.tm-kv-sep td { border-top: 1px solid var(--border-color, #e2e2e2); }
+.tm-kv-table td:first-child { color: var(--ink-gray-6); width: 140px; }
+.tm-kv-table tr.tm-kv-sep td { border-top: 1px solid var(--outline-gray-2); }
 /* Modal maklumat TRAVEL DATE (tm-dim) — badan skrol sendiri ( gesture
    skrol/klik di dalam modal tak ganggu footer), footer butang rewrap. */
 .tm-dim-modal .modal-body { max-height: 68vh; overflow-y: auto; }
 .tm-dim-modal .modal-footer { flex-wrap: wrap; gap: 6px; }
 .tm-dim-modal .modal-content { max-height: 90vh; }
 /* Baris jumlah tfoot (PRICE REVIEW) */
-.tm-tfoot-total td { border-top: 2px solid var(--border-color, #e2e2e2); }
+.tm-tfoot-total td { border-top: 2px solid var(--outline-gray-2); }
 /* Senarai pilihan schedule dalam dialog (travel date) */
 .tm-sched-list {
 	max-height: 200px;
 	overflow: auto;
 	margin-top: 8px;
-	border: 1px solid var(--border-color, #e2e2e2);
-	border-radius: var(--radius-md, 6px);
+	border: 1px solid var(--outline-gray-2);
+	border-radius: var(--radius);
 }
 /* Bar carian inline MELEKAT di atas senarai semasa skrol (Nov 2026) */
 .tm-sched-search {
 	position: sticky;
 	top: 0;
 	z-index: 5;
-	background: var(--card-bg, #fff);
+	background: var(--surface-base);
 }
 /* Medan tarikh tidak sah (dialog Travel Date) */
 .tm-date-invalid {
-	border-color: var(--danger, #e11d1d) !important;
-	box-shadow: 0 0 0 1px var(--danger, #e11d1d);
+	border-color: var(--outline-red-6) !important;
+	box-shadow: 0 0 0 1px var(--outline-red-6);
 }
 /* Medan tarikh + pemilih kalendar (📅) — input native disorok di bawah
    medan teks supaya kalendar terbuka sejajar medan (Nov 2026) */
@@ -370,6 +586,7 @@ body:not(.full-width) .tm-appbar-container {
 	line-height: 1;
 	padding: 2px 4px;
 	cursor: pointer;
+	color: var(--ink-gray-6);
 }
 .tm-td-date-wrap .form-control { padding-right: 30px; }
 /* Halaman pakej — lebar input carian tambah kategori & scroll addon */
@@ -382,7 +599,7 @@ body:not(.full-width) .tm-appbar-container {
    Butang Save per-kad di bawah card-body — BUKAN card-footer berasingan
    (card-footer kekal untuk kad TRIP INFORMATION sahaja). */
 .tm-ws-card-toggle { cursor: pointer; user-select: none; }
-.tm-ws-card-toggle:hover { background: rgba(0, 0, 0, 0.03); }
+.tm-ws-card-toggle:hover { background: var(--surface-gray-2); }
 .tm-ws-card-toggle .tm-ws-caret { display: inline-block; width: 1em; }
 /* Drag-and-drop susun hari itinerary (Nov 2026) — SortableJS; handle ⠿
    per baris, ghost semasa seret. */
@@ -390,19 +607,19 @@ body:not(.full-width) .tm-appbar-container {
 	width: 30px;
 	min-width: 30px;
 	cursor: grab;
-	color: var(--text-muted, #9ca3af);
+	color: var(--ink-gray-5);
 	text-align: center;
 	user-select: none;
 }
 .tm-itin-drag:active { cursor: grabbing; }
-.tm-itin-ghost { opacity: 0.4; background: rgba(0, 0, 0, 0.04); }
+.tm-itin-ghost { opacity: 0.4; background: var(--surface-gray-2); }
 .tm-ws-thumb {
 	position: relative;
 	width: 96px;
 	height: 72px;
-	border-radius: var(--radius-md, 8px);
+	border-radius: var(--radius);
 	overflow: hidden;
-	border: 1px solid var(--border-color, #e2e2e2);
+	border: 1px solid var(--outline-gray-2);
 	cursor: pointer;
 }
 .tm-ws-thumb img { width: 100%; height: 100%; object-fit: cover; }
@@ -419,8 +636,8 @@ body:not(.full-width) .tm-appbar-container {
 	max-width: 100%;
 	max-height: 180px;
 	margin-top: 8px;
-	border-radius: var(--radius-md, 8px);
-	border: 1px solid var(--border-color, #e2e2e2);
+	border-radius: var(--radius);
+	border: 1px solid var(--outline-gray-2);
 	object-fit: cover;
 }
 .tm-ws-yt-preview {
@@ -429,35 +646,35 @@ body:not(.full-width) .tm-appbar-container {
 	max-width: 360px;
 	aspect-ratio: 16 / 9;
 	margin-top: 8px;
-	border-radius: var(--radius-md, 8px);
-	border: 1px solid var(--border-color, #e2e2e2);
+	border-radius: var(--radius);
+	border: 1px solid var(--outline-gray-2);
 	object-fit: cover;
 	cursor: pointer;
-	background: #000;
+	background: var(--tm-black);   /* letterbox video — hitam dalam kedua-dua tema */
 }
 /* Kad FAQ — senarai baris COLLAPSIBLE (Nov 2026): setiap item = soalan
    (klik → jawapan terexpand di bawah) + mini butang ✏️/✕; carian menapis
    item. */
 .tm-faq-item {
-	border: 1px solid var(--border-color, #e9ecef);
-	border-radius: 6px;
+	border: 1px solid var(--outline-gray-2);
+	border-radius: var(--radius);
 	padding: 8px 10px;
 	margin-bottom: 6px;
 }
 .tm-faq-item-open {
-	border-color: var(--primary, #4152c9);
-	background: rgba(65, 82, 201, 0.03);
+	border-color: var(--outline-blue-5);
+	background: var(--surface-blue-1);
 }
 .tm-faq-q { font-weight: 600; }
 .tm-faq-caret {
 	display: inline-block;
 	width: 1em;
-	color: var(--text-muted, #9ca3af);
+	color: var(--ink-gray-6);
 }
 .tm-faq-ans-body {
-	background: var(--card-bg, #f8f9fa);
-	border: 1px solid var(--border-color, #e9ecef);
-	border-radius: 6px;
+	background: var(--surface-gray-1);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
 	padding: 8px 10px;
 	margin-top: 8px;
 	overflow-wrap: break-word;
@@ -468,16 +685,16 @@ body:not(.full-width) .tm-appbar-container {
 .tm-seo-count {
 	display: block;
 	margin-top: 4px;
-	font-size: 11.5px;
-	color: var(--success, #15803d);
+	font-size: var(--text-xs);
+	color: var(--ink-green-7);
 }
 .tm-seo-count.tm-seo-over {
-	color: var(--danger, #e11d1d);
-	font-weight: 600;
+	color: var(--ink-red-6);
+	font-weight: var(--font-weight-semibold);
 }
 /* Kad GALLERY — lightbox (papar besar + slide ‹ ›, Esc/klik backdrop
    tutup). z-index atas modal Frappe (1050) supaya boleh dibuka atas apa
-   sahaja di halaman. */
+   sahaja di halaman. Overlay sengaja gelap dalam kedua-dua tema. */
 .tm-ws-lightbox {
 	position: fixed;
 	inset: 0;
@@ -487,7 +704,7 @@ body:not(.full-width) .tm-appbar-container {
 .tm-ws-lb-backdrop {
 	position: absolute;
 	inset: 0;
-	background: rgba(15, 23, 42, 0.82);
+	background: var(--tm-scrim-heavy);
 	cursor: zoom-out;
 }
 .tm-ws-lb-stage {
@@ -503,18 +720,18 @@ body:not(.full-width) .tm-appbar-container {
 	max-width: 88vw;
 	max-height: 78vh;
 	object-fit: contain;
-	border-radius: var(--radius-md, 8px);
-	box-shadow: 0 8px 40px rgba(0, 0, 0, 0.45);
-	background: var(--card-bg, #fff);
+	border-radius: var(--radius);
+	box-shadow: var(--shadow-xl);
+	background: var(--surface-base);
 }
 .tm-ws-lb-btn {
 	position: fixed;
-	border: 1px solid rgba(255, 255, 255, 0.4);
-	background: rgba(15, 23, 42, 0.55);
-	color: #fff;
+	border: 1px solid var(--tm-on-brand-line);
+	background: var(--tm-overlay-btn);
+	color: var(--tm-on-brand);
 	font-size: 18px;
 	line-height: 1;
-	border-radius: 10px;
+	border-radius: var(--radius);
 	width: 42px;
 	height: 42px;
 	cursor: pointer;
@@ -522,7 +739,7 @@ body:not(.full-width) .tm-appbar-container {
 	align-items: center;
 	justify-content: center;
 }
-.tm-ws-lb-btn:hover { background: rgba(30, 58, 138, 0.8); }
+.tm-ws-lb-btn:hover { background: var(--tm-overlay-btn-hover); }
 .tm-ws-lb-close { top: 16px; right: 16px; }
 .tm-ws-lb-prev { left: 16px; top: 50%; transform: translateY(-50%); }
 .tm-ws-lb-next { right: 16px; top: 50%; transform: translateY(-50%); }
@@ -532,15 +749,15 @@ body:not(.full-width) .tm-appbar-container {
 	left: 0;
 	right: 0;
 	text-align: center;
-	color: rgba(255, 255, 255, 0.92);
-	font-size: 12.5px;
-	text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+	color: var(--tm-overlay-text);
+	font-size: var(--text-sm);
+	text-shadow: var(--tm-overlay-shadow);
 	pointer-events: none;
 }
 
 /* ── 4b. Wizard New Trip (tm_new_trip_wizard.js) — lebar kolum jadual
-   & medan kecil yang TIADA padanan utiliti stok Bootstrap (BS4.6):
-   kelas .wz-* digunakan pada markup wizard supaya tiada inline style. ── */
+   & medan kecil yang TIADA padanan utiliti stok Bootstrap: kelas .wz-*
+   digunakan pada markup wizard supaya tiada inline style. ── */
 .wz-mx-col { width: 92px; }      /* kolum harga Price Matrix step 3 */
 .wz-of-markup { width: 100px; }  /* input Markup % pembina offer */
 .wz-mx-sel { max-width: 320px; } /* select pilih kategori matrix */
@@ -561,7 +778,11 @@ body:not(.full-width) .tm-appbar-container {
 	min-width: 240px;
 	max-width: 340px;
 	z-index: 1050;               /* atas baris & kad berikutnya */
-	background: var(--card-bg, #fff);
+	background: var(--surface-base);
+	border: 1px solid var(--outline-gray-2);
+	border-radius: var(--radius);
+	box-shadow: var(--shadow-md);
+	color: var(--ink-gray-8);
 	text-align: left;
 }
 
@@ -570,16 +791,16 @@ body:not(.full-width) .tm-appbar-container {
 	/* navigation happens in the top tabs — menu button + panel hidden */
 	.tm-menu-btn, .tm-menu, .tm-menu-backdrop { display: none !important; }
 	.tm-appbar {
-		border-radius: 12px;
+		border-radius: var(--radius-md);
 		margin-top: 10px;
 		padding: 14px 16px 0;
 	}
 	.tm-appbar-row { padding-bottom: 12px; }
 	.tm-brand-logo { width: 38px; height: 38px; font-size: 21px; }
 	.tm-brand-title { font-size: 16px; }
-	.tm-brand-sub { font-size: 11.5px; }
+	.tm-brand-sub { font-size: 12px; }
 	.tm-appbar-btn-label { display: inline; }
-	.tm-appbar-btn { padding: 6px 14px; font-size: 12.5px; }
+	.tm-appbar-btn { padding: 6px 14px; font-size: var(--text-sm); }
 	.tm-tabs { display: block; }
 	.tm-body { padding: 14px 16px 40px; }
 }
@@ -588,6 +809,11 @@ body:not(.full-width) .tm-appbar-container {
 @media (pointer: coarse) {
 	.tm-nav-item, .tm-appbar-btn { padding-top: 7px; padding-bottom: 7px; }
 	.tm-menu-item { padding: 12px; }
+	/* Butang xs & kotak pilih senarai ≥ 32px / 18px pada skrin sentuh
+	   (semua senarai & kad — skop body.tm-page). */
+	body.tm-page .btn-xs { height: 32px; min-height: 32px; padding: 6px 10px; }
+	body.tm-page .tblk-checkrow,
+	body.tm-page .tblk-checkall { width: 18px; height: 18px; }
 }
 
 /* ── 7. Autocomplete dropdown sentiasa di atas kad lain (Nov 2026):
@@ -631,55 +857,53 @@ body:not(.full-width) .tm-appbar-container {
      class ini ditoggle oleh shell handle_route() supaya view tm lain
      dan dialognya TIDAK terjejas. #page-booking-management → .mba-app
      (root kandungan booking).
+   • v10 (Nov 2026) UI KIT BERTEMA: seluruh blok ini (termasuk wizard
+     .wbz-*) menggunakan token Frappe Espresso sahaja — tiada lagi
+     var(--card-bg, #fff) / --brand-primary / --text-muted (fallback
+     warna terang → mod gelap pecah). Badge status = komponen stok
+     .es-badge (helper badge() tm_booking.js). "Lapisan standard" input &
+     butang KEKAL (keputusan pemilik) tetapi bertema: latar
+     --surface-elevation-2 (putih dalam light). Elemen yang wajib putih
+     dalam kedua-dua tema (QR, bingkai PDF, overlay atas foto) guna
+     token --tm-paper (§0). Pemetaan: teks → ink-*, isi → surface-*,
+     garis → outline-*.
    ════════════════════════════════════════════════════════════════════ */
 .mba-app {
 	font-size: var(--text-sm, 13px);
-	padding:25px 0;
+	padding: 25px 0;
 }
 
-.mba-muted { color: var(--text-muted); }
+.mba-muted { color: var(--ink-gray-6); }
 .mba-loading {
 	padding: 28px 14px;
 	text-align: center;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 }
 .mba-empty {
 	padding: 24px 14px;
 	text-align: center;
-	color: var(--text-muted);
-	background: var(--card-bg);
-	border: 1px dashed var(--border-color);
-	border-radius: var(--border-radius-lg);
+	color: var(--ink-gray-6);
+	background: var(--surface-elevation-1);
+	border: 1px dashed var(--outline-gray-1);
+	border-radius: var(--radius-lg);
 	margin: 10px 0;
 }
-.is-danger { color: var(--red-600, #e05252) !important; }
-.is-success { color: var(--green-600, #1a7a1a) !important; }
+.is-danger { color: var(--ink-red-7) !important; }
+.is-success { color: var(--ink-green-7) !important; }
 
-/* ── Badge ─────────────────────────────────────────────── */
-.mba-badge {
-	display: inline-block;
-	padding: 1px 8px;
-	font-size: 11px;
-	font-weight: 600;
-	border-radius: 20px;
-	white-space: nowrap;
-}
-.mba-badge--green  { background: var(--green-100, #e8f8e8);  color: var(--green-700, #1a7a1a); }
-.mba-badge--blue   { background: var(--blue-100, #e3edfc);   color: var(--blue-700, #235bd8); }
-.mba-badge--orange { background: var(--orange-100, #fdeee0); color: var(--orange-700, #b75404); }
-.mba-badge--yellow { background: var(--yellow-100, #fdf6dd); color: var(--yellow-800, #8a6d0b); }
-.mba-badge--red    { background: var(--red-100, #fde8e8);    color: var(--red-700, #c0392b); }
-.mba-badge--gray   { background: var(--gray-200, #ececec);   color: var(--gray-700, #666); }
-.mba-badge--cyan   { background: var(--cyan-100, #e0f4f6);   color: var(--cyan-800, #0e7c86); }
-.mba-badge--violet { background: var(--violet-100, #ece9fb); color: var(--violet-700, #5a4fcf); }
+/* ── Badge ───────────────────────────────────────────────
+   v10: badge status keluarga Booking ialah komponen STOK Frappe .es-badge
+   (helper badge() dalam tm_booking.js) — sama dengan senarai booking &
+   semua direktori travel-manager. Gaya khusus mengikut konteks ada pada
+   peraturan .es-badge di bawah (timeline, rooming table). */
 
 .mba-count-pill {
 	display: inline-block;
 	min-width: 18px;
 	padding: 0 6px;
 	border-radius: 10px;
-	background: var(--control-bg, var(--bg-color));
-	color: var(--text-muted);
+	background: var(--surface-gray-2);
+	color: var(--ink-gray-6);
 	font-size: 11px;
 	font-weight: 600;
 	text-align: center;
@@ -700,10 +924,10 @@ body:not(.full-width) .tm-appbar-container {
 .mba-search-input {
 	width: 100%;
 	height: 34px;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
 	padding: 0 12px;
-	background: var(--card-bg);
+	background: var(--surface-elevation-1);
 	font-size: var(--text-sm);
 }
 
@@ -712,7 +936,7 @@ body:not(.full-width) .tm-appbar-container {
 	flex-shrink: 0;
 }
 
-.mba-filter-count { color: var(--text-muted); font-weight: 600; }
+.mba-filter-count { color: var(--ink-gray-6); font-weight: 600; }
 
 .mba-chip-row {
 	display: flex;
@@ -733,22 +957,22 @@ body:not(.full-width) .tm-appbar-container {
 	border: none;
 	padding: 2px 6px;
 	font-size: 12px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	text-decoration: underline;
 	text-underline-offset: 2px;
 	cursor: pointer;
 	white-space: nowrap;
 }
-.mba-arch-link:hover { color: var(--text-color); }
+.mba-arch-link:hover { color: var(--ink-gray-8); }
 .mba-arch-link.active {
-	color: var(--brand-primary, var(--blue-500, #4f7bfd));
+	color: var(--ink-blue-8);
 	font-weight: 600;
 }
 
 .mba-chip {
 	flex-shrink: 0;
-	border: 1px solid var(--border-color);
-	background: var(--card-bg);
+	border: 1px solid var(--outline-gray-1);
+	background: var(--surface-elevation-1);
 	border-radius: 18px;
 	padding: 3px 12px;
 	font-size: 12px;
@@ -757,25 +981,25 @@ body:not(.full-width) .tm-appbar-container {
 	line-height: 1.4;
 }
 .mba-chip.active {
-	background: var(--brand-primary, var(--blue-500, #4f7bfd));
-	border-color: var(--brand-primary, var(--blue-500, #4f7bfd));
-	color: #fff;
+	background: var(--surface-blue-7);
+	border-color: var(--surface-blue-7);
+	color: var(--ink-blue-1);
 }
 .mba-chip-sub {
 	display: block;
 	font-size: 10px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	font-weight: 400;
 	white-space: nowrap;
 }
-.mba-chip.active .mba-chip-sub { color: rgba(255, 255, 255, 0.75); }
+.mba-chip.active .mba-chip-sub { color: var(--ink-blue-2); }
 
 .mba-filter-panel {
 	display: none;
 	margin-top: 8px;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg);
-	background: #f9f9f9;
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius-lg);
+	background: var(--surface-gray-1);
 	padding: 10px;
 }
 .mba-filter-panel.open { display: block; }
@@ -791,7 +1015,7 @@ body:not(.full-width) .tm-appbar-container {
 	font-size: 10px;
 	text-transform: uppercase;
 	letter-spacing: 0.4px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 }
 .mba-field select {
 	height: 30px;
@@ -805,7 +1029,7 @@ body:not(.full-width) .tm-appbar-container {
 	gap: 6px;
 	padding-bottom: 6px;
 }
-.mba-field--check > span { text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--text-color); }
+.mba-field--check > span { text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--ink-gray-8); }
 
 /* Slider julat masa (bulan pergi) — dua handle di atas track sama;
    input pointer-events none, hanya thumb yang boleh digarak */
@@ -819,14 +1043,14 @@ body:not(.full-width) .tm-appbar-container {
 	height: 4px;
 	transform: translateY(-50%);
 	border-radius: 999px;
-	background: var(--border-color, #e2e2e2);
+	background: var(--outline-gray-1);
 }
 .mba-range-fill {
 	position: absolute;
 	top: 0;
 	bottom: 0;
 	border-radius: 999px;
-	background: var(--brand-primary, var(--blue-500, #4f7bfd));
+	background: var(--surface-blue-7);
 }
 .mba-range-input {
 	position: absolute;
@@ -849,8 +1073,8 @@ body:not(.full-width) .tm-appbar-container {
 	width: 14px;
 	height: 14px;
 	border-radius: 50%;
-	background: var(--card-bg, #fff);
-	border: 2px solid var(--brand-primary, var(--blue-500, #4f7bfd));
+	background: var(--surface-elevation-1);
+	border: 2px solid var(--outline-blue-5);
 	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
 	cursor: pointer;
 }
@@ -860,8 +1084,8 @@ body:not(.full-width) .tm-appbar-container {
 	width: 12px;
 	height: 12px;
 	border-radius: 50%;
-	background: var(--card-bg, #fff);
-	border: 2px solid var(--brand-primary, var(--blue-500, #4f7bfd));
+	background: var(--surface-elevation-1);
+	border: 2px solid var(--outline-blue-5);
 	cursor: pointer;
 }
 .mba-range-labels {
@@ -869,14 +1093,14 @@ body:not(.full-width) .tm-appbar-container {
 	justify-content: space-between;
 	gap: 8px;
 	font-size: 11px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	min-height: 14px;
 }
 
 /* Header jadual L1 boleh sort — klik tukar kunci/arah */
 .mba-groups-table thead th.mba-sortable { cursor: pointer; user-select: none; }
-.mba-groups-table thead th.mba-sortable:hover { color: var(--text-color); }
-.mba-groups-table thead th.is-sorted { color: var(--text-color); }
+.mba-groups-table thead th.mba-sortable:hover { color: var(--ink-gray-8); }
+.mba-groups-table thead th.is-sorted { color: var(--ink-gray-8); }
 .mba-sort-ind { display: inline-block; margin-left: 3px; font-size: 8px; vertical-align: 1px; }
 
 /* ── Strip jumlah (L1) ─────────────────────────────────── */
@@ -890,7 +1114,7 @@ body:not(.full-width) .tm-appbar-container {
 	position: sticky;
 	top: 0;
 	z-index: 10;
-	background: var(--card-bg, #fff);
+	background: var(--surface-elevation-1);
 	padding: 8px 0;
 }
 
@@ -899,11 +1123,11 @@ body:not(.full-width) .tm-appbar-container {
 	flex-wrap: wrap;
 	gap: 4px 14px;
 	font-size: 12px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	flex: 1;
 	min-width: 0;
 }
-.mba-summary b { color: var(--text-color); font-weight: 600; }
+.mba-summary b { color: var(--ink-gray-8); font-weight: 600; }
 
 /* ── L1: kad group (telefon) ───────────────────────────── */
 .mba-cards {
@@ -915,9 +1139,9 @@ body:not(.full-width) .tm-appbar-container {
 .mba-card {
 	display: flex;
 	gap: 8px;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg);
-	background: var(--card-bg);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius-lg);
+	background: var(--surface-elevation-1);
 	padding: 10px 12px;
 }
 
@@ -926,7 +1150,7 @@ body:not(.full-width) .tm-appbar-container {
 	width: 16px;
 	height: 16px;
 	margin-top: 3px;
-	accent-color: var(--brand-primary, var(--blue-500, #4f7bfd));
+	accent-color: var(--surface-blue-7);
 }
 
 .mba-card-click { flex: 1; min-width: 0; cursor: pointer; }
@@ -950,26 +1174,26 @@ body:not(.full-width) .tm-appbar-container {
 .mba-card-badges { flex-shrink: 0; display: inline-flex; gap: 4px; align-items: center; }
 
 .mba-card-sub {
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	margin-top: 1px;
 }
 
-.mba-card-date { margin-top: 2px; color: var(--text-color); }
+.mba-card-date { margin-top: 2px; color: var(--ink-gray-8); }
 
 .mba-card-stats {
 	display: flex;
 	gap: 12px;
 	margin-top: 6px;
 	padding-top: 6px;
-	border-top: 1px solid var(--border-color, #eee);
+	border-top: 1px solid var(--outline-gray-1);
 	font-size: 12px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	flex-wrap: wrap;
 }
-.mba-card-stats b { color: var(--text-color); }
+.mba-card-stats b { color: var(--ink-gray-8); }
 
 /* ── Jadual generik (desktop sahaja) ───────────────────── */
 .mba-table-wrap {
@@ -980,12 +1204,12 @@ body:not(.full-width) .tm-appbar-container {
 .mba-table {
 	width: 100%;
 	border-collapse: collapse;
-	background: var(--card-bg);
+	background: var(--surface-elevation-1);
 	font-size: 12.5px;
 }
 
 .mba-table th, .mba-table td {
-	border-bottom: 1px solid var(--border-color);
+	border-bottom: 1px solid var(--outline-gray-1);
 	padding: 8px 10px;
 	text-align: left;
 	vertical-align: top;
@@ -995,8 +1219,8 @@ body:not(.full-width) .tm-appbar-container {
 	font-size: 11px;
 	text-transform: uppercase;
 	letter-spacing: 0.4px;
-	color: var(--text-muted);
-	background: var(--control-bg, var(--bg-color));
+	color: var(--ink-gray-6);
+	background: var(--surface-gray-2);
 	white-space: nowrap;
 	position: sticky;
 	top: 0;
@@ -1004,13 +1228,28 @@ body:not(.full-width) .tm-appbar-container {
 
 .mba-table .num { text-align: right; white-space: nowrap; }
 .mba-table tbody tr { cursor: pointer; }
-.mba-table tbody tr:hover { background: var(--control-bg, var(--bg-color)); }
+.mba-table tbody tr:hover { background: var(--surface-gray-2); }
 .mba-table tfoot td {
 	font-weight: 600;
-	border-top: 2px solid var(--border-color);
-	background: var(--card-bg);
+	border-top: 2px solid var(--outline-gray-1);
+	background: var(--surface-elevation-1);
 }
-.mba-tfoot-label { color: var(--text-muted); font-weight: 400 !important; }
+.mba-tfoot-label { color: var(--ink-gray-6); font-weight: 400 !important; }
+
+/* ── FIX STANDARD (v10.1): kolum boleh pilih pada jadual bespoke keluarga
+   Booking (Booking Group L1, tab Travellers) — dropdown Columns meletak
+   kelas .tm-hidec-N pada <table>; sel nth-child (thead + tbody) tersorok.
+   N bermula 2 (kolum 1 = checkbox pilih). ── */
+.mba-table.tm-hidec-2 > thead > tr > :nth-child(2),
+.mba-table.tm-hidec-2 > tbody > tr > :nth-child(2) { display: none; }
+.mba-table.tm-hidec-3 > thead > tr > :nth-child(3),
+.mba-table.tm-hidec-3 > tbody > tr > :nth-child(3) { display: none; }
+.mba-table.tm-hidec-4 > thead > tr > :nth-child(4),
+.mba-table.tm-hidec-4 > tbody > tr > :nth-child(4) { display: none; }
+.mba-table.tm-hidec-5 > thead > tr > :nth-child(5),
+.mba-table.tm-hidec-5 > tbody > tr > :nth-child(5) { display: none; }
+.mba-table.tm-hidec-6 > thead > tr > :nth-child(6),
+.mba-table.tm-hidec-6 > tbody > tr > :nth-child(6) { display: none; }
 
 /* Jadual booking (tab Bookings) — kolum nombor (Pax/Bills/More):
    semua sub-info di-pin ke tepi kanan supaya sejajar dengan nilai
@@ -1022,7 +1261,7 @@ body:not(.full-width) .tm-appbar-container {
 .mba-cell-main.is-batch { font-weight: 700; }
 .mba-cell-sub {
 	font-size: 11px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -1038,7 +1277,7 @@ body:not(.full-width) .tm-appbar-container {
 }
 
 .mba-col-sel { width: 30px; }
-.mba-col-sel input { accent-color: var(--brand-primary, var(--blue-500, #4f7bfd)); }
+.mba-col-sel input { accent-color: var(--surface-blue-7); }
 
 .mba-row-cancelled td { opacity: 0.55; }
 
@@ -1064,7 +1303,7 @@ body:not(.full-width) .tm-appbar-container {
 }
 
 /* Biji "+N add-ons" — selepas kiraan booking utama (sel jadual & kad) */
-.mba-card-addon { color: var(--text-muted); font-size: 11px; }
+.mba-card-addon { color: var(--ink-gray-6); font-size: 11px; }
 
 /* ── L2: header detail ─────────────────────────────────── */
 #mba-detail { margin-top: 4px; }
@@ -1088,17 +1327,10 @@ body:not(.full-width) .tm-appbar-container {
 }
 .mba-nav-pos {
 	font-size: 12px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	min-width: 44px;
 	text-align: center;
 	white-space: nowrap;
-}
-
-traveller {
-	display: flex;
-	gap: 8px;
-	margin-bottom: 25px;
-	flex-wrap: wrap;
 }
 
 .mba-detail-title {
@@ -1126,7 +1358,7 @@ traveller {
 
 .mba-detail-sub {
 	margin-top: 4px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	/* Setiap bit info pada barisnya sendiri (teks muted, berbaris-baris)
 	   — bukan lagi sebaris mengufuk. Span ialah blok, gap kecil antara
 	   baris; line-height lalai dikekalkan supaya wrap panjang rapi. */
@@ -1134,7 +1366,7 @@ traveller {
 	flex-direction: column;
 	align-items: flex-start;
 	gap: 2px;
-	margin-bottom:20px;
+	margin-bottom: 20px;
 }
 
 /* Kiraan hari berbaki ke tarikh pergi — selepas julat tarikh, hanya
@@ -1144,8 +1376,8 @@ traveller {
 	margin-left: 6px;
 	padding: 1px 8px;
 	border-radius: 999px;
-	background: var(--orange-100, #fdeee0);
-	color: var(--orange-700, #b75404);
+	background: var(--surface-orange-2);
+	color: var(--ink-orange-8);
 	font-weight: 600;
 	white-space: nowrap;
 }
@@ -1166,7 +1398,7 @@ traveller {
 	display: flex;
 	gap: 4px;
 	overflow-x: auto;
-	border-bottom: 1px solid var(--border-color);
+	border-bottom: 1px solid var(--outline-gray-1);
 	margin: 10px 0;
 	scrollbar-width: none;
 	-webkit-overflow-scrolling: touch;
@@ -1179,7 +1411,7 @@ traveller {
 	background: none;
 	padding: 8px 14px;
 	font-size: var(--text-sm);
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	border-bottom: 2px solid transparent;
 	cursor: pointer;
 	display: inline-flex;
@@ -1187,8 +1419,8 @@ traveller {
 	gap: 6px;
 }
 .mba-tab.active {
-	color: var(--brand-primary, var(--blue-500, #4f7bfd));
-	border-bottom-color: var(--brand-primary, var(--blue-500, #4f7bfd));
+	color: var(--ink-blue-8);
+	border-bottom-color: var(--outline-blue-5);
 	font-weight: 600;
 }
 
@@ -1210,17 +1442,17 @@ traveller {
 	position: sticky;
 	top: 0;
 	z-index: 10;
-	background: var(--card-bg, #fff);
+	background: var(--surface-elevation-1);
 	padding: 8px 0;
 }
 .mba-tab-toolbar input[type="text"] {
 	flex: 1 1 160px;
 	min-width: 140px;
 	height: 30px;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
 	padding: 0 10px;
-	background: var(--card-bg);
+	background: var(--surface-elevation-1);
 	font-size: 12.5px;
 }
 /* Wrap standard dalam toolbar tab — saiz flex dipindah ke wrap (input
@@ -1256,10 +1488,10 @@ traveller {
 	flex: 1 1 160px;
 	min-width: 140px;
 	height: 30px;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
 	padding: 0 10px;
-	background: var(--card-bg);
+	background: var(--surface-elevation-1);
 	font-size: 12.5px;
 }
 .mba-tv-extras select,
@@ -1268,7 +1500,7 @@ traveller {
 .mba-tab-total {
 	margin-top: 8px;
 	font-size: 12px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 }
 
 .mba-showing {
@@ -1277,21 +1509,25 @@ traveller {
 	justify-content: space-between;
 	gap: 10px;
 	margin-top: 8px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	font-size: 12px;
 }
 
-.mba-section-title {
-	display: flex;
-	align-items: center;
-	gap: 8px;
+/* v10.1 (arahan pemilik): .mba-section-title DIGABUNG ke .tblk-section-title
+   (tajuk standard rujukan, Bootstrap) — jarak seksi keluarga Booking
+   dikekalkan secara scoped di bawah. */
+.mba-app .tblk-section-title { margin: 16px 0 8px; }
+/* Timeline L3 — tajuk kecil & uppercase (visual tenang dikekalkan). */
+.mba-bkg-tlwrap .tblk-section-title {
+	font-size: 10px;
 	font-weight: 600;
-	font-size: var(--text-base, 14px);
-	margin: 16px 0 8px;
+	text-transform: uppercase;
+	letter-spacing: 0.4px;
+	color: var(--ink-gray-6);
+	margin: 12px 0 6px;
 }
-.mba-section-title:first-child { margin-top: 0; }
 
-/* ── L2 Overview: KPI + panel + analytics ──────────────── */
+/* ── L2 Overview: KPI + kartu analytics (v10.1: panel lama → .card) ── */
 .mba-kpi-grid {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1299,21 +1535,21 @@ traveller {
 }
 
 .mba-kpi {
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius-lg);
 	padding: 10px 12px;
-	background: var(--card-bg);
+	background: var(--surface-elevation-1);
 	min-width: 0;
 }
-.mba-kpi.is-danger  { border-left: 3px solid var(--red-600, #e05252); }
-.mba-kpi.is-warn    { border-left: 3px solid var(--orange-600, #f29317); }
-.mba-kpi.is-success { border-left: 3px solid var(--green-600, #29cd42); }
+.mba-kpi.is-danger  { border-left: 3px solid var(--outline-red-6); }
+.mba-kpi.is-warn    { border-left: 3px solid var(--outline-orange-6); }
+.mba-kpi.is-success { border-left: 3px solid var(--outline-green-6); }
 
 .mba-kpi-label {
 	font-size: 10px;
 	text-transform: uppercase;
 	letter-spacing: 0.4px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 }
 
 .mba-kpi-value {
@@ -1325,7 +1561,7 @@ traveller {
 
 .mba-kpi-sub {
 	font-size: 11px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	overflow-wrap: anywhere;
 }
 
@@ -1334,63 +1570,57 @@ traveller {
 	gap: 4px 16px;
 	margin-top: 8px;
 	font-size: 12px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	flex-wrap: wrap;
 }
-.mba-sec-line b { color: var(--text-color); }
+.mba-sec-line b { color: var(--ink-gray-8); }
 
-.mba-panel {
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg);
-	background: var(--card-bg);
+/* v10.1 (arahan pemilik): panel Revenue Timeline → KARTU stok
+   (.card + .card-header + .card-body) — details native kekal sebagai
+   collapse; gaya kecil & muted panel lama dikekalkan atas kartu. */
+.mba-tl-sec {
 	overflow: hidden;
 	margin-top: 10px;
 }
-
-.mba-panel-head {
+.mba-tl-sec > summary.card-header {
+	cursor: pointer;
+	list-style: none;
+	display: flex; align-items: center; gap: 8px;
 	padding: 9px 14px;
-	border-bottom: 1px solid var(--border-color);
 	font-weight: 600;
 	font-size: var(--text-sm);
-	background: var(--control-bg, var(--bg-color));
+	background: var(--surface-gray-2);
+	user-select: none;
 }
+.mba-tl-sec > summary.card-header::-webkit-details-marker { display: none; }
+.mba-tl-sec > summary.card-header::before {
+	content: "›";
+	display: inline-block;
+	margin-right: 8px;
+	font-size: 14px;
+	color: var(--ink-gray-6);
+	transition: transform 0.15s;
+}
+.mba-tl-sec[open] > summary.card-header::before { transform: rotate(90deg); }
 
-.mba-panel-tools {
+.mba-tl-tools {
 	float: right;
 	display: inline-flex;
 	align-items: center;
 	gap: 8px;
 	font-weight: 400;
 }
-
-/* Revenue Timeline — panel boleh lipat (details/summary). */
-.mba-tl-sec > summary.mba-panel-head {
-	cursor: pointer;
-	list-style: none;
-}
-.mba-tl-sec > summary.mba-panel-head::-webkit-details-marker { display: none; }
-.mba-tl-sec > summary.mba-panel-head::before {
-	content: "›";
-	display: inline-block;
-	margin-right: 8px;
-	font-size: 14px;
-	color: var(--text-muted);
-	transition: transform 0.15s;
-}
-.mba-tl-sec[open] > summary.mba-panel-head::before { transform: rotate(90deg); }
-
-.mba-panel-tools select { font-size: 11px; height: 26px; padding: 0 4px; margin: 0; }
-.mba-panel-sub { color: var(--text-muted); }
-.mba-panel-body { padding: 8px 10px 12px; }
+.mba-tl-tools select { font-size: 11px; height: 26px; padding: 0 4px; margin: 0; }
+.mba-tl-sub { color: var(--ink-gray-6); }
+.mba-tl-sec > .card-body { padding: 8px 10px 12px; }
 
 .mba-chart { width: 100%; }
 
-/* Analytics — boleh lipat; bar mendatar berlabel */
+/* Analytics — boleh lipat; kartu stok (.card) membekal latar/sempadan/
+   radius — CSS di bawah hanya susun atur & anak panah. */
 .mba-analytics {
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg);
-	background: var(--card-bg);
 	margin-top: 10px;
+	overflow: hidden;
 }
 
 .mba-analytics > summary {
@@ -1401,13 +1631,13 @@ traveller {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	color: var(--text-color);
+	color: var(--ink-gray-8);
 }
 .mba-analytics > summary::-webkit-details-marker { display: none; }
 .mba-analytics > summary::after {
 	content: "›";
 	font-size: 16px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	transform: rotate(90deg);
 	transition: transform 0.15s;
 }
@@ -1434,7 +1664,7 @@ traveller {
 	font-size: 11px;
 	text-transform: uppercase;
 	letter-spacing: 0.4px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	margin-bottom: 6px;
 }
 
@@ -1450,14 +1680,14 @@ traveller {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: var(--text-color);
+	color: var(--ink-gray-8);
 }
 .mba-bd-value { text-align: right; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* Pecahan DOB dalam trip (Breakdowns) — nama traveller boleh klik →
    modal maklumat traveller penuh. */
 .mba-dob-link {
-	color: var(--brand-primary, var(--blue-500, #4f7bfd));
+	color: var(--ink-blue-8);
 	cursor: pointer;
 	text-decoration: none;
 }
@@ -1495,13 +1725,13 @@ traveller {
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;
 }
-.mba-donut-legend-pct { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.mba-donut-legend-pct { color: var(--ink-gray-6); font-variant-numeric: tabular-nums; }
 
 /* ── Kad booking (L2 + addon/flight) ───────────────────── */
 .mba-bkcard {
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg);
-	background: var(--card-bg);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius-lg);
+	background: var(--surface-elevation-1);
 	padding: 10px 12px;
 	cursor: pointer;
 }
@@ -1523,7 +1753,7 @@ traveller {
 
 .mba-bkcard-cust {
 	margin-top: 2px;
-	color: var(--text-color);
+	color: var(--ink-gray-8);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -1531,7 +1761,7 @@ traveller {
 
 .mba-bkcard-meta {
 	font-size: 11.5px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	margin-top: 1px;
 }
 
@@ -1542,7 +1772,7 @@ traveller {
 	gap: 8px;
 	margin-top: 6px;
 	padding-top: 6px;
-	border-top: 1px solid var(--border-color, #eee);
+	border-top: 1px solid var(--outline-gray-1);
 	font-size: 12px;
 }
 .mba-bkcard-foot > span:last-child { text-align: right; }
@@ -1551,7 +1781,7 @@ traveller {
 	padding: 0 2px !important;
 	line-height: 1;
 	vertical-align: middle;
-	color: var(--orange-500, #f29317);
+	color: var(--ink-orange-6);
 }
 
 /* ── Kad traveller ─────────────────────────────────────── */
@@ -1561,9 +1791,9 @@ traveller {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg);
-	background: var(--card-bg);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius-lg);
+	background: var(--surface-elevation-1);
 	padding: 10px;
 	cursor: pointer;
 }
@@ -1579,25 +1809,25 @@ traveller {
    sama dengan badge TO EXPIRED). Berasingan daripada gaya
    Cancelled (redup opacity) — kedua-dua boleh bertindan. */
 .mba-tvcard--toexpire {
-	background: var(--red-100, #fde8e8);
-	border-color: var(--red-500, #e24c4b);
+	background: var(--surface-red-2);
+	border-color: var(--outline-red-5);
 }
 
 .mba-row-toexpire td {
-	background: var(--red-100, #fde8e8);
+	background: var(--surface-red-2);
 }
 .mba-row-toexpire td:first-child {
-	box-shadow: inset 3px 0 0 var(--red-500, #e24c4b);
+	box-shadow: inset 3px 0 0 var(--outline-red-5);
 }
 
 .mba-tv-photo {
 	/* Thumbnail dokumen di atas kad — lebar penuh kad, cover (crop). */
 	width: 100%;
 	height: 130px;
-	border-radius: var(--border-radius);
+	border-radius: var(--radius);
 	object-fit: cover;
 	flex-shrink: 0;
-	background: var(--control-bg, var(--bg-color));
+	background: var(--surface-gray-2);
 }
 /* Pembungkus foto kad — untuk checkbox bulk edit/download TERAPUNG
    kanan-atas foto. */
@@ -1613,10 +1843,10 @@ traveller {
 	height: 16px;
 	margin: 0;
 	cursor: pointer;
-	accent-color: var(--primary, #2490ef);
-	background: rgba(255, 255, 255, 0.85);
+	accent-color: var(--surface-blue-7);
+	background: color-mix(in srgb, var(--tm-paper) 85%, transparent);
 	border-radius: 3px;
-	box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+	box-shadow: 0 0 0 2px color-mix(in srgb, var(--tm-paper) 85%, transparent);
 }
 .mba-tv-photo--empty {
 	display: flex;
@@ -1648,7 +1878,7 @@ traveller {
 	flex-wrap: wrap;
 	align-items: center;
 }
-.mba-tvcard-sub { font-size: 11.5px; color: var(--text-muted); overflow-wrap: anywhere; }
+.mba-tvcard-sub { font-size: 11.5px; color: var(--ink-gray-6); overflow-wrap: anywhere; }
 
 /* Aksi traveller — jana guest passport link SAHAJA (ikon telanjang,
    tiada border/padding); dalam kad & kolum Docs jadual. Butang preview
@@ -1657,7 +1887,7 @@ traveller {
 body.tm-booking-active .btn,
 body.tm-booking-active select,
 body.tm-booking-active input {
-    border: 0.5px solid #ddd;
+    border: 0.5px solid var(--outline-gray-2);
     line-height: 1;
     border-radius: 5px;
     padding: 5px 10px;
@@ -1673,12 +1903,12 @@ body.tm-booking-active input {
 	margin: 0;
 	line-height: 1;
 	cursor: pointer;
-	color: var(--text-muted, #6b7280);
+	color: var(--ink-gray-6);
 }
 .mba-tv-link-btn:hover,
 .mba-tv-link-btn:focus {
 	background: none;
-	color: var(--text-color, #36414c);
+	color: var(--ink-gray-8);
 }
 
 /* Toolbar 2 baris: Baris 1 carian + butang Filter; Baris 2 kiri (paparan)
@@ -1727,9 +1957,9 @@ body.tm-booking-active input {
 .mba-tv-view { padding: 3px 9px; font-size: 12px; line-height: 1; }
 .mba-tv-view .icon { vertical-align: middle; }
 .mba-tv-view.active {
-	background: var(--brand-primary, var(--blue-500, #4f7bfd));
-	color: #fff;
-	border-color: var(--brand-primary, var(--blue-500, #4f7bfd));
+	background: var(--surface-blue-7);
+	border-color: var(--surface-blue-7);
+	color: var(--ink-blue-1);
 }
 .mba-tv-tools { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .mba-tv-tools input { width: 180px; max-width: 60vw; height: 30px; font-size: 12.5px; }
@@ -1748,7 +1978,7 @@ body.tm-booking-active input {
 	gap: 5px;
 	margin: 0 0 0 2px;
 	font-size: 12px;
-	color: var(--text-color);
+	color: var(--ink-gray-8);
 	white-space: nowrap;
 	cursor: pointer;
 	user-select: none;
@@ -1758,12 +1988,12 @@ body.tm-booking-active input {
 	height: 14px;
 	margin: 0;
 	cursor: pointer;
-	accent-color: var(--primary, #2490ef);
+	accent-color: var(--surface-blue-7);
 }
 /* Baris kiraan bila tapisan/limit aktif */
 .mba-tv-count {
 	font-size: 11.5px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	margin: -2px 0 8px;
 }
 /* Ringkasan kecil tab traveller — 3 KOLUM: (1) Booked/Reserved for,
@@ -1778,12 +2008,12 @@ body.tm-booking-active input {
 	margin: 0 0 8px;
 	padding: 8px 12px;
 	font-size: 11.5px;
-	color: var(--text-muted);
-	background: #fdfdee;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius);
+	color: var(--ink-gray-6);
+	background: var(--surface-gray-1);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
 }
-.mba-tv-summary b { color: var(--text-color); }
+.mba-tv-summary b { color: var(--ink-gray-8); }
 .mba-tv-sum-col {
 	display: flex;
 	flex-direction: column;
@@ -1793,17 +2023,17 @@ body.tm-booking-active input {
 	margin-left: auto;
 	align-items: flex-end;
 }
-.mba-tv-sum-ready { font-weight: 600; color: var(--text-color); }
+.mba-tv-sum-ready { font-weight: 600; color: var(--ink-gray-8); }
 .mba-tv-sum-ready b { font-size: 13px; }
-.mba-tv-sum-ready--good b { color: var(--bs-success, #22a05a); }
-.mba-tv-sum-ready--warn b { color: var(--bs-warning, #d18f00); }
-.mba-tv-sum-ready--bad b { color: var(--bs-danger, #d33); }
+.mba-tv-sum-ready--good b { color: var(--ink-green-6); }
+.mba-tv-sum-ready--warn b { color: var(--ink-amber-7); }
+.mba-tv-sum-ready--bad b { color: var(--ink-red-6); }
 
 /* Header jadual Travellers boleh sort (klik → sort, klik lagi → tukar arah) */
 .mba-tv-sort { cursor: pointer; user-select: none; white-space: nowrap; }
-.mba-tv-sort:hover { background: var(--control-bg, var(--bg-color)); }
+.mba-tv-sort:hover { background: var(--surface-gray-2); }
 .mba-tv-sort .mba-tv-sort-ico { opacity: 0.4; font-size: 10px; margin-left: 2px; }
-.mba-tv-sort.is-sorted { color: var(--brand-primary, var(--blue-500, #4f7bfd)); }
+.mba-tv-sort.is-sorted { color: var(--ink-blue-8); }
 .mba-tv-sort.is-sorted .mba-tv-sort-ico { opacity: 1; }
 
 /* Order By (komponen Frappe) — kecilkan supaya sekali dengan toolbar xs */
@@ -1831,14 +2061,14 @@ body.tm-booking-active input {
 .mba-tvmodal-photo {
 	max-width: 100%;
 	max-height: 260px;
-	border-radius: var(--border-radius);
+	border-radius: var(--radius);
 	align-self: center;
 }
 
 /* Wrap preview passport/PDF dalam kolum kiri modal. */
 .mba-tvmodal-photo-wrap {
 	overflow: auto;
-	border-radius: var(--border-radius);
+	border-radius: var(--radius);
 }
 .mba-tvmodal-photo-wrap .mba-tvmodal-photo {
 	max-width: none;
@@ -1848,9 +2078,9 @@ body.tm-booking-active input {
 .mba-tvmodal-frame {
 	width: 100%;
 	height: 60vh;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius);
-	background: var(--control-bg, var(--bg-color));
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
+	background: var(--surface-gray-2);
 }
 
 /* Semua panel (kad) tab modal berdiri sendiri — tiada lagi struktur
@@ -1870,9 +2100,9 @@ body.tm-booking-active input {
 	gap: 8px;
 	margin: 14px 0;
 	padding: 8px 10px;
-	background: var(--card-bg, #fff);
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius);
+	background: var(--surface-elevation-1);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
 }
 .mba-tvdocstatus-title {
 	display: flex;
@@ -1913,10 +2143,10 @@ body.tm-booking-active input {
 /* Doctype sebagai link (bukan butang) — tab baharu. */
 .mba-tvdocstatus-link {
 	font-size: 12px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	white-space: nowrap;
 }
-.mba-tvdocstatus-link:hover { color: var(--text-color); }
+.mba-tvdocstatus-link:hover { color: var(--ink-gray-8); }
 @media (min-width: 992px) {
 	.mba-tvmodal-info .mba-tvdocstatus {
 		position: sticky;
@@ -1943,8 +2173,8 @@ body.tm-booking-active input {
 	height: 44px;
 	margin: 0 0 10px;
 	padding: 0;
-	background: var(--card-bg, #fff);
-	border-bottom: 1px solid var(--border-color);
+	background: var(--surface-elevation-1);
+	border-bottom: 1px solid var(--outline-gray-1);
 	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
 }
 .mba-tvmodal-nav {
@@ -1952,7 +2182,7 @@ body.tm-booking-active input {
 	align-items: center;
 	gap: 8px;
 }
-.mba-tvmodal-navpos { font-size: 12px; color: var(--text-muted); }
+.mba-tvmodal-navpos { font-size: 12px; color: var(--ink-gray-6); }
 /* Kumpulan aksi kanan bar top — butang :doctype + Edit. */
 .mba-tvmodal-actions {
 	display: flex;
@@ -1983,8 +2213,8 @@ body.tm-booking-active input {
 	gap: 8px;
 	margin: 0 0 10px;
 	padding: 8px 0 10px;
-	background: var(--card-bg, #fff);
-	border-bottom: 1px solid var(--border-color);
+	background: var(--surface-elevation-1);
+	border-bottom: 1px solid var(--outline-gray-1);
 }
 @media (max-width: 991px) {
 	.mba-tvedit-head { top: 44px; }
@@ -2019,9 +2249,9 @@ body.tm-booking-active input {
 	gap: 10px;
 }
 .mba-tvedit-panel {
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius);
-	background: var(--card-bg, #fff);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
+	background: var(--surface-elevation-1);
 }
 .mba-tvedit-panel > summary {
 	display: flex;
@@ -2030,7 +2260,7 @@ body.tm-booking-active input {
 	padding: 8px 10px;
 	font-size: 12px;
 	font-weight: 700;
-	color: var(--text-color);
+	color: var(--ink-gray-8);
 	cursor: pointer;
 	user-select: none;
 	list-style: none;
@@ -2040,7 +2270,7 @@ body.tm-booking-active input {
 	content: '▸';
 	margin-left: auto;
 	font-size: 11px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	transition: transform 0.15s ease;
 	transform: rotate(90deg);
 }
@@ -2049,7 +2279,7 @@ body.tm-booking-active input {
    kekal di DOM supaya nilai masih boleh dibaca semasa save. */
 .mba-tvedit-panel:not([open]) .mba-tvedit-panel-body { display: none; }
 .mba-tvedit-panel[open] > summary {
-	border-bottom: 1px solid var(--border-color);
+	border-bottom: 1px solid var(--outline-gray-1);
 }
 .mba-tvedit-panel-body { padding: 10px; }
 /* Panel inline (Identity) — medan sebaris, label kekal. frappe bungkus
@@ -2109,12 +2339,12 @@ body.tm-booking-active input {
 	justify-content: center;
 	min-height: 120px;
 	padding: 24px 12px;
-	border: 1px dashed var(--border-color);
-	border-radius: var(--border-radius);
-	color: var(--text-muted);
+	border: 1px dashed var(--outline-gray-1);
+	border-radius: var(--radius);
+	color: var(--ink-gray-6);
 	font-size: 13px;
 	text-align: center;
-	background: var(--control-bg, var(--bg-color));
+	background: var(--surface-gray-2);
 }
 
 /* PC (skrin biasa) — modal maksimum, 2 kolum 50/50: preview dokumen
@@ -2176,7 +2406,7 @@ body.tm-booking-active input {
 		z-index: 4;
 		margin: 0 0 15px;
 		padding-bottom: 10px;
-		background: var(--card-bg, #fff);
+		background: var(--surface-elevation-1);
 		box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04);
 	}
 }
@@ -2213,9 +2443,9 @@ body.tm-booking-active input {
 		position: sticky;
 		top: 0;
 		z-index: 2;
-		background: var(--card-bg, #fff);
+		background: var(--surface-elevation-1);
 		padding-bottom: 10px;
-		border-bottom: 1px solid var(--border-color);
+		border-bottom: 1px solid var(--outline-gray-1);
 		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.07);
 	}
 
@@ -2250,9 +2480,9 @@ body.tm-booking-active input {
 }
 
 .mba-room {
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg);
-	background: var(--card-bg);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius-lg);
+	background: var(--surface-elevation-1);
 	overflow: hidden;
 }
 
@@ -2270,7 +2500,7 @@ body.tm-booking-active input {
 	content: "›";
 	margin-left: auto;
 	font-size: 16px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	transform: rotate(90deg);
 	transition: transform 0.15s;
 }
@@ -2278,7 +2508,7 @@ body.tm-booking-active input {
 
 .mba-room-id { font-weight: 600; flex-shrink: 0; }
 .mba-room-cat {
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	flex: 1;
 	min-width: 0;
 	overflow: hidden;
@@ -2287,7 +2517,7 @@ body.tm-booking-active input {
 }
 .mba-room-right { display: inline-flex; gap: 6px; align-items: center; flex-shrink: 0; }
 
-.mba-room-body { padding: 4px 12px 10px; border-top: 1px solid var(--border-color); }
+.mba-room-body { padding: 4px 12px 10px; border-top: 1px solid var(--outline-gray-1); }
 .mba-room-bookings { margin: 6px 0; font-size: 12px; }
 
 .mba-guests { display: grid; gap: 4px; margin-top: 4px; }
@@ -2296,19 +2526,19 @@ body.tm-booking-active input {
 	align-items: center;
 	gap: 8px;
 	padding: 4px 0;
-	border-bottom: 1px dashed var(--border-color);
+	border-bottom: 1px dashed var(--outline-gray-1);
 }
 .mba-guest:last-child { border-bottom: none; }
 .mba-guest-gender {
 	width: 18px;
 	height: 18px;
 	border-radius: 50%;
-	background: var(--control-bg, var(--bg-color));
+	background: var(--surface-gray-2);
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	font-size: 10px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	flex-shrink: 0;
 }
 
@@ -2365,10 +2595,10 @@ body.tm-booking-active input {
 	grid-template-columns: minmax(0, 1fr) auto;
 	gap: 2px 12px;
 	padding: 10px 12px;
-	border: 1px solid var(--border-color);
-	border-left: 3px solid var(--orange-500, #f0a500);
-	border-radius: var(--border-radius-lg);
-	background: var(--card-bg);
+	border: 1px solid var(--outline-gray-1);
+	border-left: 3px solid var(--outline-orange-5);
+	border-radius: var(--radius-lg);
+	background: var(--surface-elevation-1);
 }
 .mba-pe-pick {
 	display: flex;
@@ -2378,31 +2608,31 @@ body.tm-booking-active input {
 	font-weight: 600;
 	overflow-wrap: anywhere;
 }
-.mba-pe-pick a { color: var(--text-color); }
+.mba-pe-pick a { color: var(--ink-gray-8); }
 .mba-pe-amt { font-size: 15px; font-weight: 700; text-align: right; white-space: nowrap; }
 .mba-pe-meta, .mba-pe-refs, .mba-pe-remarks, .mba-pe-files {
 	grid-column: 1 / -1;
 	font-size: 12px;
 	overflow-wrap: anywhere;
 }
-.mba-pe-meta, .mba-pe-remarks { color: var(--text-muted); }
-.mba-pe-refs .is-outside { color: var(--orange-600, #b75404); }
+.mba-pe-meta, .mba-pe-remarks { color: var(--ink-gray-6); }
+.mba-pe-refs .is-outside { color: var(--ink-orange-7); }
 .mba-pe-files { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .mba-pe-thumb {
 	width: 72px;
 	height: 72px;
 	object-fit: cover;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius);
-	background: var(--control-bg, var(--bg-color));
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
+	background: var(--surface-gray-2);
 	cursor: zoom-in;
 }
 .mba-pe-note { font-size: 12px; }
 .mba-pe-file-missing {
 	font-size: 11px;
-	color: var(--text-muted);
-	border: 1px dashed var(--border-color);
-	border-radius: var(--border-radius);
+	color: var(--ink-gray-6);
+	border: 1px dashed var(--outline-gray-1);
+	border-radius: var(--radius);
 	padding: 4px 8px;
 }
 .mba-pe-history a { overflow-wrap: anywhere; }
@@ -2420,9 +2650,9 @@ body.tm-booking-active input {
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: 8px 12px;
 	padding: 10px 12px;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg);
-	background: var(--card-bg);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius-lg);
+	background: var(--surface-elevation-1);
 	margin-top: 10px;
 }
 .mba-reg-field > span {
@@ -2430,7 +2660,7 @@ body.tm-booking-active input {
 	font-size: 10px;
 	text-transform: uppercase;
 	letter-spacing: 0.4px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	margin-bottom: 2px;
 }
 .mba-reg-field--wide { grid-column: 1 / -1; }
@@ -2439,8 +2669,8 @@ body.tm-booking-active input {
 @media (max-width: 575px) { .mba-reg-fields { grid-template-columns: 1fr; } }
 
 /* ── L3 (Nov 2026): kepala kad Payments — subtitle + dropdown kanan ── */
-.mba-doc-paysub { font-size: 11px; color: var(--text-muted); font-weight: 400; }
-.mba-doc-paysub b { color: var(--text-color); font-weight: 600; }
+.mba-doc-paysub { font-size: 11px; color: var(--ink-gray-6); font-weight: 400; }
+.mba-doc-paysub b { color: var(--ink-gray-8); font-weight: 600; }
 .mba-doc-paysum { align-items: center; }
 .mba-pay-menu-btn { white-space: nowrap; }
 
@@ -2455,13 +2685,13 @@ body.tm-booking-active input {
 }
 .mba-pe-modal-amt { font-size: 22px; font-weight: 700; overflow-wrap: anywhere; }
 .mba-pe-modal-badges { display: inline-flex; gap: 4px; align-items: center; }
-.mba-pe-modal-meta { font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
-.mba-pe-modal-meta b { color: var(--text-color); font-weight: 600; }
+.mba-pe-modal-meta { font-size: 12px; color: var(--ink-gray-6); overflow-wrap: anywhere; }
+.mba-pe-modal-meta b { color: var(--ink-gray-8); font-weight: 600; }
 .mba-pe-modal-sec {
 	font-size: 10px;
 	text-transform: uppercase;
 	letter-spacing: 0.4px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	margin-top: 4px;
 }
 .mba-pe-modal-ref {
@@ -2471,23 +2701,23 @@ body.tm-booking-active input {
 	font-size: 12px;
 	overflow-wrap: anywhere;
 }
-.mba-pe-modal-ref span:first-child { color: var(--text-muted); flex-shrink: 0; }
+.mba-pe-modal-ref span:first-child { color: var(--ink-gray-6); flex-shrink: 0; }
 .mba-pe-modal-ref span:last-child { text-align: right; }
 .mba-pe-modal-preview { display: grid; gap: 10px; }
-.mba-pe-modal-preview .mba-file-media { max-width: 100%; max-height: 420px; border: 1px solid var(--border-color); border-radius: var(--border-radius); }
+.mba-pe-modal-preview .mba-file-media { max-width: 100%; max-height: 420px; border: 1px solid var(--outline-gray-1); border-radius: var(--radius); }
 .mba-pe-modal-preview .mba-file-frame {
 	width: 100%;
 	height: 420px;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius);
-	background: #fff;
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
+	background: var(--tm-paper);
 }
 .mba-pe-modal-footer {
 	display: flex;
 	align-items: center;
 	gap: 8px;
 	flex-wrap: wrap;
-	border-top: 1px solid var(--border-color);
+	border-top: 1px solid var(--outline-gray-1);
 	padding-top: 12px;
 	margin-top: 4px;
 }
@@ -2498,9 +2728,9 @@ body.tm-booking-active input {
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
-	border: 1px solid var(--border-color);
+	border: 1px solid var(--outline-gray-1);
 	border-radius: 12px;
-	background: var(--control-bg, var(--bg-color));
+	background: var(--surface-gray-2);
 	padding: 2px 8px;
 	font-size: 11px;
 	max-width: 100%;
@@ -2510,11 +2740,11 @@ body.tm-booking-active input {
 	border: none;
 	background: none;
 	padding: 0 2px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	cursor: pointer;
 	line-height: 1;
 }
-.mba-reg-file-chip .mba-reg-file-del:hover { color: var(--red-600, #e05252); }
+.mba-reg-file-chip .mba-reg-file-del:hover { color: var(--ink-red-7); }
 
 /* Link kecil "Open Booking Form" — tab baharu, doctype Booking */
 .mba-bkg-form-link {
@@ -2523,11 +2753,11 @@ body.tm-booking-active input {
 	gap: 4px;
 	font-size: 12px;
 	font-weight: 500;
-	color: var(--blue-600, #1a5fb4);
+	color: var(--ink-blue-7);
 	text-decoration: none !important;
 	white-space: nowrap;
 }
-.mba-bkg-form-link:hover { color: var(--blue-700, #174ea6); text-decoration: underline !important; }
+.mba-bkg-form-link:hover { color: var(--ink-blue-8); text-decoration: underline !important; }
 .mba-bkg-form-link .icon { width: 12px; height: 12px; }
 
 .mba-crumbs {
@@ -2543,21 +2773,21 @@ body.tm-booking-active input {
 	background: none;
 	padding: 2px 4px;
 	font-size: 12.5px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	cursor: pointer;
 	white-space: nowrap;
 }
-button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); }
+button.mba-crumb:hover { color: var(--ink-blue-8); }
 .mba-crumb--cur {
 	font-weight: 600;
-	color: var(--text-color);
+	color: var(--ink-gray-8);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	max-width: 200px;
 	cursor: default;
 }
-.mba-crumb-sep { color: var(--text-muted); }
+.mba-crumb-sep { color: var(--ink-gray-6); }
 
 .mba-bkg-shell {
 	display: grid;
@@ -2572,9 +2802,9 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 }
 
 .mba-bkg-rsec {
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg);
-	background: var(--card-bg);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius-lg);
+	background: var(--surface-elevation-1);
 	padding: 10px 12px;
 }
 
@@ -2582,11 +2812,11 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	font-size: 10px;
 	text-transform: uppercase;
 	letter-spacing: 0.4px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	margin-bottom: 4px;
 }
 
-.mba-bkg-rsec--id { border-left: 3px solid var(--brand-primary, var(--blue-500, #4f7bfd)); }
+.mba-bkg-rsec--id { border-left: 3px solid var(--outline-blue-5); }
 
 .mba-bkg-idhead {
 	display: flex;
@@ -2601,7 +2831,7 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 .mba-bkg-pbar {
 	height: 6px;
 	border-radius: 3px;
-	background: var(--control-bg, var(--bg-color));
+	background: var(--surface-gray-2);
 	overflow: hidden;
 	margin: 8px 0 3px;
 }
@@ -2609,7 +2839,7 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	display: block;
 	height: 100%;
 	border-radius: 3px;
-	background: var(--green-500, #29cd42);
+	background: var(--surface-green-6);
 }
 
 .mba-bkg-rrow {
@@ -2619,15 +2849,15 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	padding: 2px 0;
 	font-size: 12px;
 }
-.mba-bkg-rrow .k { color: var(--text-muted); flex-shrink: 0; }
+.mba-bkg-rrow .k { color: var(--ink-gray-6); flex-shrink: 0; }
 .mba-bkg-rrow .v { text-align: right; min-width: 0; overflow-wrap: anywhere; }
 
 .mba-bkg-msg-btn {
 	display: inline-block;
 	margin-top: 6px;
-	border: 1px solid var(--border-color);
-	background: var(--control-bg, var(--bg-color));
-	border-radius: var(--border-radius);
+	border: 1px solid var(--outline-gray-1);
+	background: var(--surface-gray-2);
+	border-radius: var(--radius);
 	padding: 3px 10px;
 	font-size: 12px;
 	cursor: pointer;
@@ -2649,18 +2879,18 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
-	border: 1px solid var(--border-color);
-	background: var(--card-bg);
+	border: 1px solid var(--outline-gray-1);
+	background: var(--surface-elevation-1);
 	border-radius: 13px;
 	padding: 2px 9px;
 	font-size: 11px;
 	text-decoration: none !important;
-	color: var(--text-color);
+	color: var(--ink-gray-8);
 }
 .mba-quickbtn .icon { width: 12px; height: 12px; flex: 0 0 auto; }
 .mba-quickbtn--wa {
-	background: var(--green-100, #e8f8e8);
-	color: var(--green-700, #1a7a1a);
+	background: var(--surface-green-2);
+	color: var(--ink-green-8);
 	border-color: transparent;
 }
 
@@ -2671,19 +2901,19 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	justify-content: center;
 	width: 18px;
 	height: 18px;
-	border-radius: var(--border-radius);
-	color: var(--text-muted);
+	border-radius: var(--radius);
+	color: var(--ink-gray-6);
 	text-decoration: none !important;
 	vertical-align: middle;
 	transition: background 0.12s, color 0.12s;
 }
 .mba-contact-icon .icon { width: 12px; height: 12px; vertical-align: middle; }
 .mba-contact-icon:hover {
-	background: var(--control-bg, var(--bg-color));
-	color: var(--text-color);
+	background: var(--surface-gray-2);
+	color: var(--ink-gray-8);
 }
-.mba-contact-icon--wa { color: var(--green-600, #1a7a1a); }
-.mba-contact-icon--wa:hover { background: var(--green-100, #e8f8e8); }
+.mba-contact-icon--wa { color: var(--ink-green-7); }
+.mba-contact-icon--wa:hover { background: var(--surface-green-2); }
 
 /* Baris telefon piawai — no. telefon kiri, ikon kenalan jajar kanan */
 .mba-contact-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -2695,27 +2925,27 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	align-items: stretch;
 	gap: 8px;
 	flex-wrap: wrap;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg);
-	background: #fdfdee;
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius-lg);
+	background: var(--surface-gray-1);
 	padding: 10px 12px;
 	margin-bottom: 10px;
 }
 
 .mba-mitem { flex: 1 1 120px; min-width: 0; }
-.mba-mitem-l { font-size: 10px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--text-muted); }
+.mba-mitem-l { font-size: 10px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--ink-gray-6); }
 .mba-mitem-v { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
-.mba-mitem-s { font-size: 11px; color: var(--text-muted); overflow-wrap: anywhere; }
-.mba-mitem--warn .mba-mitem-v { color: var(--orange-600, #b75404); }
+.mba-mitem-s { font-size: 11px; color: var(--ink-gray-6); overflow-wrap: anywhere; }
+.mba-mitem--warn .mba-mitem-v { color: var(--ink-orange-7); }
 
-.mba-bkg-msep { align-self: center; color: var(--text-muted); }
+.mba-bkg-msep { align-self: center; color: var(--ink-gray-6); }
 
 /* Telefon — pemisah strip wang tersembunyi (item wrap 2×2) */
 @media (max-width: 991px) {
 	.mba-bkg-msep { display: none; }
 	.mba-bkg-money { gap: 10px 14px; }
 	.mba-mitem { flex: 1 1 40%; }
-	.mba-panel-sub { display: none; }   /* sub-teks panel — jadual kekal ringkas */
+	.mba-tl-sub { display: none; }      /* sub-teks panel — jadual kekal ringkas */
 }
 
 .mba-bkg-paystat {
@@ -2725,7 +2955,7 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	gap: 4px;
 	justify-content: center;
 	padding-left: 12px;
-	border-left: 1px solid var(--border-color);
+	border-left: 1px solid var(--outline-gray-1);
 	min-width: 120px;
 }
 
@@ -2739,10 +2969,10 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	flex: 0 0 auto;
 	height: 18px;
 	padding: 0 7px;
-	border: 1px solid var(--border-color);
+	border: 1px solid var(--outline-gray-1);
 	border-radius: 9px;
-	background: var(--card-bg);
-	color: var(--text-muted);
+	background: var(--surface-elevation-1);
+	color: var(--ink-gray-6);
 	font-size: 10px;
 	font-weight: 600;
 	line-height: 1;
@@ -2750,25 +2980,25 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	white-space: nowrap;
 }
 .mba-paylink-btn:hover {
-	color: var(--blue-600, #1a5fb4);
-	border-color: var(--blue-500, #4f83cc);
-	background: var(--blue-100, #e8f0fe);
+	color: var(--ink-blue-7);
+	border-color: var(--outline-blue-5);
+	background: var(--surface-blue-2);
 }
 .mba-paylink-btn .icon { width: 11px; height: 11px; }
 
 /* ── Modal Payment Link ─────────────────────────────────── */
 .mba-paylink { display: flex; flex-direction: column; gap: 14px; }
 .mba-paylink-sec {
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg);
-	background: var(--card-bg);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius-lg);
+	background: var(--surface-elevation-1);
 	padding: 12px;
 }
 .mba-paylink-head {
 	font-size: 10px;
 	text-transform: uppercase;
 	letter-spacing: 0.4px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	margin-bottom: 8px;
 }
 .mba-paylink-so {
@@ -2776,7 +3006,7 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	align-items: center;
 	gap: 8px;
 	padding: 7px 4px;
-	border-bottom: 1px solid var(--border-color);
+	border-bottom: 1px solid var(--outline-gray-1);
 	font-size: 13px;
 }
 .mba-paylink-so:last-of-type { border-bottom: 0; }
@@ -2800,23 +3030,23 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	font-size: 13px;
 	font-weight: 600;
 	padding: 3px 8px;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius);
-	background: var(--card-bg);
-	color: var(--text-color);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
+	background: var(--surface-elevation-1);
+	color: var(--ink-gray-8);
 }
 .mba-paylink-amt:focus {
 	outline: none;
-	border-color: var(--primary, #1a5fb4);
+	border-color: var(--outline-blue-5);
 }
-.mba-paylink-amt:disabled { opacity: 0.55; background: var(--control-bg, var(--bg-color)); }
+.mba-paylink-amt:disabled { opacity: 0.55; background: var(--surface-gray-2); }
 .mba-paylink-amt::-webkit-outer-spin-button,
 .mba-paylink-amt::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .mba-paylink-amt[type=number] { -moz-appearance: textfield; appearance: textfield; }
-.mba-paylink-cur { font-size: 11px; color: var(--text-muted); }
+.mba-paylink-cur { font-size: 11px; color: var(--ink-gray-6); }
 .mba-paylink-so.is-invalid .mba-paylink-amt {
-	border-color: var(--red-500, #e24c4b);
-	background: var(--red-50, #fdf0f0);
+	border-color: var(--outline-red-5);
+	background: var(--surface-red-1);
 }
 .mba-paylink-total {
 	display: flex;
@@ -2825,15 +3055,15 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	flex-wrap: wrap;
 	padding: 10px 4px 2px;
 	font-size: 12px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 }
-.mba-paylink-total b { font-size: 15px; color: var(--text-color); }
+.mba-paylink-total b { font-size: 15px; color: var(--ink-gray-8); }
 .mba-paylink-warn {
 	margin-top: 8px;
 	padding: 8px 10px;
-	border-radius: var(--border-radius);
-	background: var(--yellow-100, #fdf6e3);
-	color: var(--yellow-700, #8a6d1a);
+	border-radius: var(--radius);
+	background: var(--surface-yellow-2);
+	color: var(--ink-yellow-8);
 	font-size: 12px;
 }
 .mba-paylink-genrow {
@@ -2843,7 +3073,7 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	flex-wrap: wrap;
 	margin-top: 10px;
 }
-.mba-paylink-empty { font-size: 12px; color: var(--text-muted); padding: 4px; }
+.mba-paylink-empty { font-size: 12px; color: var(--ink-gray-6); padding: 4px; }
 
 .mba-paylink-card { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
 .mba-paylink-qr {
@@ -2851,9 +3081,9 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	width: 148px;
 	height: 148px;
 	padding: 8px;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg);
-	background: #fff;
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius-lg);
+	background: var(--tm-paper);
 }
 .mba-paylink-qr img { width: 100%; height: 100%; display: block; }
 .mba-paylink-info { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -2861,8 +3091,8 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 .mba-paylink-urlrow { display: flex; gap: 6px; align-items: center; }
 .mba-paylink-urlrow .form-control {
 	font-size: 12px;
-	color: var(--text-muted);
-	background: var(--control-bg, var(--bg-color));
+	color: var(--ink-gray-6);
+	background: var(--surface-gray-2);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -2874,7 +3104,7 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	gap: 10px;
 	font-size: 12.5px;
 	padding: 4px 0;
-	border-bottom: 1px dashed var(--border-color);
+	border-bottom: 1px dashed var(--outline-gray-1);
 }
 .mba-paylink-row:last-child { border-bottom: 0; }
 
@@ -2885,28 +3115,28 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 /* Chips operasi */
 .mba-bkg-mchips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
 .mba-bkg-chip {
-	border: 1px solid var(--border-color);
+	border: 1px solid var(--outline-gray-1);
 	border-radius: 16px;
-	background: var(--card-bg);
+	background: var(--surface-elevation-1);
 	padding: 2px 10px;
 	font-size: 12px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 }
-.mba-bkg-chip b { color: var(--text-color); }
+.mba-bkg-chip b { color: var(--ink-gray-8); }
 .mba-bkg-chip--danger {
-	border-color: var(--red-300, #f3b6b6);
-	background: var(--red-100, #fde8e8);
-	color: var(--red-700, #c0392b);
+	border-color: var(--outline-red-3);
+	background: var(--surface-red-2);
+	color: var(--ink-red-8);
 }
-.mba-bkg-chip--danger b { color: var(--red-700, #c0392b); }
+.mba-bkg-chip--danger b { color: var(--ink-red-8); }
 
 /* ── L3: Order Summary ─────────────────────────────────── */
 .mba-bkg-osum { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
 
 .mba-bkg-osum-cabin {
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg);
-	background: var(--card-bg);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius-lg);
+	background: var(--surface-elevation-1);
 	padding: 10px 12px;
 }
 
@@ -2919,18 +3149,10 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	padding: 2px 0;
 	font-size: 12.5px;
 }
-.mba-bkg-osum-row.is-fare { font-weight: 600; border-top: 1px dashed var(--border-color); margin-top: 2px; padding-top: 4px; }
-.mba-bkg-osum-row.is-dsc { color: var(--red-600, #c0392b); }
+.mba-bkg-osum-row.is-fare { font-weight: 600; border-top: 1px dashed var(--outline-gray-1); margin-top: 2px; padding-top: 4px; }
+.mba-bkg-osum-row.is-dsc { color: var(--ink-red-7); }
 
 /* ── L3: Timeline — seksyen sangat kecil & muted (visual tenang) ── */
-.mba-bkg-tlwrap .mba-section-title {
-	font-size: 10px;
-	font-weight: 600;
-	text-transform: uppercase;
-	letter-spacing: 0.4px;
-	color: var(--text-muted);
-	margin: 12px 0 6px;
-}
 .mba-bkg-tlwrap .mba-count-pill {
 	min-width: 15px;
 	padding: 0 5px;
@@ -2943,7 +3165,7 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	position: relative;
 	margin: 4px 0 4px 7px;
 	padding-left: 18px;
-	border-left: 2px solid var(--border-color);
+	border-left: 2px solid var(--outline-gray-1);
 }
 
 .mba-bkg-tli {
@@ -2951,7 +3173,7 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	padding: 0 0 10px 8px;
 	font-size: 11px;
 	line-height: 1.5;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 }
 
 .mba-bkg-tli:last-child { padding-bottom: 2px; }
@@ -2964,34 +3186,35 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	width: 9px;
 	height: 9px;
 	border-radius: 50%;
-	background: var(--card-bg);
-	border: 2px solid var(--gray-500, #98a1a9);
+	background: var(--surface-elevation-1);
+	border: 2px solid var(--outline-gray-4);
 }
 
-.mba-bkg-tli--pay::before { border-color: var(--green-500, #29cd42); background: var(--green-500, #29cd42); }
-.mba-bkg-tli--doc::before { border-color: var(--violet-500, #7c6ff0); }
-.mba-bkg-tli--ok::before  { border-color: var(--green-500, #29cd42); }
+.mba-bkg-tli--pay::before { border-color: var(--outline-green-5); background: var(--surface-green-6); }
+.mba-bkg-tli--doc::before { border-color: var(--outline-violet-5); }
+.mba-bkg-tli--ok::before  { border-color: var(--outline-green-5); }
 .mba-bkg-tli--future::before { border-style: dashed; }
-.mba-bkg-tli--future { color: var(--text-muted); }
+.mba-bkg-tli--future { color: var(--ink-gray-6); }
 
 .mba-bkg-tld {
 	font-size: 9.5px;
 	text-transform: uppercase;
 	letter-spacing: 0.4px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	opacity: 0.85;
 }
 
 /* Pautan & badge dalam timeline — muted juga (teks kecil kelabu,
  * badge jadi outline; hover pulihkan kontras untuk kebolehbacaan). */
-.mba-bkg-tl a { color: var(--text-muted); }
-.mba-bkg-tl a:hover { color: var(--text-color); }
-.mba-bkg-tl .mba-badge {
+.mba-bkg-tl a { color: var(--ink-gray-6); }
+.mba-bkg-tl a:hover { color: var(--ink-gray-8); }
+.mba-bkg-tl .es-badge {
 	background: transparent;
-	border: 1px solid var(--border-color);
-	color: var(--text-muted);
+	border-color: var(--outline-gray-2);
+	color: var(--ink-gray-6);
 	font-size: 9px;
-	padding: 0 5px;
+	height: 16px;
+	padding-inline: 5px;
 }
 .mba-bkg-tl .mba-tl-toggle {
 	font-size: 11px;
@@ -3000,9 +3223,9 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 
 /* ── L3: Documents & Payments ──────────────────────────── */
 .mba-doc-card {
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg);
-	background: var(--card-bg);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius-lg);
+	background: var(--surface-elevation-1);
 	padding: 10px 12px;
 	margin-bottom: 10px;
 }
@@ -3014,21 +3237,21 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	justify-content: space-between;
 	gap: 6px;
 }
-.mba-doc-card-head .mba-section-title { margin: 0; }
+.mba-doc-card-head .tblk-section-title { margin: 0; }
 
 .mba-bkg-chips { display: flex; gap: 6px; flex-wrap: wrap; }
 .mba-doc-filter {
-	border: 1px solid var(--border-color);
-	background: var(--card-bg);
+	border: 1px solid var(--outline-gray-1);
+	background: var(--surface-elevation-1);
 	border-radius: 16px;
 	padding: 2px 10px;
 	font-size: 12px;
 	cursor: pointer;
 }
 .mba-doc-filter.active {
-	background: var(--brand-primary, var(--blue-500, #4f7bfd));
-	color: #fff;
-	border-color: var(--brand-primary, var(--blue-500, #4f7bfd));
+	background: var(--surface-blue-7);
+	border-color: var(--surface-blue-7);
+	color: var(--ink-blue-1);
 }
 
 .mba-doc-list { display: grid; gap: 8px; margin-top: 10px; }
@@ -3038,10 +3261,10 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	grid-template-columns: auto minmax(0, 1fr) auto auto;
 	gap: 10px;
 	align-items: center;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
 	padding: 8px 10px;
-	background: var(--card-bg);
+	background: var(--surface-elevation-1);
 	cursor: pointer;
 }
 
@@ -3052,14 +3275,14 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	padding: 3px 6px;
 	letter-spacing: 0.5px;
 }
-.mba-docitem-chip--so { background: var(--blue-100, #e3edfc); color: var(--blue-700, #235bd8); }
-.mba-docitem-chip--si { background: var(--green-100, #e8f8e8); color: var(--green-700, #1a7a1a); }
-.mba-docitem-chip--pi { background: var(--violet-100, #ece9fb); color: var(--violet-700, #5a4fcf); }
-.mba-docitem-chip--pe { background: var(--orange-100, #fdeee0); color: var(--orange-700, #b75404); }
+.mba-docitem-chip--so { background: var(--surface-blue-2); color: var(--ink-blue-8); }
+.mba-docitem-chip--si { background: var(--surface-green-2); color: var(--ink-green-8); }
+.mba-docitem-chip--pi { background: var(--surface-violet-2); color: var(--ink-violet-8); }
+.mba-docitem-chip--pe { background: var(--surface-orange-2); color: var(--ink-orange-8); }
 
 .mba-docitem-main { min-width: 0; }
 .mba-docitem-main a { font-weight: 600; overflow-wrap: anywhere; }
-.mba-docitem-sub { font-size: 11px; color: var(--text-muted); overflow-wrap: anywhere; }
+.mba-docitem-sub { font-size: 11px; color: var(--ink-gray-6); overflow-wrap: anywhere; }
 
 .mba-docitem-side { text-align: right; }
 .mba-docitem-amt { font-weight: 600; white-space: nowrap; }
@@ -3068,13 +3291,13 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 .mba-docitem-files { display: inline-flex; gap: 4px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 
 .mba-doc-file-btn {
-	border: 1px solid var(--border-color);
-	background: var(--card-bg);
-	border-radius: var(--border-radius);
+	border: 1px solid var(--outline-gray-1);
+	background: var(--surface-elevation-1);
+	border-radius: var(--radius);
 	padding: 3px 8px;
 	font-size: 12px;
 	text-decoration: none !important;
-	color: var(--text-color);
+	color: var(--ink-gray-8);
 	white-space: nowrap;
 	cursor: pointer;
 }
@@ -3082,9 +3305,9 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 .mba-doc-empty {
 	padding: 14px;
 	text-align: center;
-	color: var(--text-muted);
-	border: 1px dashed var(--border-color);
-	border-radius: var(--border-radius);
+	color: var(--ink-gray-6);
+	border: 1px dashed var(--outline-gray-1);
+	border-radius: var(--radius);
 	margin-top: 10px;
 }
 
@@ -3094,9 +3317,9 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	flex-wrap: wrap;
 	align-items: center;
 	font-size: 12px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 }
-.mba-doc-paysum b { color: var(--text-color); }
+.mba-doc-paysum b { color: var(--ink-gray-8); }
 
 /* ── L3: Others ────────────────────────────────────────── */
 .mba-bkg-others-grid {
@@ -3106,9 +3329,9 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 }
 
 .mba-bkg-card {
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg);
-	background: var(--card-bg);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius-lg);
+	background: var(--surface-elevation-1);
 	padding: 10px 12px;
 }
 
@@ -3158,7 +3381,7 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 .mba-bkg-osum {
 	white-space: pre-line;
 	font-size: 11.5px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 }
 
 .mba-bkg-card-row {
@@ -3167,13 +3390,13 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	gap: 10px;
 	padding: 3px 0;
 	font-size: 12.5px;
-	border-bottom: 1px dashed var(--border-color);
+	border-bottom: 1px dashed var(--outline-gray-1);
 }
 .mba-bkg-card-row:last-child { border-bottom: none; }
-.mba-bkg-card-row > span:first-child { color: var(--text-muted); flex-shrink: 0; }
+.mba-bkg-card-row > span:first-child { color: var(--ink-gray-6); flex-shrink: 0; }
 .mba-bkg-card-row > span:last-child { text-align: right; min-width: 0; overflow-wrap: anywhere; }
 .mba-bkg-card-row.is-strong > span:last-child { font-weight: 600; }
-.mba-bkg-card-row.is-dsc > span:last-child { color: var(--red-600, #c0392b); font-weight: 600; }
+.mba-bkg-card-row.is-dsc > span:last-child { color: var(--ink-red-7); font-weight: 600; }
 
 /* Baris kad dengan aksi kanan (call/WhatsApp) — nilai tengah, aksi kekal kanan */
 .mba-bkg-card-row--act > span:nth-child(2) {
@@ -3210,21 +3433,21 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 }
 .mba-glink-qr {
 	padding: 10px;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg);
-	background: #fff;
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius-lg);
+	background: var(--tm-paper);
 }
 .mba-glink-qr img { width: 180px; height: 180px; display: block; }
 .mba-glink-url {
 	font-size: 12px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	overflow-wrap: anywhere;
 	max-width: 420px;
 	padding: 6px 10px;
-	background: var(--control-bg, var(--bg-color));
-	border-radius: var(--border-radius);
+	background: var(--surface-gray-2);
+	border-radius: var(--radius);
 }
-.mba-glink-meta { font-size: 12px; color: var(--text-muted); }
+.mba-glink-meta { font-size: 12px; color: var(--ink-gray-6); }
 
 .mba-bkg-card-actions {
 	display: flex;
@@ -3237,14 +3460,14 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 .mba-bkg-dsc-note {
 	margin-top: 8px;
 	font-size: 12px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 }
-.mba-bkg-dsc-note b { color: var(--text-color); }
+.mba-bkg-dsc-note b { color: var(--ink-gray-8); }
 
 /* ── Penonton fail & mesej ─────────────────────────────── */
 .mba-file-viewer { display: flex; flex-direction: column; gap: 10px; }
 .mba-file-media { max-width: 100%; max-height: 65vh; object-fit: contain; align-self: center; }
-.mba-file-frame { width: 100%; height: 65vh; border: 1px solid var(--border-color); border-radius: var(--border-radius); }
+.mba-file-frame { width: 100%; height: 65vh; border: 1px solid var(--outline-gray-1); border-radius: var(--radius); }
 .mba-file-actions {
 	display: flex;
 	gap: 8px;
@@ -3277,9 +3500,9 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	aspect-ratio: 5 / 3;
 	margin: 0 auto;
 	overflow: hidden;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius);
-	background: var(--control-bg, var(--bg-color));
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
+	background: var(--surface-gray-2);
 	touch-action: none;
 	cursor: grab;
 }
@@ -3300,13 +3523,13 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	background: repeating-linear-gradient(
 			-45deg,
 			transparent 0 4px,
-			var(--gray-700, #36413c) 4px 6px
-		) #fff;
+			var(--ink-gray-7) 4px 6px
+		) var(--tm-paper);
 	box-shadow: -1px -1px 4px rgba(0, 0, 0, 0.35);
 }
 .mba-crop-handle:hover,
 .mba-crop-handle:active {
-	outline: 2px solid var(--brand-primary, var(--blue-500, #4f7bfd));
+	outline: 2px solid var(--outline-blue-5);
 	outline-offset: -2px;
 }
 /* Panduan ringkas di bawah baris alat */
@@ -3314,7 +3537,7 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	margin-top: 6px;
 	text-align: center;
 	font-size: 11.5px;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 }
 .mba-crop-img {
 	position: absolute;
@@ -3340,7 +3563,7 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	justify-content: center;
 	gap: 8px;
 }
-.mba-crop-zoom span { color: var(--text-muted); }
+.mba-crop-zoom span { color: var(--ink-gray-6); }
 .mba-crop-zoom input[type="range"] { width: 180px; }
 .mba-msg-body { max-width: 480px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -3433,9 +3656,9 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 	gap: 6px;
 	padding: 8px;
 	margin: 6px 0 0;
-	border: 1px solid var(--border-color, #d1d8dd);
-	border-radius: var(--border-radius, 6px);
-	background: #e9e9ff;
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
+	background: var(--surface-violet-2);
 }
 .mba-cf-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 /* Pemilih medan — input autocomplete (datalist semua medan 4 doctype) */
@@ -3451,9 +3674,9 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 .mba-cf-match { display: inline-flex; gap: 0; align-items: center; margin-left: auto; }
 .mba-cf-match-lbl { font-size: 11.5px; margin-right: 4px; opacity: 0.75; }
 .mba-cf-match-btn { padding: 3px 10px; line-height: 1; font-weight: 500; }
-.mba-cf-match-btn.active { background: var(--btn-default-bg, #e2e6e9); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12); }
-.mba-cf-match .mba-cf-match-btn:first-of-type { border-radius: var(--border-radius, 4px) 0 0 var(--border-radius, 4px); }
-.mba-cf-match .mba-cf-match-btn:last-of-type { border-radius: 0 var(--border-radius, 4px) var(--border-radius, 4px) 0; border-left: 0; }
+.mba-cf-match-btn.active { background: var(--surface-gray-2); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12); }
+.mba-cf-match .mba-cf-match-btn:first-of-type { border-radius: var(--radius) 0 0 var(--radius); }
+.mba-cf-match .mba-cf-match-btn:last-of-type { border-radius: 0 var(--radius) var(--radius) 0; border-left: 0; }
 /* Telefon — carian penuh satu baris, baris penapis satu lajur penuh */
 @media (max-width: 600px) {
 	.mba-tv-toolbar-top input { width: 100%; }
@@ -3480,29 +3703,29 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 .mba-app select,
 .mba-cf input,
 .mba-cf select {
-	background: #fff;
-	border: 1px solid var(--border-color, #d1d8dd);
-	border-radius: var(--border-radius, 6px);
-	color: var(--text-color, #202124);
+	background: var(--surface-elevation-2);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
+	color: var(--ink-gray-8);
 	font-size: 12.5px;
 	box-shadow: none;
 }
 .mba-app input::placeholder,
 .mba-cf input::placeholder {
-	color: var(--text-muted, #8d99a6);
+	color: var(--ink-gray-6);
 }
 .mba-app input:focus,
 .mba-app select:focus,
 .mba-cf input:focus,
 .mba-cf select:focus {
 	outline: none;
-	border-color: var(--brand-primary, var(--blue-500, #4f7bfd));
-	box-shadow: 0 0 0 2px rgba(79, 123, 253, 0.14);
+	border-color: var(--outline-blue-5);
+	box-shadow: 0 0 0 2px color-mix(in srgb, var(--surface-blue-7) 18%, transparent);
 }
 .mba-app input:disabled,
 .mba-app select:disabled {
-	background: var(--control-bg, #f4f5f6);
-	color: var(--text-muted, #8d99a6);
+	background: var(--surface-gray-2);
+	color: var(--ink-gray-6);
 	cursor: not-allowed;
 }
 
@@ -3512,9 +3735,9 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 .mba-crop .btn.btn-default,
 .mba-file-viewer .btn.btn-default,
 .mba-glink .btn.btn-default:not(.mba-quickbtn) {
-	background: #fff;
-	border: 1px solid var(--border-color, #d1d8dd);
-	color: var(--text-color, #202124);
+	background: var(--surface-elevation-2);
+	border: 1px solid var(--outline-gray-1);
+	color: var(--ink-gray-8);
 	box-shadow: none;
 }
 .mba-app .btn.btn-default:not(.active):not(:disabled):not(.disabled):not(.mba-quickbtn):hover,
@@ -3523,9 +3746,9 @@ button.mba-crumb:hover { color: var(--brand-primary, var(--blue-500, #4f7bfd)); 
 .mba-crop .btn.btn-default:hover,
 .mba-file-viewer .btn.btn-default:hover,
 .mba-glink .btn.btn-default:not(.mba-quickbtn):hover {
-	background: var(--control-bg, #f4f5f6);
-	border-color: var(--border-color, #d1d8dd);
-	color: var(--text-color, #202124);
+	background: var(--surface-gray-2);
+	border-color: var(--outline-gray-1);
+	color: var(--ink-gray-8);
 }
 
 /* ── Modal page ini — z-index 2000 ──
@@ -3581,7 +3804,7 @@ body.tm-booking-active .selected-phone {
 	display: flex;
 	gap: 2px;
 	flex-wrap: wrap;
-	border-bottom: 1px solid var(--border-color);
+	border-bottom: 1px solid var(--outline-gray-1);
 	margin-bottom: 12px;
 }
 .mba-tvtab {
@@ -3592,13 +3815,13 @@ body.tm-booking-active .selected-phone {
 	border: 0;
 	border-bottom: 2px solid transparent;
 	border-radius: 0;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 	cursor: pointer;
 }
-.mba-tvtab:hover { color: var(--text-color); }
+.mba-tvtab:hover { color: var(--ink-gray-8); }
 .mba-tvtab.active {
-	color: var(--brand-primary, var(--blue-500, #4f7bfd));
-	border-bottom-color: var(--brand-primary, var(--blue-500, #4f7bfd));
+	color: var(--ink-blue-8);
+	border-bottom-color: var(--outline-blue-5);
 	font-weight: 600;
 }
 .mba-tvtab-pane { display: none; }
@@ -3618,8 +3841,8 @@ body.tm-booking-active .selected-phone {
 	position: sticky;
 	top: 0;
 	z-index: 4;
-	background: var(--control-bg, var(--bg-color));
-	box-shadow: 0 1px 0 var(--border-color);
+	background: var(--surface-gray-2);
+	box-shadow: 0 1px 0 var(--outline-gray-1);
 }
 
 /* ══════════════════════════════════════════════════════════════════
@@ -3636,26 +3859,18 @@ body.tm-booking-active .selected-phone {
 /* Toolbar papan — carian + penapis saringan bilik + bilik baharu. */
 .mba-rb-toolbar {
 	display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-	padding-bottom: 8px; border-bottom: 1px solid var(--border-color);
+	padding-bottom: 8px; border-bottom: 1px solid var(--outline-gray-1);
 }
 .mba-rb-toolbar input[type="text"], .mba-rb-toolbar select {
 	height: 30px; padding: 3px 10px; font-size: 12.5px;
-	border: 1px solid var(--border-color); border-radius: var(--border-radius);
-	background: var(--control-bg, var(--bg-color)); color: var(--text-color);
+	border: 1px solid var(--outline-gray-1); border-radius: var(--radius);
+	background: var(--surface-gray-2); color: var(--ink-gray-8);
 }
 .mba-rb-toolbar .mba-searchwrap { flex: 1 1 200px; min-width: 160px; }
 .mba-rb-count {
-	font-size: 12px; color: var(--text-muted);
+	font-size: 12px; color: var(--ink-gray-6);
 	font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.mba-rb-addroom { margin-left: auto; white-space: nowrap; }
-.mba-rb-section { display: flex; flex-direction: column; gap: 8px; }
-.mba-rb-section-head {
-	display: flex; align-items: center; gap: 8px;
-	font-size: var(--text-sm, 12px); color: var(--text-muted);
-	padding-bottom: 4px; border-bottom: 1px solid var(--border-color);
-}
-.mba-rb-section-head .mba-rb-addroom { margin-left: auto; }
 
 /* Baris kolum — scroll mendatar pada desktop, susun menegak pada
    telefon (kanban atas-bawah; laluan pindah = dialog klik kad). */
@@ -3671,35 +3886,35 @@ body.tm-booking-active .selected-phone {
 	   (select/input props mempunyai lebar intrinsik; tanpa ini kolum
 	   melebihi track pada skrin sempit). */
 	min-width: 0;
-	background: #ffeccf;
-	border: 1px solid #ffffff; border-radius: var(--border-radius);
+	background: var(--surface-orange-2);
+	border: 1px solid var(--surface-base); border-radius: var(--radius);
 	box-shadow: inset #0000001c 0.5px 0.5px 10px 0px;
 }
 .mba-rb-col-props select, .mba-rb-col-props input[type="text"] { max-width: 100%; }
 .mba-rb-col.is-unassigned { background: transparent; border-style: dashed; }
-.mba-rb-col.is-new { border-color: var(--primary-color, #2490ef); }
-.mba-rb-col.is-drop { outline: 2px dashed var(--primary-color, #2490ef); outline-offset: -3px; }
+.mba-rb-col.is-new { border-color: var(--outline-blue-5); }
+.mba-rb-col.is-drop { outline: 2px dashed var(--outline-blue-5); outline-offset: -3px; }
 
-.mba-rb-col-head { padding: 8px 10px 6px; border-bottom: 1px solid var(--border-color); }
+.mba-rb-col-head { padding: 8px 10px 6px; border-bottom: 1px solid var(--outline-gray-1); }
 .mba-rb-col-title { display: flex; flex-direction: column; gap: 1px; }
 .mba-rb-col-title-main { display: flex; align-items: center; gap: 8px; }
 /* Nama customer — nota kecil subtopik di bawah booking no. */
 .mba-rb-col-cust {
-	font-size: 11px; font-weight: 400; color: var(--text-muted);
+	font-size: 11px; font-weight: 400; color: var(--ink-gray-6);
 	overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .mba-rb-col-id { font-weight: 600; font-size: 13px; }
 .mba-rb-occ {
-	margin-left: auto; font-variant-numeric: tabular-nums; color: var(--text-muted);
+	margin-left: auto; font-variant-numeric: tabular-nums; color: var(--ink-gray-6);
 	display: inline-flex; flex-direction: column; align-items: center;
 	gap: 4px; white-space: nowrap;
 }
-.mba-rb-occ.is-over { color: var(--danger-color, #e4484c); font-weight: 600; }
+.mba-rb-occ.is-over { color: var(--ink-red-7); font-weight: 600; }
 .mba-rb-col-warns { display: flex; gap: 6px; min-height: 16px; padding: 2px 0; }
 .mba-rb-warn {
 	font-size: 11px; padding: 1px 6px; border-radius: 4px;
-	background: color-mix(in srgb, var(--warning-color, #ed9c0c) 14%, transparent);
-	color: var(--warning-color, #a06b00);
+	background: color-mix(in srgb, var(--surface-amber-7) 14%, transparent);
+	color: var(--ink-amber-7);
 }
 /* Badge jantina dalam kapsul occ — versi lebih kecil daripada chip
    baris warns (pill bulat, font 9px). */
@@ -3708,26 +3923,26 @@ body.tm-booking-active .selected-phone {
 	border-radius: 999px; font-weight: 600;
 }
 .mba-rb-warn.is-bad {
-	background: color-mix(in srgb, var(--danger-color, #e4484c) 12%, transparent);
-	color: var(--danger-color, #e4484c);
+	background: color-mix(in srgb, var(--surface-red-7) 12%, transparent);
+	color: var(--ink-red-7);
 }
 .mba-rb-col-props { display: flex; flex-direction: column; gap: 4px; padding-top: 10px; }
 .mba-rb-col-props select, .mba-rb-col-props input[type="text"] {
 	height: 26px; padding: 2px 6px; font-size: 11px;
-	border: 1px solid var(--border-color); border-radius: var(--border-radius);
-	background: var(--control-bg, var(--bg-color)); color: var(--text-color);
+	border: 1px solid var(--outline-gray-1); border-radius: var(--radius);
+	background: var(--surface-gray-2); color: var(--ink-gray-8);
 }
 .mba-rb-cat-wrap { width: 100%; }
 .mba-rb-cat-wrap .awesomplete > input {
 	width: 100%; height: 26px; padding: 2px 6px; font-size: 11px;
-	border: 1px solid var(--border-color); border-radius: var(--border-radius);
-	background: var(--control-bg, var(--bg-color)); color: var(--text-color);
+	border: 1px solid var(--outline-gray-1); border-radius: var(--radius);
+	background: var(--surface-gray-2); color: var(--ink-gray-8);
 }
 .mba-rb-fcat-wrap { flex: 0 1 160px; min-width: 130px; }
 .mba-rb-fcat-wrap .awesomplete > input {
 	width: 100%; height: 30px; padding: 3px 10px; font-size: 12.5px;
-	border: 1px solid var(--border-color); border-radius: var(--border-radius);
-	background: var(--control-bg, var(--bg-color)); color: var(--text-color);
+	border: 1px solid var(--outline-gray-1); border-radius: var(--radius);
+	background: var(--surface-gray-2); color: var(--ink-gray-8);
 }
 /* Baris props — 2 lajur sama lebar: kolum 1 = Stateroom + Delegate No,
    kolum 2 = Privacy + Confirmed; grid-areas letak setiap control ke
@@ -3736,8 +3951,7 @@ body.tm-booking-active .selected-phone {
 .mba-rb-props-row {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
-	grid-template-areas:
-		"stateroom privacy"
+	grid-template-areas: "stateroom privacy"
 		"delegate   conf";
 	align-items: center; gap: 4px;
 }
@@ -3760,17 +3974,17 @@ body.tm-booking-active .selected-phone {
    sebagai isyarat visual "disahkan"; kad tak boleh drag (cursor
    default, tiada hover aktif). Checkbox Confirmed kekal aktif untuk
    buka kunci. */
-.mba-rb-col.is-confirmed { background: #ddf2d8; }
+.mba-rb-col.is-confirmed { background: var(--surface-green-2); }
 .mba-rb-col.is-confirmed .mba-rb-col-props input:disabled,
 .mba-rb-col.is-confirmed .mba-rb-col-props select:disabled,
 .mba-rb-col.is-confirmed .mba-rb-cat-wrap .awesomplete > input:disabled {
 	cursor: not-allowed;
-	background: color-mix(in srgb, var(--text-muted) 8%, var(--control-bg, var(--bg-color)));
+	background: color-mix(in srgb, var(--ink-gray-6) 8%, var(--surface-gray-2));
 	opacity: 0.75;
 }
 .mba-rb-col.is-confirmed .mba-rb-rename:disabled { cursor: not-allowed; opacity: 0.5; }
 .mba-rb-col.is-confirmed .mba-rb-card { cursor: default; }
-.mba-rb-col.is-confirmed .mba-rb-card:hover { border-color: var(--border-color); }
+.mba-rb-col.is-confirmed .mba-rb-card:hover { border-color: var(--outline-gray-1); }
 
 /* ══ TABLE VIEW — toggle Grid|Table + senarai reservation ══
    Toggle di awal toolbar; CSS sorang paparan ikut class mod pada root
@@ -3784,9 +3998,9 @@ body.tm-booking-active .selected-phone {
 /* Kumpulan booking — jarak menegak 20px antara kumpulan. */
 .mba-rb-tb-book { margin: 20px 0; }
 .mba-rb-tb details {
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius);
-	background: var(--card-bg, var(--bg-color));
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
+	background: var(--surface-elevation-1);
 }
 .mba-rb-tb summary {
 	display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
@@ -3794,59 +4008,59 @@ body.tm-booking-active .selected-phone {
 }
 .mba-rb-tb summary::-webkit-details-marker { display: none; }
 .mba-rb-tb summary::before {
-	content: '▸'; color: var(--text-muted); flex-shrink: 0;
+	content: '▸'; color: var(--ink-gray-6); flex-shrink: 0;
 	display: inline-block; transition: transform 0.12s ease;
 }
 .mba-rb-tb details[open] > summary::before { transform: rotate(90deg); }
 .mba-rb-tb-book > summary b { font-size: 13px; }
 .mba-rb-tb-cust {
-	color: var(--text-muted); font-size: 12px;
+	color: var(--ink-gray-6); font-size: 12px;
 	overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 	max-width: 320px;
 }
 .mba-rb-tb-meta {
-	margin-left: auto; font-size: 11px; color: var(--text-muted);
+	margin-left: auto; font-size: 11px; color: var(--ink-gray-6);
 	font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 /* Kumpulan bilik — indent dalam kumpulan booking. */
 .mba-rb-tb-room { margin: 0 8px 8px 24px; }
 .mba-rb-tb-room > summary { padding: 6px 8px; }
 .mba-rb-tb-roomid { font-weight: 600; font-size: 12px; }
-.mba-rb-tb-cat { font-size: 11px; color: var(--text-muted); }
-.mba-rb-tb-room .mba-badge { font-size: 10px; }
+.mba-rb-tb-cat { font-size: 11px; color: var(--ink-gray-6); }
+.mba-rb-tb-room .es-badge { font-size: 10px; height: 16px; }
 
 .mba-rb-tb-scroll { overflow-x: auto; }
 .mba-rb-tb-table { margin: 0; font-size: 12px; min-width: 640px; }
 .mba-rb-tb-table th {
 	font-size: 10px; font-weight: 600; text-transform: uppercase;
-	letter-spacing: 0.03em; color: var(--text-muted); white-space: nowrap;
+	letter-spacing: 0.03em; color: var(--ink-gray-6); white-space: nowrap;
 	padding: 4px 8px;
-	background: color-mix(in srgb, var(--text-muted) 6%, transparent);
+	background: color-mix(in srgb, var(--ink-gray-6) 6%, transparent);
 }
 .mba-rb-tb-table td { padding: 4px 8px; vertical-align: middle; white-space: nowrap; }
-.mba-rb-tb-no { color: var(--text-muted); font-variant-numeric: tabular-nums; width: 30px; }
+.mba-rb-tb-no { color: var(--ink-gray-6); font-variant-numeric: tabular-nums; width: 30px; }
 .mba-rb-tb-name {
 	font-weight: 500; max-width: 260px;
 	overflow: hidden; text-overflow: ellipsis;
 }
-.mba-rb-tb-empty { color: var(--text-muted); font-style: italic; text-align: center; }
+.mba-rb-tb-empty { color: var(--ink-gray-6); font-style: italic; text-align: center; }
 
 /* Baris reservation boleh klik → dialog Move Guest (pariti kad kanban). */
 .mba-rb-tb-row { cursor: pointer; }
 .mba-rb-tb-row:hover td {
-	background: color-mix(in srgb, var(--primary-color, #2490ef) 5%, transparent);
+	background: color-mix(in srgb, var(--surface-blue-7) 5%, transparent);
 }
 
 /* Baris KONGSI MERENTAS BOOKING — booking tetamu ≠ booking host bilik
    (Open Sharing): highlight amber + jalur kiri warna amaran. */
 .mba-rb-tb-table tr.is-cross td {
-	background: color-mix(in srgb, var(--warning-color, #ed9c0c) 10%, transparent);
+	background: color-mix(in srgb, var(--surface-amber-7) 10%, transparent);
 }
 .mba-rb-tb-table tr.is-cross td:first-child {
-	box-shadow: inset 3px 0 0 var(--warning-color, #ed9c0c);
+	box-shadow: inset 3px 0 0 var(--outline-amber-5);
 }
 .mba-rb-tb-table tr.is-cross:hover td {
-	background: color-mix(in srgb, var(--warning-color, #ed9c0c) 16%, transparent);
+	background: color-mix(in srgb, var(--surface-amber-7) 16%, transparent);
 }
 
 .mba-rb-col-body {
@@ -3854,18 +4068,19 @@ body.tm-booking-active .selected-phone {
 	padding: 8px; min-height: 64px;
 }
 .mba-rb-empty {
-	border: 1px dashed var(--border-color); border-radius: var(--border-radius);
-	color: var(--text-muted); font-size: 11px; text-align: center; padding: 10px 4px;
+	border: 1px dashed var(--outline-gray-1); border-radius: var(--radius);
+	color: var(--ink-gray-6); font-size: 11px; text-align: center; padding: 10px 4px;
 }
 .mba-rb-cols > .mba-rb-empty { grid-column: 1 / -1; }
 .mba-rb-card {
 	display: flex; align-items: center; gap: 6px;
 	padding: 7px 9px; border-radius: 5px;
-	border: 1px solid #ffffff; background: #ffffff6b;
+	border: 1px solid var(--surface-elevation-1);
+	background: color-mix(in srgb, var(--surface-elevation-1) 42%, transparent);
 	font-size: 13px; cursor: grab; user-select: none;
 	box-shadow: 0.5px 0.5px 3px 0 #bfbebe;
 }
-.mba-rb-card:hover { border-color: var(--primary-color, #2490ef); }
+.mba-rb-card:hover { border-color: var(--outline-blue-5); }
 .mba-rb-card.is-dragging { opacity: 0.55; cursor: grabbing; }
 .mba-rb-card-name {
 	flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -3873,20 +4088,24 @@ body.tm-booking-active .selected-phone {
 .mba-rb-card-gender {
 	flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%;
 	display: inline-flex; align-items: center; justify-content: center;
-	font-size: 10px; font-weight: 600; color: #fff;
+	font-size: 10px; font-weight: 600;
 }
-.mba-rb-card.is-f .mba-rb-card-gender { background: var(--danger-color, #e4484c); }
-.mba-rb-card.is-m .mba-rb-card-gender { background: var(--primary-color, #2490ef); }
+.mba-rb-card.is-f .mba-rb-card-gender {
+	background: var(--surface-red-7); color: var(--ink-red-1);
+}
+.mba-rb-card.is-m .mba-rb-card-gender {
+	background: var(--surface-blue-7); color: var(--ink-blue-1);
+}
 
 /* Kad tetamu KONGSI MERENTAS BOOKING — booking tetamu ≠ booking host
    bilik (Open Sharing): tint amber + jalur kiri, konsisten dengan baris
    .is-cross pada table view. Tooltip kad bawa booking tetamu. */
 .mba-rb-card.is-cross {
-	background: color-mix(in srgb, var(--warning-color, #ed9c0c) 16%, transparent);
+	background: color-mix(in srgb, var(--surface-amber-7) 16%, transparent);
 	/* border-color: color-mix(in srgb, var(--warning-color, #ed9c0c) 55%, transparent); */
 	/* box-shadow: inset 3px 0 0 var(--warning-color, #ed9c0c); */
 }
-.mba-rb-card.is-cross:hover { border-color: var(--warning-color, #ed9c0c); }
+.mba-rb-card.is-cross:hover { border-color: var(--outline-amber-5); }
 
 .mba-rb-move { display: flex; flex-direction: column; gap: 10px; }
 
@@ -3896,18 +4115,18 @@ body.tm-booking-active .selected-phone {
    Reset Rooming Number & Save Details dalam form yang sama.
    [Move]: Current Room ID (ro) + autocomplete bilik baharu + butang. */
 .mba-rb-mv-tabs {
-	display: flex; gap: 2px; border-bottom: 1px solid var(--border-color);
+	display: flex; gap: 2px; border-bottom: 1px solid var(--outline-gray-1);
 	margin-bottom: 10px;
 }
 .mba-rb-mv-tab {
 	border: none; background: transparent; cursor: pointer;
 	padding: 6px 14px 8px; font-size: 12px; font-weight: 600;
-	color: var(--text-muted); border-bottom: 2px solid transparent;
+	color: var(--ink-gray-6); border-bottom: 2px solid transparent;
 	margin-bottom: -1px;
 }
 .mba-rb-mv-tab.active {
-	color: var(--primary-color, #2490ef);
-	border-bottom-color: var(--primary-color, #2490ef);
+	color: var(--ink-blue-8);
+	border-bottom-color: var(--outline-blue-5);
 }
 .mba-rb-mv-pane { display: none; flex-direction: column; gap: 10px; }
 .mba-rb-mv-pane.active { display: flex; }
@@ -3916,25 +4135,25 @@ body.tm-booking-active .selected-phone {
 }
 .mba-rb-mv-col {
 	display: flex; flex-direction: column; gap: 6px;
-	padding: 8px 10px; border: 1px solid var(--border-color);
-	border-radius: var(--border-radius);
+	padding: 8px 10px; border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
 }
 .mba-rb-mv-col label {
 	display: flex; flex-direction: column; gap: 3px;
-	font-size: 11px; color: var(--text-muted); min-width: 0;
+	font-size: 11px; color: var(--ink-gray-6); min-width: 0;
 }
 .mba-rb-mv-col input[readonly] {
-	background: var(--control-bg, var(--bg-color));
-	color: var(--text-muted);
+	background: var(--surface-gray-2);
+	color: var(--ink-gray-6);
 }
 .mba-rb-mv-sub-title {
 	font-size: 11px; font-weight: 700; text-transform: uppercase;
-	letter-spacing: 0.04em; color: var(--text-color);
+	letter-spacing: 0.04em; color: var(--ink-gray-8);
 }
 .mba-rb-move-target-wrap { display: flex; flex-direction: column; gap: 6px; }
 .mba-rb-move-target-wrap label {
 	display: flex; flex-direction: column; gap: 3px;
-	font-size: 11px; color: var(--text-muted); min-width: 0;
+	font-size: 11px; color: var(--ink-gray-6); min-width: 0;
 }
 .mba-rb-move-none { padding: 6px 0; font-style: italic; }
 /* New Room — input autocomplete (mula kosong; kosong = tiada penempatan). */
@@ -3955,20 +4174,20 @@ body.tm-booking-active .selected-phone {
 .mba-rb-notice { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .mba-rb-notice-rooms {
 	display: flex; align-items: center; gap: 12px;
-	padding: 10px 12px; border: 1px solid var(--border-color);
-	border-radius: var(--border-radius);
-	background: var(--control-bg, var(--bg-color));
+	padding: 10px 12px; border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
+	background: var(--surface-gray-2);
 }
 .mba-rb-notice-room { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .mba-rb-notice-room b { word-break: break-all; }
 .mba-rb-notice-tag {
 	font-size: 10px; font-weight: 700; text-transform: uppercase;
-	letter-spacing: 0.05em; color: var(--text-muted);
+	letter-spacing: 0.05em; color: var(--ink-gray-6);
 }
-.mba-rb-notice-arrow { font-size: 16px; color: var(--text-muted); }
+.mba-rb-notice-arrow { font-size: 16px; color: var(--ink-gray-6); }
 .mba-rb-notice-footer {
 	display: flex; align-items: center; gap: 10px;
-	border-top: 1px solid var(--border-color); padding-top: 10px;
+	border-top: 1px solid var(--outline-gray-1); padding-top: 10px;
 }
 .mba-rb-notice-ack {
 	display: flex; align-items: center; gap: 8px; cursor: pointer;
@@ -3994,16 +4213,16 @@ body.tm-booking-active .selected-phone {
 }
 .mba-rmcard {
 	display: flex; flex-direction: column;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg, var(--border-radius));
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius-lg);
 	/* Warna latar kad rooming — krim lembut (spesifikasi user). */
-	background: #fdfdee;
+	background: var(--surface-gray-1);
 	overflow: hidden;
 }
 .mba-rmc-top {
 	display: flex; align-items: center; justify-content: space-between; gap: 8px;
 	padding: 10px 14px;
-	border-bottom: 1px solid var(--border-color);
+	border-bottom: 1px solid var(--outline-gray-1);
 }
 .mba-rmc-id {
 	font-weight: 600; font-size: 13px;
@@ -4011,10 +4230,10 @@ body.tm-booking-active .selected-phone {
 }
 .mba-rmc-priv { flex-shrink: 0; }
 .mba-rmc-cabin {
-	padding: 7px 14px; font-size: 13px; color: var(--text-muted);
-	border-bottom: 1px dashed var(--border-color);
+	padding: 7px 14px; font-size: 13px; color: var(--ink-gray-6);
+	border-bottom: 1px dashed var(--outline-gray-1);
 }
-.mba-rmc-cabin b { color: var(--text-color); font-weight: 600; }
+.mba-rmc-cabin b { color: var(--ink-gray-8); font-weight: 600; }
 .mba-rmc-guests {
 	display: flex; flex-direction: column;
 	padding: 6px 14px 10px;
@@ -4023,12 +4242,12 @@ body.tm-booking-active .selected-phone {
 	display: flex; align-items: center; gap: 8px;
 	padding: 7px 0;
 	font-size: 13px;
-	border-bottom: 1px solid color-mix(in srgb, var(--border-color) 55%, transparent);
+	border-bottom: 1px solid color-mix(in srgb, var(--outline-gray-1) 55%, transparent);
 }
 .mba-rmc-guest:last-child { border-bottom: none; }
 .mba-rmc-no {
 	flex-shrink: 0; min-width: 20px; text-align: right;
-	color: var(--text-muted); font-variant-numeric: tabular-nums; font-size: 13px;
+	color: var(--ink-gray-6); font-variant-numeric: tabular-nums; font-size: 13px;
 }
 .mba-rmc-name {
 	flex: 1; overflow-wrap: anywhere;
@@ -4038,27 +4257,27 @@ body.tm-booking-active .selected-phone {
    slot tanpa link Traveller dipapar teks "No Document". */
 .mba-rmc-guest { cursor: pointer; }
 .mba-rmc-guest:hover .mba-rmc-name { text-decoration: underline; }
-.mba-rmc-guest .mba-badge { flex-shrink: 0; }
+.mba-rmc-guest .es-badge { flex-shrink: 0; }
 .mba-rmc-nodoc {
 	flex-shrink: 0; font-size: 11px; font-style: italic;
-	color: var(--text-muted);
+	color: var(--ink-gray-6);
 }
 
 /* Penapis booking (autocomplete) — lebar serasi select toolbar lain. */
 .mba-rb-fbook-wrap { flex: 0 1 180px; min-width: 140px; }
 .mba-rb-fbook-wrap .awesomplete > input {
 	width: 100%; height: 30px; padding: 3px 10px; font-size: 12.5px;
-	border: 1px solid var(--border-color); border-radius: var(--border-radius);
-	background: var(--control-bg, var(--bg-color)); color: var(--text-color);
+	border: 1px solid var(--outline-gray-1); border-radius: var(--radius);
+	background: var(--surface-gray-2); color: var(--ink-gray-8);
 }
 
 /* Butang rename Room ID (ikon ✎) + input inline dalam tajuk kolum. */
 .mba-rb-rename {
 	border: none; background: transparent; cursor: pointer;
 	font-size: 11px; line-height: 1; padding: 2px 3px;
-	color: var(--text-muted); border-radius: var(--border-radius);
+	color: var(--ink-gray-6); border-radius: var(--radius);
 }
-.mba-rb-rename:hover { color: var(--primary-color, #2490ef); background: var(--control-bg, var(--bg-color)); }
+.mba-rb-rename:hover { color: var(--ink-blue-8); background: var(--surface-gray-2); }
 .mba-rb-rename-input {
 	height: 26px; padding: 2px 6px; font-size: 12px; font-weight: 600;
 	max-width: 190px;
@@ -4074,33 +4293,33 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 .mba-rmc-top { flex-direction: column; align-items: stretch; gap: 1px; }
 .mba-rmc-top-main { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mba-rmc-sub {
-	font-size: 11px; color: var(--text-muted);
+	font-size: 11px; color: var(--ink-gray-6);
 	overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.mba-rmc-sub-book { color: color-mix(in srgb, var(--text-muted) 80%, var(--text-color)); }
+.mba-rmc-sub-book { color: color-mix(in srgb, var(--ink-gray-6) 80%, var(--ink-gray-8)); }
 
 /* Chip komposisi jantina — warna ikut gender (Male biru / Female merah;
    Mixed kekal amber neutral). Dipapar sebagai badge kecil dalam kapsul
    .mba-rb-occ (saiz: .mba-rb-occ .mba-rb-warn di atas). */
 .mba-rb-warn.is-male {
-	background: color-mix(in srgb, var(--primary-color, #2490ef) 12%, transparent);
-	color: var(--primary-color, #2490ef);
+	background: color-mix(in srgb, var(--surface-blue-7) 12%, transparent);
+	color: var(--ink-blue-8);
 }
 .mba-rb-warn.is-female {
-	background: color-mix(in srgb, var(--danger-color, #e4484c) 12%, transparent);
-	color: var(--danger-color, #e4484c);
+	background: color-mix(in srgb, var(--surface-red-7) 12%, transparent);
+	color: var(--ink-red-7);
 }
 
 /* Chip Unknown — tetamu tanpa data jantina. */
 .mba-rb-warn.is-unknown {
-	background: color-mix(in srgb, var(--text-muted) 12%, transparent);
-	color: var(--text-muted);
+	background: color-mix(in srgb, var(--ink-gray-6) 12%, transparent);
+	color: var(--ink-gray-6);
 }
 
 /* No. tetamu pada kad papan — awal kad, muted, lebar tetap. */
 .mba-rb-card-no {
 	flex-shrink: 0; min-width: 16px; text-align: right;
-	color: var(--text-muted); font-size: 11px;
+	color: var(--ink-gray-6); font-size: 11px;
 	font-variant-numeric: tabular-nums;
 }
 
@@ -4108,7 +4327,7 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 .mba-rbview { display: flex; flex-direction: column; gap: 10px; }
 .mba-rbview-head {
 	display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-	padding-bottom: 8px; border-bottom: 1px solid var(--border-color);
+	padding-bottom: 8px; border-bottom: 1px solid var(--outline-gray-1);
 }
 .mba-rbview-title { flex: 1 1 auto; font-size: 14px; min-width: 0; }
 .mba-rbview-title .mba-muted { font-size: 12px; }
@@ -4135,8 +4354,8 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 .mba-app input[type="number"]:focus,
 .mba-app select:focus {
 	outline: none;
-	border-color: var(--primary-color, #2490ef);
-	box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary-color, #2490ef) 18%, transparent);
+	border-color: var(--outline-blue-5);
+	box-shadow: 0 0 0 2px color-mix(in srgb, var(--surface-blue-7) 18%, transparent);
 }
 
 /* Disabled — rupa seragam: pudar + cursor larang. */
@@ -4166,10 +4385,10 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 .mba-app .awesomplete > input {
 	height: 30px;
 	font-size: 12.5px;
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius);
-	background: var(--control-bg, var(--card-bg, #fff));
-	color: var(--text-color);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
+	background: var(--surface-gray-2);
+	color: var(--ink-gray-8);
 }
 .mba-rb-col-props .awesomplete > input {
 	height: 26px; font-size: 11px;   /* peringkat compact dalam kolum */
@@ -4177,7 +4396,7 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 
 /* Link — satu identiti: warna primary, hover bergaris bawah. */
 .mba-app a:not(.btn):not(.nav-link) {
-	color: var(--primary-color, #2490ef);
+	color: var(--ink-blue-8);
 	text-decoration: none;
 }
 .mba-app a:not(.btn):not(.nav-link):hover,
@@ -4189,13 +4408,13 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 .mba-app input[type="checkbox"],
 .mba-app input[type="radio"] {
 	margin: 0;
-	accent-color: var(--primary-color, #2490ef);
+	accent-color: var(--surface-blue-7);
 }
 
 /* ── Fasa A (G1): jadual bayaran Deposit/Balance — strip Overview L3 ── */
 .mba-sched {
-	background: var(--bg-color, #fff);
-	border: 1px solid var(--border-color, #e2e2e2);
+	background: var(--surface-base);
+	border: 1px solid var(--outline-gray-1);
 	border-radius: 8px;
 	padding: 10px 14px;
 	margin: 10px 0 0;
@@ -4205,7 +4424,7 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 	font-weight: 600;
 	text-transform: uppercase;
 	letter-spacing: 0.04em;
-	color: var(--text-muted, #8d8d8d);
+	color: var(--ink-gray-6);
 	margin-bottom: 6px;
 }
 .mba-sched-table {
@@ -4216,13 +4435,13 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 .mba-sched-table th {
 	text-align: left;
 	font-weight: 600;
-	color: var(--text-muted, #8d8d8d);
+	color: var(--ink-gray-6);
 	padding: 4px 8px 4px 0;
-	border-bottom: 1px solid var(--border-color, #e2e2e2);
+	border-bottom: 1px solid var(--outline-gray-1);
 }
 .mba-sched-table td {
 	padding: 5px 8px 5px 0;
-	border-bottom: 1px dashed var(--border-color, #eee);
+	border-bottom: 1px dashed var(--outline-gray-1);
 }
 .mba-sched-table tr:last-child td { border-bottom: none; }
 .mba-sched-table .num {
@@ -4230,7 +4449,7 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 	font-variant-numeric: tabular-nums;
 }
 .mba-sched-overdue td {
-	color: #d93025;
+	color: var(--ink-red-6);
 	font-weight: 600;
 }
 
@@ -4242,27 +4461,27 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 	margin-right: 14px;
 	padding: 5px 10px;
 	border-radius: 6px;
-	border: 1px solid var(--gray-400, #d1d8dd);
-	background: var(--gray-100, #f8f8f8);
-	color: var(--text-color, #202124);
+	border: 1px solid var(--outline-gray-3);
+	background: var(--surface-gray-2);
+	color: var(--ink-gray-8);
 	font-size: 12px;
 	font-weight: 500;
 	cursor: pointer;
 }
 .mba-bkg-editpax-btn:hover {
-	border-color: var(--blue-700, #174ea6);
-	color: var(--blue-700, #174ea6);
+	border-color: var(--outline-blue-7);
+	color: var(--ink-blue-8);
 }
 .mba-bkg-editpax-btn .icon { width: 12px; height: 12px; }
 
 .mba-editpax-blocked {
-	background: #fef3c7;
-	border: 1px solid #f59e0b;
-	border-radius: 6px;
+	background: var(--surface-yellow-2);
+	border: 1px solid var(--outline-amber-5);
+	border-radius: var(--radius);
 	padding: 10px 14px;
 	margin-bottom: 12px;
-	font-size: 12.5px;
-	color: #78350f;
+	font-size: var(--text-sm);
+	color: var(--ink-amber-8);
 }
 .mba-editpax-reason { margin-bottom: 14px; }
 .mba-editpax-reason label {
@@ -4277,7 +4496,7 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 	gap: 10px;
 	font-size: 12px;
 	padding: 8px 12px;
-	background: var(--gray-50, #fafafa);
+	background: var(--surface-gray-1);
 	border-radius: 6px;
 	margin-bottom: 14px;
 }
@@ -4286,7 +4505,7 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 	font-weight: 700;
 	letter-spacing: .3px;
 	text-transform: uppercase;
-	color: var(--text-muted, #6c757d);
+	color: var(--ink-gray-6);
 	margin: 16px 0 8px;
 }
 .mba-editpax-cabins {
@@ -4295,7 +4514,7 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 	gap: 10px;
 }
 .mba-editpax-cabin {
-	border: 1px solid var(--gray-300, #d1d8dd);
+	border: 1px solid var(--outline-gray-2);
 	border-radius: 8px;
 	padding: 10px 12px;
 }
@@ -4316,7 +4535,7 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 
 /* Fasa 1b: baris tukar kategori dalam dialog Edit Pax */
 .mba-editpax-catrow {
-	border-top: 1px dashed var(--gray-300, #d1d8dd);
+	border-top: 1px dashed var(--outline-gray-2);
 	margin-top: 6px;
 	padding-top: 8px;
 }
@@ -4332,16 +4551,16 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 	margin-right: 14px;
 	padding: 5px 10px;
 	border-radius: 6px;
-	border: 1px solid var(--gray-400, #d1d8dd);
-	background: var(--gray-100, #f8f8f8);
-	color: var(--text-color, #202124);
+	border: 1px solid var(--outline-gray-3);
+	background: var(--surface-gray-2);
+	color: var(--ink-gray-8);
 	font-size: 12px;
 	font-weight: 500;
 	cursor: pointer;
 }
 .mba-bkg-resched-btn:hover {
-	border-color: var(--blue-700, #174ea6);
-	color: var(--blue-700, #174ea6);
+	border-color: var(--outline-blue-7);
+	color: var(--ink-blue-8);
 }
 .mba-bkg-resched-btn .icon { width: 12px; height: 12px; }
 
@@ -4353,16 +4572,16 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 	margin-right: 14px;
 	padding: 5px 10px;
 	border-radius: 6px;
-	border: 1px solid var(--gray-400, #d1d8dd);
-	background: var(--gray-100, #f8f8f8);
-	color: var(--text-color, #202124);
+	border: 1px solid var(--outline-gray-3);
+	background: var(--surface-gray-2);
+	color: var(--ink-gray-8);
 	font-size: 12px;
 	font-weight: 500;
 	cursor: pointer;
 }
 .mba-bkg-match-btn:hover {
-	border-color: var(--blue-700, #174ea6);
-	color: var(--blue-700, #174ea6);
+	border-color: var(--outline-blue-7);
+	color: var(--ink-blue-8);
 }
 .mba-bkg-match-btn .icon { width: 12px; height: 12px; }
 .mba-match-list {
@@ -4376,42 +4595,17 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 	font-size: 12px;
 	font-weight: 500;
 	padding: 7px 10px;
-	border: 1px solid var(--gray-300, #d1d8dd);
+	border: 1px solid var(--outline-gray-2);
 	border-radius: 8px;
 	margin-bottom: 6px;
 	cursor: pointer;
 }
 .mba-match-cand:hover {
-	border-color: var(--blue-700, #174ea6);
+	border-color: var(--outline-blue-7);
 }
 .mba-match-cand-name {
 	font-weight: 600;
 }
-
-/* ════════════════════════════════════════════════════════════════════
-   tmDataTable — EXT column-toggle (Nov 2026, direktori Customer)
-   Dropdown pilihan kolum (opts.persistKey) + utiliti sembunyi kolum
-   (.tm-dt-colhide pada nth <td>). Komponen lain kekal stok Bootstrap.
-   ════════════════════════════════════════════════════════════════════ */
-.tm-dt-cols-wrap { position: relative; }
-.tm-dt-cols {
-	position: absolute;
-	top: 100%;
-	left: 0;
-	z-index: 1060;
-	display: none;
-	min-width: 210px;
-	max-height: 320px;
-	overflow: auto;
-	padding: 8px 12px;
-	background: var(--card-bg, #fff);
-	border: 1px solid var(--gray-300, #d1d8dd);
-	border-radius: 6px;
-	box-shadow: 0 6px 16px rgba(0, 0, 0, 0.14);
-}
-.tm-dt-cols.open { display: block; }
-.tm-dt-cols label { font-weight: 400; margin: 4px 0; cursor: pointer; }
-.tm-dt-colhide { display: none !important; }
 
 /* ══ 11. BOOKING WIZARD (tm_booking_wizard.js) — route booking/new ══
    Polisi v9: komponen stok Bootstrap dahulu (card/table/form-control/
@@ -4422,10 +4616,10 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 .wbz-strike { text-decoration: line-through; }
 /* Kad kategori kabin (pemilih bilik) — border ringan, dim bila penuh */
 .wbz-cabin {
-	border: 1px solid var(--gray-300, #d1d8dd);
+	border: 1px solid var(--outline-gray-2);
 	border-radius: 6px;
 	padding: 10px 12px;
-	background: var(--card-bg, #fff);
+	background: var(--surface-elevation-1);
 }
 .wbz-cabin-off { opacity: 0.55; }
 /* Baris tetamu itemized per bilik (mirror booknow) — grid ringan:
@@ -4443,7 +4637,7 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 	height: 22px;
 	line-height: 22px;
 	text-align: center;
-	background: var(--gray-100, #f3f3f3);
+	background: var(--surface-gray-2);
 	border-radius: 50%;
 	font-size: 12px;
 }
@@ -4452,15 +4646,15 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 .wbz-guest-rate { white-space: nowrap; font-size: 13px; }
 /* Kad bilik terpilih */
 .wbz-room {
-	border: 1px solid var(--gray-300, #d1d8dd);
-	border-left: 3px solid var(--primary, #2490ef);
+	border: 1px solid var(--outline-gray-2);
+	border-left: 3px solid var(--outline-blue-5);
 	border-radius: 6px;
 	padding: 10px 12px;
-	background: var(--card-bg, #fff);
+	background: var(--surface-elevation-1);
 }
 /* Baris add-on — nama + badge · harga · stepper qty */
 .wbz-addon-row {
-	border-top: 1px dashed var(--gray-300, #d1d8dd);
+	border-top: 1px dashed var(--outline-gray-2);
 	padding: 6px 0;
 }
 .wbz-addon-qty {
@@ -4470,10 +4664,10 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 }
 /* Panel jumlah bayaran (step 4) */
 .wbz-totals {
-	border: 1px solid var(--gray-300, #d1d8dd);
+	border: 1px solid var(--outline-gray-2);
 	border-radius: 6px;
 	padding: 10px 12px;
-	background: var(--gray-100, #fafafa);
+	background: var(--surface-gray-2);
 }
 .wbz-totrow {
 	display: flex;
@@ -4482,5 +4676,89 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 	padding: 2px 0;
 	font-size: 13px;
 }
-.wbz-totrow.wbz-net { font-size: 14px; border-top: 1px solid var(--gray-300, #d1d8dd); margin-top: 4px; padding-top: 6px; }
+.wbz-totrow.wbz-net { font-size: 14px; border-top: 1px solid var(--outline-gray-2); margin-top: 4px; padding-top: 6px; }
 .wbz-pay-methods label { margin: 3px 0; }
+
+/* ══ BORANG SUNTINGAN TRAVELLER (route traveller/<NAME>) ══
+   v10.1 (arahan pemilik): seksyen FieldGroup dipaparkan sebagai KARTU
+   Bootstrap — markup FieldGroup KEKAL stok (.form-section/.section-head,
+   validasi get_values terus berfungsi); paparan sahaja diubah melalui
+   skop #tm-tvp-form (borang Edit Pax dsb. tidak terjejas). Dark mode
+   automatik — semua token bertema. ══ */
+#tm-tvp-form .form-section {
+	background: var(--surface-elevation-1);
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
+	padding: 0 0 var(--padding-sm);
+	margin-bottom: 12px;
+	overflow: hidden;
+}
+#tm-tvp-form .form-section:last-child { margin-bottom: 0; }
+#tm-tvp-form .section-head {
+	padding: 8px var(--padding-md) 7px;
+	margin: 0 0 var(--padding-sm);
+	background: var(--surface-gray-1);
+	border-bottom: 1px solid var(--outline-gray-1);
+	font-weight: var(--font-weight-semibold);
+	font-size: var(--text-sm);
+	color: var(--ink-gray-8);
+	text-transform: uppercase;
+	letter-spacing: 0.4px;
+}
+#tm-tvp-form .section-body { padding: var(--padding-sm) var(--padding-md) 0; }
+
+/* ══ BATCH — TAB CREW & KAD PADANAN BILIK (.mba-crew-* / .mba-pair-*) ══
+   [Dis 2026] ciri batch: penetapan krew (Crew Slot berpaut Travel Batch)
+   + syor padanan roommate merentas ahli batch (tab Rooms). Token sahaja
+   (tiada warna literal) — selari keluarga .mba-*. */
+
+.mba-crew-slots {
+	display: flex; flex-direction: column; gap: 10px;
+}
+.mba-crew-slot .card-header { padding: 8px 12px; }
+.mba-crew-slot .card-body { padding: 8px 12px; }
+.mba-crew-meta { font-size: 12px; margin-bottom: 6px; }
+.mba-crew-allocs {
+	display: flex; flex-direction: column; gap: 4px;
+}
+.mba-crew-alloc {
+	display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+	padding: 5px 8px;
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
+	background: var(--surface-gray-1);
+	font-size: 13px;
+}
+.mba-crew-name { font-weight: 600; }
+.mba-crew-role { color: var(--ink-gray-6); }
+.mba-crew-remarks {
+	flex-basis: 100%; font-size: 12px; color: var(--ink-gray-6);
+}
+.mba-crew-remove {
+	margin-left: auto; padding: 0 6px; line-height: 1.4;
+}
+
+/* Kad syor padanan — teks ungu lembut (keluarga batch .mba-*). */
+.mba-pair-card { margin-bottom: 12px; }
+.mba-pair-card .card-header { padding: 8px 12px; font-size: 13px; }
+.mba-pair-card .card-body { padding: 4px 12px 10px; }
+.mba-pair-group {
+	padding: 8px 0;
+	border-bottom: 1px solid var(--outline-gray-1);
+}
+.mba-pair-group:last-child { border-bottom: none; }
+.mba-pair-group-head { font-size: 12px; margin-bottom: 6px; }
+.mba-pair-row {
+	display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+	padding: 6px 8px; margin-bottom: 4px;
+	border: 1px solid var(--outline-violet-2, var(--outline-gray-2));
+	border-radius: var(--radius);
+	background: var(--surface-gray-1);
+}
+.mba-pair-side {
+	display: flex; flex-direction: column; font-size: 13px; min-width: 180px;
+}
+.mba-pair-side span { font-size: 12px; }
+.mba-pair-x { color: var(--ink-gray-6); font-size: 14px; }
+.mba-pair-apply { margin-left: auto; }
+.mba-pair-unpaired { font-size: 12px; padding: 2px 8px; }

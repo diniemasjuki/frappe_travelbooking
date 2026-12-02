@@ -46,11 +46,19 @@ class TripCruiseSchedule(Document):
 			# (boleh dijual) mesti terkait sekurang-kurangnya SATU Package
 			# Offer editorial-Active — tanpa offer, sailing tiada harga &
 			# inventori, jualan akan gagal tersembunyi pada gate kapasiti.
-			# Bukan-Active (Pending Review/Completed/dsb.) tidak disekat.
-			# Throw hanya semasa UPDATE manual (bukan insert pertama —
-			# offer dijana selepas schedule dicipta).
+			# [Dec 2026 — LONGGAR, arahan pemilik] rule HANYA dikuatkuasakan
+			# semasa TRANSISI status MASUK ke senarai boleh-jual. Edit
+			# maklumat biasa (kapal, port, tarikh, kadar kabin, dsb.) pada
+			# schedule yang statusnya sedia boleh-jual TIDAK disekat lagi —
+			# schedule adalah master yang perlu tersedia & boleh dikemas
+			# kini secara bebas SEBELUM dipautkan ke Package Offer
+			# (cth. auto-status 'Sailing' oleh job harian tidak lagi
+			# menjadikan semua simpanan berikutnya gagal). Insert pertama
+			# kekal dibenarkan (offer dijana selepas schedule dicipta).
 			if self.status in ("Active", "Running", "Sailing", "Full", "Closed") \
-					and not self.get("__islocal") and not self.flags.skip_offer_check:
+					and not self.get("__islocal") and not self.flags.skip_offer_check \
+					and (self.db_get("status") or "") not in (
+						"Active", "Running", "Sailing", "Full", "Closed"):
 				has_offer = frappe.db.exists("Package Offer", {
 					"cruise_schedule": self.name,
 					"status_editorial": "Active",
@@ -58,10 +66,12 @@ class TripCruiseSchedule(Document):
 				if not has_offer:
 					frappe.throw(
 						"Cruise Schedule '{0}' tidak mempunyai sebarang Package "
-						"Offer aktif. Setiap cruise schedule mesti terkait "
-						"sekurang-kurangnya satu offer sebelum status ditukar "
-						"ke Active — jana offer pada Travel Date tarikh ini "
-						"dahulu (Travel Manager → halaman tarikh → Add Offer).".format(
+						"Offer aktif. Status boleh dijual (Active/Running/"
+						"Sailing/Full/Closed) hanya boleh ditetapkan selepas "
+						"schedule terkait sekurang-kurangnya satu offer — jana "
+						"offer pada Travel Date tarikh ini dahulu (Travel "
+						"Manager → halaman tarikh → Add Offer). Edit maklumat "
+						"lain tetap dibenarkan.".format(
 							self.name),
 						title="Sailing Tanpa Offer Aktif",
 					)

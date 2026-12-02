@@ -80,3 +80,4 @@ travel_booking.patches.v65_drop_booking_dead_columns
 travel_booking.patches.v66_drop_offer_components
 travel_booking.patches.v67_travel_website_trip_sections
 travel_booking.patches.v68_move_booking_mgmt_into_travel_manager
+travel_booking.patches.v69_travel_batch

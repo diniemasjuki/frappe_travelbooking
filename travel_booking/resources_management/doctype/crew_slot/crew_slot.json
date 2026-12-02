@@ -22,6 +22,7 @@
   "notes_section",
   "notes",
   "trip_link_section",
+  "batch",
   "trip_group_date",
   "column_break_slot2",
   "trip_name",
@@ -87,6 +88,15 @@
    "fieldname": "trip_link_section",
    "fieldtype": "Section Break",
    "label": "Trip Link (Optional)"
+  },
+  {
+   "description": "Anchor batch (Travel Batch) — slot krew untuk keseluruhan batch. Salah satu anchor (batch / Trip Group Date) wajib.",
+   "fieldname": "batch",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Travel Batch",
+   "options": "Travel Batch",
+   "search_index": 1
   },
   {
    "fieldname": "trip_group_date",

@@ -122,29 +122,48 @@
 			// Active/Cancelled dikemaskini melalui dialog status halaman
 			// pakej.
 			const offers = d.offers || [];
+			// [v10.1 — FIX STANDARD] Senarai generik tmDataTable PENUH
+			// (carian + kolum boleh pilih + sortable + pagination) — mod
+			// compact DIBUANG kerana tidak memenuhi standard datatable.
+			// Kelas .tm-pkg-row + data-offer <tr> dibawa ke kad telefon —
+			// handler delegated kekal berfungsi.
 			let pkgInner;
 			if (offers.length) {
-				pkgInner = `
-				<div id="tm-td-offers-scroll" class="overflow-auto">
-				<table id="tm-td-offers-table" class="table table-sm table-hover mb-0">
-					<thead><tr><th>Package</th><th>Type</th><th>Currency</th>
-						<th>Editorial</th><th>Operational</th><th>Sold Pax</th></tr></thead>
-					<tbody>${offers.map((o) => `
-						<tr class="tm-pkg-row pointer" data-offer="${esc(o.name)}"
-							title="Buka admin pakej (payment terms, price matrix, components)">
-							<td><strong>${esc(o.package_name || '')}</strong></td>
-							<td>${o.offer_type === 'Mixed'
-								? badge(`Mixed (${o.addon_count ?? 0})`, C.blue)
-								: badge('Basic', C.gray)}</td>
-							<td>${esc(o.currency || '') || '—'}</td>
-							<td>${badge(o.status_editorial, DEP_COLOR[o.status_editorial] || C.gray)}</td>
-							<td>${badge(o.status_operational, OPE_COLOR[o.status_operational] || C.gray)}</td>
-							<td>${o.sold_pax || 0}</td>
-						</tr>`).join('')}</tbody>
-				</table></div>`;
+				pkgInner = '<div id="tm-td-pkg-dt"></div>';
 			} else {
 				pkgInner = '<p class="text-muted small">No packages on this date yet.</p>';
 			}
+			const mountPkgDt = () => tmDataTable('#tm-td-pkg-dt', offers, {
+				title: '📦 Packages on this date',
+				countId: 'tm-td-pkg-count',
+				persistKey: 'tm-td-pkg-cols',
+				sortable: [
+					{ key: 'pkg', val: (o) => (o.package_name || '').toLowerCase() },
+					{ key: 'type', val: (o) => o.offer_type || '' },
+					{ key: 'cur', val: (o) => o.currency || '' },
+					{ key: 'edit', val: (o) => o.status_editorial || '' },
+					{ key: 'oper', val: (o) => o.status_operational || '' },
+					{ key: 'sold', val: (o) => o.sold_pax || 0 },
+				],
+				searchPlaceholder: 'Search package / offer…',
+				emptyMsg: 'No packages on this date yet.',
+				headers: ['Package', 'Type', 'Currency', 'Editorial', 'Operational', 'Sold Pax'],
+				searchIn: (o) => [o.name, o.package_name, o.offer_type,
+					o.currency, o.status_editorial, o.status_operational].join(' '),
+				sortVal: (o) => o.package_name || '',
+				rowHtml: (o) => `
+					<tr class="tm-pkg-row pointer" data-offer="${esc(o.name)}"
+						title="Buka admin pakej (payment terms, price matrix, components)">
+						<td><strong>${esc(o.package_name || '')}</strong></td>
+						<td>${o.offer_type === 'Mixed'
+							? badge(`Mixed (${o.addon_count ?? 0})`, C.blue)
+							: badge('Basic', C.gray)}</td>
+						<td>${esc(o.currency || '') || '—'}</td>
+						<td>${badge(o.status_editorial, DEP_COLOR[o.status_editorial] || C.gray)}</td>
+						<td>${badge(o.status_operational, OPE_COLOR[o.status_operational] || C.gray)}</td>
+						<td>${o.sold_pax || 0}</td>
+					</tr>`,
+			});
 			// MODEL BAHARU: offer identiti sendiri — nama + currency; harga
 			// diisi selepasnya melalui Price Matrix (import/extract).
 			pkgInner += `
@@ -278,6 +297,16 @@
 				</tr>`;
 			const mountBkDt = () => tmDataTable('#tm-td-bk-dt', bkRows, {
 				footer: true, pageSize: 10,
+				persistKey: 'tm-td-bk-cols',
+				sortable: [
+					{ key: 'bk', val: (b) => b.name || '' },
+					{ key: 'cust', val: (b) => (b.customer_name || b.customer || '').toLowerCase() },
+					{ key: 'pkg', val: (b) => b.package_offer || b.trip_package || '' },
+					{ key: 'pax', val: (b) => b.booked_pax ?? 0 },
+					{ key: 'status', val: (b) => b.status || '' },
+					{ key: 'pay', val: (b) => b.payment_status || '' },
+					{ key: 'amt', val: (b) => b.gross || 0 },
+				],
 				searchPlaceholder: 'Search booking / customer…',
 				filterLabel: 'All booking statuses',
 				emptyMsg: 'No bookings on this date.',
@@ -312,6 +341,16 @@
 				</tr>`;
 			const mountTvDt = () => tmDataTable('#tm-td-tv-dt', tvRows, {
 				footer: true, pageSize: 10,
+				persistKey: 'tm-td-tv-cols',
+				sortable: [
+					{ key: 'tv', val: (t) => (t.traveller_name || '').toLowerCase() },
+					{ key: 'rsv', val: (t) => t.reservation || '' },
+					{ key: 'paxtype', val: (t) => t.pax_type || t.guest_label || '' },
+					{ key: 'room', val: (t) => t.room_category || '' },
+					{ key: 'pp', val: (t) => t.passport_no || '' },
+					{ key: 'rstatus', val: (t) => t.reservation_status || '' },
+					{ key: 'dstatus', val: (t) => t.document_status || '' },
+				],
 				searchPlaceholder: 'Search guest / passport / booking…',
 				filterLabel: 'All reservation statuses',
 				emptyMsg: 'No travellers on this date.',
@@ -348,6 +387,9 @@
 				if (!$pane.length) return;
 				if (id === 'pkg') {
 					$pane.html(pkgCard);
+					// Senarai paket (tmDataTable compact) — dibina SEMULA
+					// bersama pane (pane tersembunyi tidak diukur).
+					if (offers.length) mountPkgDt();
 					// Currency Add Offer — kawalan Link autocomplete (senarai
 					// terus daripada doctype Currency yang enabled sahaja),
 					// bukan senarai keras MYR/SGD/USD; lalai MYR. Dibina

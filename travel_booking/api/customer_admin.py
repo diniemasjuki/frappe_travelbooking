@@ -290,6 +290,15 @@ def get_customer_detail(customer: str) -> dict:
 	if has_display_currency:
 		cust["rc_display_currency"] = frappe.db.get_value(
 			"Customer", customer, "rc_display_currency")
+	# PIC dalaman (custom_sales_person, custom/customer.json) — nama paparan
+	# Sales Person untuk kad detail & dialog edit.
+	has_sales_person = frappe.get_meta("Customer").has_field("custom_sales_person")
+	cust["has_sales_person"] = has_sales_person
+	if has_sales_person:
+		sp = frappe.db.get_value("Customer", customer, "custom_sales_person")
+		cust["custom_sales_person"] = sp
+		cust["custom_sales_person_name"] = (
+			frappe.db.get_value("Sales Person", sp, "sales_person_name") if sp else None)
 	if loyalty_enabled:
 		cust["loyalty_program"] = frappe.db.get_value(
 			"Customer", customer, "loyalty_program")
@@ -463,9 +472,20 @@ def get_customer_detail(customer: str) -> dict:
 	customer_groups = frappe.db.get_all("Customer Group",
 		filters={"is_group": 0}, pluck="name", order_by="name")
 
+	# ── Senarai Sales Person utk dialog PIC dalaman (Select, corak sama) ──
+	# Hanya bila field custom_sales_person wujud (custom/customer.json) —
+	# sebelum migrate dialog terus tiada medan PIC.
+	sales_persons = []
+	if has_sales_person:
+		sales_persons = frappe.get_all("Sales Person",
+			filters={"enabled": 1, "is_group": 0},
+			fields=["name", "sales_person_name"],
+			order_by="sales_person_name ASC")
+
 	return {
 		"customer": cust,
 		"customer_groups": customer_groups,
+		"sales_persons": sales_persons,
 		"loyalty_enabled": loyalty_enabled,
 		"loyalty_points": loyalty_points,
 		"contacts": contacts,
@@ -510,6 +530,15 @@ def save_customer_info(values: str) -> dict:
 	if data.get("rc_display_currency") is not None:
 		if frappe.get_meta("Customer").has_field("rc_display_currency"):
 			doc.rc_display_currency = data["rc_display_currency"] or None
+	# PIC dalaman (Sales Person) — write-gated sama seperti medan struktur
+	# (tukar pemilik akaun bukan perkara biasa user Biasa).
+	if data.get("custom_sales_person") is not None:
+		_gate_customer_structural("custom_sales_person")
+		if frappe.get_meta("Customer").has_field("custom_sales_person"):
+			sp = (data["custom_sales_person"] or "").strip() or None
+			if sp and not frappe.db.exists("Sales Person", sp):
+				frappe.throw(_("Sales Person {0} not found.").format(sp))
+			doc.custom_sales_person = sp
 	# Medan struktur — manager sahaja.
 	for f in ("customer_type", "customer_group", "disabled"):
 		if data.get(f) is not None:

@@ -100,16 +100,20 @@ def get_payment_settings():
     }
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist()
 def get_sales_persons():
-    """Senarai Sales Person aktif (staff dalaman RareCruise) untuk dropdown
-    optional di wizard booking. Customer boleh pilih staff yang uruskan
-    booking dia — disimpan terus dalam Sales Order punya child table
-    'Sales Team' sahaja (bukan Booking doctype).
+    """Senarai Sales Person aktif (staff dalaman RareCruise) untuk pilihan
+    salesperson di wizard booking desk — disimpan terus dalam Sales Order
+    punya child table 'Sales Team' sahaja (bukan Booking doctype).
 
     NOTA: 'Sales Person' adalah Tree doctype (macam Item Group/Territory) —
     ada node 'Group' (folder organisasi, cth root 'Sales Team') yang BUKAN
     staff sebenar. is_group=0 elak folder ni tersalah masuk sebagai pilihan.
+
+    SELAMAT: allow_guest DIBUANG — senarai nama staff dalaman tidak boleh
+    boleh di-enumerate oleh pelawat tanpa nama (anon). Wizard desk sentiasa
+    logged-in; laluan portal /booknow TIDAK panggil fungsi ni (atribusi
+    saluran staf kini auto dari session user — rujuk _confirm_booking_impl).
     """
     return frappe.get_all(
         "Sales Person",
@@ -117,6 +121,21 @@ def get_sales_persons():
         fields=["name", "sales_person_name"],
         order_by="sales_person_name ASC",
     )
+
+
+@frappe.whitelist()
+def get_my_sales_person():
+    """Sales Person milik session user semasa (pemetaan standard
+    User → Employee.user_id → Sales Person.employee) — wizard desk
+    pra-tanda salesperson sendiri supaya atribusi tidak tertinggal bila
+    staff lupa tick. Pulang None bila user bukan staf jualan.
+    """
+    from travel_booking.api.so_helpers import sales_person_for_user
+    sp = sales_person_for_user(frappe.session.user)
+    if not sp:
+        return None
+    return frappe.db.get_value("Sales Person", sp,
+                               ["name", "sales_person_name"], as_dict=True)
 
 
 # ══════════════════════════════════════════════

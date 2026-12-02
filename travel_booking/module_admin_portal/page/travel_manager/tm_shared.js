@@ -12,7 +12,11 @@
 	   • badge, C, DEP_COLOR/OPE_COLOR/BKG_COLOR, money, fmtNum, titleCase.
 	   • card / tmTable / tmDataTable — kad panel & jadual interaktif
 	     (carian, penapis, saiz halaman & pagination client-side).
-	   • loading / secTitle / field / infoGrid / makeLink — helper UI stok.
+		   • loading / secTitle / field / infoGrid / makeLink — helper UI stok.
+		   • tmDataTable (v10) — SENARAI GENERIK susun atur rujukan (kad
+		     telefon <992px / jadual ≥992px, strip ringkasan, toolbar).
+		   • badge / C / toneText — badge status komponen stok .es-badge
+		     (tona nama; tiada warna heks).
 	   • ITIN_SEGMENTS / itineraryDayDialog / itineraryOverrideCard —
 	     kad itinerary "reuse + checkbox overwrite" (date & offer).
 	   • tripInfoCardHtml / groupInfoCardHtml — panel info kongsi
@@ -57,12 +61,46 @@
 			frappe.call({ method: 'travel_booking.api.manage_trip_booking.' + method, args, quiet: true })
 				.then(r => r?.message ?? null);
 
-		const badge = (label, color) =>
-			`<span class="badge" style="background:${color}18;color:${color};
-				border:1px solid ${color}55;font-weight:600">${esc(label)}</span>`;
-		const C = {
-			gray: '#6b7280', green: '#15803d', orange: '#b45309', red: '#b91c1c', blue: '#1d4ed8',
+		// ── BADGE STATUS (v10) — komponen STOK Frappe .es-badge: tona nama →
+		// data-theme, bertema light & dark secara automatik. Tiada warna heks
+		// / style inline lagi. Tanda tangan kekal — panggilan badge(label,
+		// C.green) di semua seksyen terus berfungsi kerana C kini memegang
+		// NAMA tona. Tona yang disokong .es-badge: gray (lalai), blue, green,
+		// amber, red, orange, yellow, cyan, violet, pink, purple.
+		const BADGE_THEMES = ['gray', 'grey', 'blue', 'green', 'amber', 'red', 'orange',
+			'yellow', 'cyan', 'violet', 'pink', 'purple', 'light-blue', 'darkgrey'];
+		const badge = (label, color) => {
+			if (label == null || label === '') return '';
+			const tone = BADGE_THEMES.includes(color) ? color : 'gray';
+			// Saiz lalai .es-badge (20px) — saiz sm (16px) terlalu sesak untuk
+			// teks status; sama dengan badge senarai Desk Frappe.
+			return `<span class="es-badge" data-theme="${tone}">${esc(label)}</span>`;
 		};
+		const C = { gray: 'gray', green: 'green', orange: 'amber', red: 'red', blue: 'blue' };
+		// Teks berwarna ikut tona — utiliti stok Frappe .text-ink-* (mengganti
+		// style="color:#hex" inline; bertema). Tona tanpa utiliti → teks biasa.
+		const toneText = (color) => ({
+			gray: 'text-ink-gray-6', green: 'text-ink-green-7', amber: 'text-ink-amber-7',
+			orange: 'text-ink-orange-7', red: 'text-ink-red-6', blue: 'text-ink-blue-7',
+			yellow: 'text-ink-yellow-7',
+		}[color] || 'text-ink-gray-9');
+		// ── STRIP RINGKASAN SENARAI (v10) — kotak .tblk-summary komponen
+		// rujukan (senarai booking): baris item "Label: nilai" bertema.
+		// items = [{label, value, tone?}] — value ialah HTML (angka / teks
+		// pendek); item tanpa nilai dilangkau; tone = C.* untuk penekanan
+		// warna (cth. amaran). Kosong → '' (strip tidak dirender).
+		const summaryStrip = (items) => {
+			const list = (items || []).filter((it) => it
+				&& it.value != null && it.value !== '' && it.value !== false);
+			if (!list.length) return '';
+			return `<div class="tblk-summary">${list.map((it) => `
+				<span class="tblk-sum-item${it.tone ? ' ' + toneText(it.tone) : ''}">${it.label
+					? esc(it.label) + ': ' : ''}<b>${it.value}</b></span>`).join('')}</div>`;
+		};
+		// Teks pill kiraan tajuk senarai — "25" atau "25 / 120" (paparan
+		// terhad cap server; amaran butir ada pada strip ringkasan).
+		const countPillText = (shown, total) =>
+			`${shown}${total > shown ? ' / ' + total : ''}`;
 		const DEP_COLOR = { Draft: C.gray, 'Pending Review': C.orange, Active: C.green, Retired: C.gray };
 		const OPE_COLOR = { Scheduled: C.blue, Running: C.orange, Sailing: C.orange,
 			Full: C.red, Closed: C.gray, Completed: C.green };
@@ -79,7 +117,9 @@
 			(m, a, b) => a + b.toUpperCase());
 
 		// Kad panel — KOMPONEN STOK Bootstrap: .card + .card-header +
-		// .card-body (+ .card-footer opsional). Semua panggilan card() guna
+		// .card-body (+ .card-footer opsional). Latar/teks kad bertema melalui
+		// dark bridge §0 travel_manager.css (Bootstrap .card asal ialah
+		// literal #fff — putih dalam mod gelap). Semua panggilan card() guna
 		// span=12 → susunan menegak penuh; parameter span dikekalkan untuk
 		// keserasian panggilan. Body = .card-body Bootstrap (observer beri
 		// margin praktis my-2 kepada div kosong anak terus).
@@ -88,379 +128,518 @@
 		// rapat ke tepi kad, arahan pemilik Nov 2026).
 		const card = (span, title, inner, footerHtml, footerClass, bodyClass) => `
 			<div class="card mb-3">
-				${title ? `<div class="card-header d-flex flex-wrap align-items-center gap-2 text-body">${title}</div>` : ''}
+				${title ? `<div class="card-header d-flex flex-wrap align-items-center gap-2">${title}</div>` : ''}
 				<div class="card-body ${bodyClass || ''}">${inner || ''}</div>
 				${footerHtml ? `<div class="card-footer ${footerClass || ''}">${footerHtml}</div>` : ''}
 			</div>`;
-		// Jadual listing seragam — komponen stok .table.table-sm, margin
-		// bawah dibuang (mb-0) supaya melekat rapat dalam kad. tableClass
-		// (opsyenal) — kelas tambahan pada <table> (cth. m-0 kad Travel
-		// Date wizard — arahan pemilik Nov 2026).
+		// Jadual listing seragam — komponen stok .table.table-sm dalam
+		// .table-responsive (skrol mendatar DALAM kad pada telefon, bukan
+		// pada page). Margin bawah dibuang (mb-0) supaya melekat rapat dalam
+		// kad. tableClass (opsyenal) — kelas tambahan pada <table> (cth. m-0
+		// kad Travel Date wizard — arahan pemilik Nov 2026).
 		const tmTable = (headers, rowsHtml, emptyMsg, tableClass) => rowsHtml ? `
-			<table class="table table-sm table-hover mb-0 ${tableClass || ''}">
-				<thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
-				<tbody>${rowsHtml}</tbody>
-			</table>`
+			<div class="table-responsive">
+				<table class="table table-sm table-hover mb-0 ${tableClass || ''}">
+					<thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+					<tbody>${rowsHtml}</tbody>
+				</table>
+			</div>`
 			: `<p class="text-muted small mt-2 mb-0">${esc(emptyMsg || 'No records.')}</p>`;
-		// ── tmDataTable (Nov 2026): jadual listing interaktif stok Bootstrap
-		// — carian, penapis (pilihan), saiz halaman (lalai 10) & pagination
-		// client-side. `rows` = array objek data; headers = array string ATAU
-		// objek {text, cls} (cls = kelas <th>, cth. 'text-center' — Nov 2026);
-		// rowHtml(row) → <tr> HTML
-		// penuh (baris klik dsb. diurus pemanggil melalui delegasi $body).
-		// searchIn(row) → teks gabungan utk carian; filterOf(row) → nilai
-		// penapis (dipadankan dgn <option> filterOptions); sortVal(row)
-		// mengawal susunan (asc). Render semula hanya <tbody> + pager.
-		// EXT (Nov 2026 — trip sales): option opsional tambahan,
-		// backward-compatible (call-site sedia ada tiada perubahan):
-		//   filters: [{key, label, of(row)}] — pelbagai select penapis;
-		//     opsyen auto-terbit daripada nilai berbeza of(row). Bila
-		//     dibekalkan, select penapis legacy single TIDAK dirender.
-	//   sortable: [{key, val(row)} | null, ...] — array SELARI dgn
-	//     headers; kolum berkenaan boleh diklik (asc → desc → …).
-	//     Indikator ▲/▼ pada header aktif; bila tiada kolum dipilih,
-	//     susunan lalai kekal sortVal(row) asc.
-	//   headers entry {raw: html} (EXT Nov 2026 — Package Offers):
-	//     kolum header HTML mentah TANPA esc (checkbox select-all).
-	//   groupOf: (row) => kunci kumpulan (EXT Nov 2026 — Package Offers):
-	//     bila dibekalkan, baris DIKUMPUL — susunan group-first: kumpulan
-	//     disusun naik (localeCompare kunci), sort kolum BERLAKU DALAM
-	//     kumpulan sahaja. Header kumpulan disisipkan semasa render
-	//     SAHAJA — tidak dikira dalam kiraan rekod/pagination.
+	// ── tmDataTable (v10, Nov 2026): SENARAI GENERIK — susun atur sama
+	// dengan SENARAI BOOKING (rujukan pemilik):
+	//   tajuk + pill kiraan → strip ringkasan → toolbar → KAD TELEFON
+	//   (<992px) / JADUAL DESKTOP (≥992px) → pager.
+	// Markup asas ialah kelas komponen rujukan .tblk-* (public/css/
+	// booking_list.css, dimuatkan global melalui hooks). `rows` = array
+	// objek data; render semula hanya .tblk-body (toolbar kekal — fokus
+	// kotak carian tidak hilang).
+	//
+	// OPSYEN ASAS (kekal — call site sedia ada tanpa ubah):
+	//   pageSize / pageSizeOptions / pageSizesLabel — saiz halaman
+	//   searchPlaceholder, filterLabel, emptyMsg, emptyTableHtml
+	//   headers      — array string ATAU objek {text, cls} ATAU {raw: html}
+	//                  (cls = kelas <th>, cth. 'text-center'; raw = HTML
+	//                  mentah tanpa esc — checkbox select-all)
+	//   rowHtml(row) — <tr> HTML penuh. Kelas, style & data-* pada <tr>
+	//                  DIBAWA sekali ke kad telefon, jadi handler delegated
+	//                  pemanggil berfungsi pada kedua-dua paparan.
+	//   searchIn(row)— teks gabungan untuk carian klien
+	//   filterOf(row)— nilai penapis legacy (SATU select .tblk-filter)
+	//   sortVal(row) — susunan lalai (asc)
+	//   footer       — true: pilih saiz halaman + pager diletakkan dalam
+	//                  .card-footer (arahan pemilik Nov 2026 — kad TRAVEL
+	//                  DATES, SALES, tab halaman Travel Date). Tanpa kad
+	//                  leluhur, footer dibina dalam mount sendiri.
+	//
+	// OPSYEN TAMBAHAN (EXT terdahulu — kekal):
+	//   filters: [{key, label, of(row)}] — pelbagai select penapis; opsyen
+	//     auto-terbit daripada nilai berbeza of(row) dan diisi semula setiap
+	//     render (ikuti hasil carian server; pilihan semasa dikekalkan).
+	//   sortable: [{key, val(row)} | null, ...] — array SELARI dengan
+	//     headers; klik header asc → desc → …; tanpa kolum dipilih, susunan
+	//     lalai kekal sortVal(row) asc.
+	//   groupOf: (row) => kunci kumpulan — baris DIKUMPUL (group-first);
+	//     kepala kumpulan hanya dalam senarai TERFILTER.
 	//   groupHeaderHtml: (groupVal, firstRow, count) → <tr> HTML penuh
-	//     utk baris header kumpulan (count = bil. baris kumpulan dalam
-	//     senarai TERFILTER). Kumpulan kosong (''/null) tiada header.
-	//     Default fallback: <tr class="table-light"> dgn kunci kumpulan.
-		//   footer: true — select saiz halaman & pagination (navigasi
-		//     jadual) dipindahkan ke .card-footer kad (dicipta jika belum
-		//     ada), bukan inline bawah jadual. Toolbar kekal: carian +
-		//     penapis + kiraan rekod. (EXT Nov 2026 — kad TRAVEL DATES.)
-		//   serverSearch: async (q) => rows (EXT Nov 2026 — Customer):
-		//     carian dijalankan DI SERVER (volume rekod tinggi — cth
-		//     direktori Customer auto-bertambah dari portal setiap emel
-		//     baharu). Input carian terbina memanggil fungsi ini
-		//     (debounce 400ms) dan mengganti kandungan `rows` IN-PLACE +
-		//     render semula; penapis carian klien (st.q) dilangkau kerana
-		//     baris sudah ditapis server. Sort/pagination/penapis multi
-		//     KECAL client-side atas set hasil.
-		//   persistKey: 'kunci-localStorage' (EXT Nov 2026 — Customer):
-		//     butang "▦ Columns ▾" muncul dalam toolbar — checkbox per
-		//     kolum (label daripada headers {text}); kolum tersorok
-		//     dibuang daripada thead & nth <td> disembunyikan (utiliti
-		//     .tm-dt-colhide); colspan baris header kumpulan dilaraskan.
-		//     Pilihan di-persist dalam localStorage ikut kunci.
-		const tmDataTable = (mount, rows, opts) => {
-			const o = Object.assign({ pageSize: 10, pageSizeOptions: [10, 25, 50],
-				pageSizesLabel: 'Per page', searchPlaceholder: 'Search…',
-				filterLabel: 'All', emptyMsg: 'No records.' }, opts || {});
-				const st = { q: '', filter: '', mf: {}, page: 1, size: o.pageSize,
-					sortKey: null, sortDir: 1 };
-				// ── EXT column-toggle (persistKey): kolum tersorok ikut
-				// INDEKS headers (paralel dgn sortable); di-persist dalam
-				// localStorage. Header {raw} tiada label → tiada checkbox.
-				const colHide = new Set();
-				const colLabels = (o.headers || []).map((h) => {
-					const item = (h && typeof h === 'object') ? h : {text: h};
-					return item.text ?? null;
-				});
-				if (o.persistKey) {
-					try {
-						(JSON.parse(localStorage.getItem(o.persistKey) || '[]') || [])
-							.forEach((i) => colHide.add(parseInt(i, 10)));
-					} catch (e) { /* localStorage rosak — abaikan */ }
-				}
-				const colPersist = () => {
-					if (!o.persistKey) return;
-					try {
-						localStorage.setItem(o.persistKey, JSON.stringify([...colHide]));
-					} catch (e) { /* storage penuh/private — abaikan */ }
-				};
-			const filtered = () => rows.filter((r) => {
-				// serverSearch: baris SUDAH ditapis server (st.q tidak
-				// di-set) — langkau penapis carian klien; searchIn
-				// mungkin tidak dibekalkan pemanggil.
-				const hit = o.serverSearch || !st.q
-					|| (o.searchIn(r) || '').toLowerCase()
-						.includes(st.q.toLowerCase());
-				const okF = !o.filters && st.filter && o.filterOf
-					? o.filterOf(r) === st.filter : true;
-				const okM = !(o.filters || []).some((f) =>
-					st.mf[f.key] && f.of(r) !== st.mf[f.key]);
-				return hit && okF && okM;
-			}).sort((a, b) => {
-				// Group-first (EXT groupOf): kumpulan disusun naik ikut
-				// kunci — sort kolum hanya DALAM kumpulan.
-				if (o.groupOf) {
-					const ga = o.groupOf(a), gb = o.groupOf(b);
-					if (ga !== gb) return ga < gb ? -1 : ga > gb ? 1 : 0;
-				}
-				const sc = (o.sortable || []).find((s) => s && s.key === st.sortKey);
-				// Tiada sortVal & tiada kolum sortable aktif → comparator 0
-				// (sort stabil ES2019+ kekalkan susunan asal rows) — elak
-				// TypeError "gv is not a function" untuk pemanggil tanpa
-				// sortVal (cth. datatable FAQ).
-				const gv = sc ? sc.val : (o.sortVal || (() => 0));
-				const va = gv(a), vb = gv(b);
-				return (va < vb ? -1 : va > vb ? 1 : 0) * (sc ? st.sortDir : 1);
-			});
-			const $m = $(mount);
-			// Select saiz halaman — footer mode diberi max-width (form-control
-			// default width:100% → meregang penuh dalam footer yang lapang).
-			const sizeSelect = (maxWidth) => `
-				<select class="form-control form-control-sm tm-dt-size"
-					${maxWidth ? `style="max-width:${maxWidth}px"` : ''}
-					aria-label="Rows per page">
-					${o.pageSizeOptions.map((n) => `
-						<option value="${n}" ${n === st.size ? 'selected' : ''}>${n}</option>`).join('')}
-				</select>`;
-			$m.html(`
-				<div class="tm-dt-toolbar d-flex flex-wrap gap-2 align-items-center mb-2">
-					<input class="form-control form-control-sm tm-dt-search"
-						style="max-width:220px" placeholder="${esc(o.searchPlaceholder)}"
-						aria-label="Search table">
-					${o.persistKey ? `
-					<div class="tm-dt-cols-wrap">
-						<button type="button" class="btn btn-sm btn-outline-secondary tm-dt-cols-btn"
-							aria-expanded="false" title="Pilih kolum paparan">
-							<span aria-hidden="true">▦</span>
-							<span class="d-none d-lg-inline">Columns</span>
-							<span aria-hidden="true">▾</span>
-						</button>
-						<div class="tm-dt-cols"></div>
-					</div>` : ''}
+	//     (default: <tr class="table-light"> dengan kunci kumpulan). Pada
+	//     paparan kad, baris ini menjadi .tblk-group-head (rentang penuh
+	//     grid) — kelas/data-* <tr> dibawa sekali, jadi butang lipat di
+	//     dalamnya kekal berfungsi.
+	//   serverSearch: async (q) => rows — carian di SERVER (debounce 400ms),
+	//     mengganti kandungan `rows` in-place.
+	//   persistKey: 'kunci-localStorage' — butang "Columns" (checkbox per
+	//     lajur, di-persist); lajur tersorok dibuang daripada thead, nth <td>
+	//     disembunyikan (.tblk-colhide) & dilangkau pada kad.
+	//
+	// OPSYEN BARU (v10):
+	//   title       — tajuk seksyen (HTML). Kosong → tiada baris tajuk.
+	//   countId     — id pill kiraan di sebelah tajuk (span.tblk-count-
+	//                pill); teks awal = rows.length, pemanggil boleh kemas
+	//                kini sendiri (cth. "25 / 120").
+	//   actions     — HTML ruang tindakan KANAN baris tajuk (butang utama
+	//                senarai, cth. "+ New Trip").
+	//   summary     — HTML strip ringkasan ATAU fungsi () => HTML; dijana
+	//                semula setiap render supaya kiraan seiring tapisan.
+	//   toolbarLeft — HTML kiri baris toolbar (cth. butang bulk / collapse).
+	//   card        — (row) => HTML dalaman kad telefon. Tiada → kad generik
+	//                mengikut bentuk kad rujukan: sel pertama (bukan
+	//                checkbox) = tajuk kad, sel checkbox = kotak pilih di
+	//                 kanan atas, sel lain = pasangan label→nilai (sel kosong
+	//                dilangkau).
+	const tmDataTable = (mount, rows, opts) => {
+		const o = Object.assign({
+			pageSize: 10, pageSizeOptions: [10, 25, 50], pageSizesLabel: 'Per page',
+			searchPlaceholder: 'Search…', filterLabel: 'All', emptyMsg: 'No records.',
+		}, opts || {});
+		const st = { q: '', filter: '', mf: {}, page: 1, size: o.pageSize,
+			sortKey: null, sortDir: 1 };
+
+		// ── EXT column-toggle (persistKey): lajur tersorok ikut INDEKS
+		// headers (selari dengan sortable); di-persist dalam localStorage.
+		const colHide = new Set();
+		const colLabels = (o.headers || []).map((h) => {
+			const item = (h && typeof h === 'object') ? h : { text: h };
+			return item.text ?? null;
+		});
+		if (o.persistKey) {
+			try {
+				(JSON.parse(localStorage.getItem(o.persistKey) || '[]') || [])
+					.forEach((i) => colHide.add(parseInt(i, 10)));
+			} catch (e) { /* localStorage rosak — abaikan */ }
+		}
+		const colPersist = () => {
+			if (!o.persistKey) return;
+			try {
+				localStorage.setItem(o.persistKey, JSON.stringify([...colHide]));
+			} catch (e) { /* storage penuh/private — abaikan */ }
+		};
+
+		const filtered = () => rows.filter((r) => {
+			// serverSearch: baris SUDAH ditapis server (st.q tidak di-set) —
+			// langkau penapis carian klien; searchIn mungkin tidak dibekalkan.
+			const hit = o.serverSearch || !st.q
+				|| (o.searchIn(r) || '').toLowerCase().includes(st.q.toLowerCase());
+			const okF = !o.filters && st.filter && o.filterOf
+				? o.filterOf(r) === st.filter : true;
+			const okM = !(o.filters || []).some((f) =>
+				st.mf[f.key] && f.of(r) !== st.mf[f.key]);
+			return hit && okF && okM;
+		}).sort((a, b) => {
+			// Group-first (EXT groupOf): kumpulan disusun naik ikut kunci —
+			// sort kolum hanya DALAM kumpulan.
+			if (o.groupOf) {
+				const ga = o.groupOf(a), gb = o.groupOf(b);
+				if (ga !== gb) return ga < gb ? -1 : ga > gb ? 1 : 0;
+			}
+			const sc = (o.sortable || []).find((s) => s && s.key === st.sortKey);
+			// Tiada sortVal & tiada kolum sortable aktif → comparator 0 (sort
+			// stabil ES2019+ kekalkan susunan asal rows).
+			const gv = sc ? sc.val : (o.sortVal || (() => 0));
+			const va = gv(a), vb = gv(b);
+			return (va < vb ? -1 : va > vb ? 1 : 0) * (sc ? st.sortDir : 1);
+		});
+
+		const $m = $(mount);
+		const icon = (name) => frappe.utils.icon(name, 'sm');
+		const sizeSelect = () => `
+			<!-- w-auto: utiliti stok (lebar ikut kandungan) — tiada CSS
+			     custom. .tblk-size = hook handler sahaja. -->
+			<select class="form-control form-control-sm w-auto tblk-size" aria-label="Rows per page">
+				${o.pageSizeOptions.map((n) => `
+					<option value="${n}" ${n === st.size ? 'selected' : ''}>${n}</option>`).join('')}
+			</select>`;
+
+		// Footer mode — select saiz halaman + pager dalam .card-footer kad
+		// (dicipta jika kad belum ada footer); scope delegasi diperluas ke
+		// kad kerana elemen berkenaan berada LUAR mount div.
+		const $cardEl = o.footer ? $m.closest('.card') : null;
+		const hasCard = !!($cardEl && $cardEl.length);
+		// Compact mode (v10): badan senarai SAHAJA (kad telefon / jadual
+		// desktop) — tanpa tajuk, strip, toolbar & pager; SEMUA baris
+		// dipapar. Untuk senarai pendek dalam tab/kad (cth. paket pada satu
+		// tarikh).
+		const compact = !!o.compact;
+		let $pager;
+		if (compact) {
+			$pager = null;
+		} else if (o.footer) {
+			let $footer = hasCard ? $cardEl.children('.card-footer').first() : $();
+			if (!$footer.length) {
+				$footer = $('<div class="card-footer"></div>');
+				if (hasCard) $footer.insertAfter($cardEl.children('.card-body').first());
+				else $m.append($footer);
+			}
+			$footer.addClass('d-flex flex-wrap align-items-center gap-2')
+				.append(`<span class="text-muted">${esc(o.pageSizesLabel)}</span>`)
+				.append(sizeSelect())
+				.append('<div class="tblk-pager d-flex flex-wrap align-items-center gap-2 ml-auto"></div>');
+			$pager = $footer.find('.tblk-pager');
+		} else {
+			$pager = $('<div class="tblk-pager d-flex flex-wrap align-items-center gap-2 mt-2"></div>');
+			$m.append($pager);
+		}
+		const $scope = (o.footer && hasCard) ? $cardEl : $m;
+
+		// ── Baris tajuk — hanya bila ada tajuk / pill kiraan / aksi.
+		const headHtml = (o.title || o.countId || o.actions) ? `
+			<div class="tblk-section-title">${o.title || ''}
+				${o.countId ? `<span class="tblk-count-pill" id="${esc(o.countId)}">${rows.length}</span>` : ''}
+				${o.actions ? `<span class="d-flex flex-wrap align-items-center gap-2 ml-auto">${o.actions}</span>` : ''}
+			</div>` : '';
+
+		// ── Kotak carian — PAKEJ STANDARD TravelBookingSearchBox (butang ✕
+		// auto-bind pada document: klik ✕ kosongkan + trigger 'input' →
+		// handler carian di bawah berjalan semula) + kelas stok Bootstrap
+		// .form-control.form-control-sm. .tblk-search = hook handler + saiz
+		// (CSS komponen rujukan). Fallback markup sama bila pakej tiada.
+		const searchBox = window.TravelBookingSearchBox
+			? TravelBookingSearchBox.html({
+				cls: 'tblk-search form-control form-control-sm',
+				placeholder: o.searchPlaceholder,
+				value: st.q,
+				attrs: { 'aria-label': 'Search list' },
+			})
+			: `<span class="mba-searchwrap">
+				<input type="text" class="tblk-search form-control form-control-sm"
+					placeholder="${esc(o.searchPlaceholder)}" value="${esc(st.q)}"
+					aria-label="Search list" />
+			</span>`;
+
+		$m.html(`
+			${headHtml}
+			<div data-tblk-summary></div>
+		<div class="tblk-toolbar mb-2">
+			<!-- v10.1 standard: .tblk-toolbar-top mengandungi DUA baris —
+			     ROW 1: carian + penapis; ROW 2: bulk (kiri) | kiraan rekod +
+			     bilangan baris + kolum (kanan). -->
+			<div class="tblk-toolbar-top">
+				<div class="tblk-tt-row1 d-flex w-100 flex-wrap align-items-center gap-1.5 mb-1.5">
+					${searchBox}
 					${o.filters ? o.filters.map((f) => `
-						<select class="form-control form-control-sm tm-dt-mf" data-key="${esc(f.key)}"
-							style="max-width:190px" aria-label="${esc(f.label)}">
+						<select class="form-control form-control-sm tblk-mf" data-key="${esc(f.key)}"
+							aria-label="${esc(f.label)}">
 							<option value="">${esc(f.label)}</option>
 						</select>`).join('')
-					: `
-					<select class="form-control form-control-sm tm-dt-filter"
-						style="max-width:160px" aria-label="Filter table">
+					// Penapis legacy (SATU select) hanya bila pemanggil bekalkan
+					// filterOf — senarai tanpa penapis tiada select kosong.
+					: (o.filterOf ? `
+					<select class="form-control form-control-sm tblk-filter" aria-label="Filter list">
 						<option value="">${esc(o.filterLabel)}</option>
-					</select>`}
-					<span class="tm-dt-count text-muted text-small ml-auto"></span>
-					${o.footer ? '' : sizeSelect()}
+					</select>` : '')}
 				</div>
-				<div class="tm-dt-body overflow-auto">${o.emptyTableHtml || ''}</div>
-				${o.footer ? ''
-					: '<div class="tm-dt-pager d-flex flex-wrap align-items-center gap-2 mt-2"></div>'}
-			`);
-			// Footer mode — select saiz halaman + pager diletakkan dalam
-			// .card-footer kad (dicipta jika kad belum ada footer). Scope
-			// carian/delegasi diperluas ke kad kerana elemen berkenaan
-			// berada LUAR mount div (dalam card-footer).
-			// Kandungan TANPA kad (tab pane — Nov 2026, arahan pemilik):
-			// tiada .card leluhur → footer dibina DALAM mount selepas jadual.
-			const $cardEl = o.footer ? $m.closest('.card') : null;
-			const $scope = o.footer && $cardEl && $cardEl.length ? $cardEl : $m;
-			if (o.footer) {
-				let $footer;
-				if ($cardEl && $cardEl.length) {
-					$footer = $cardEl.find('.card-footer').length
-						? $cardEl.find('.card-footer').first()
-						: $('<div class="card-footer"></div>').insertAfter($cardEl.find('.card-body'));
-				} else {
-					$footer = $m.find('.card-footer').first();
-					if (!$footer.length) {
-						$footer = $('<div class="card-footer"></div>');
-						$m.children('.tm-dt-body').last().after($footer);
-					}
-				}
-				$footer.addClass('d-flex flex-wrap align-items-center gap-2')
-					.append(`<span class="text-muted text-small">${esc(o.pageSizesLabel)}</span>`)
-					.append(sizeSelect(110))
-					.append('<div class="tm-dt-pager d-flex flex-wrap align-items-center gap-2 ml-auto"></div>');
-			}
-			const filterSel = $m.find('.tm-dt-filter');
-			if (filterSel.length && o.filterOf) {
-				const uniqFilters = [...new Set(rows.map((r) => o.filterOf(r)).filter(Boolean))];
-				uniqFilters.sort().forEach((f) => filterSel.append(
-					$('<option>', { value: f, text: f })));
-			}
-			// Opsyen select multi-penis — nilai berbeza of(row), disusun.
-			$m.find('.tm-dt-mf').each(function () {
-				const key = $(this).data('key');
-				const f = (o.filters || []).find((x) => x.key === key);
-				if (!f) return;
-				[...new Set(rows.map((r) => f.of(r)).filter(Boolean))].sort()
-					.forEach((v) => $(this).append(
-						$('<option>', { value: v, text: v })));
+				<div class="tblk-toolbar-row d-flex w-100 flex-wrap align-items-center justify-content-between gap-1.5">
+					<div class="tblk-toolbar-left d-inline-flex flex-wrap align-items-center gap-1.5">${o.toolbarLeft || ''}</div>
+					<div class="tblk-toolbar-right d-inline-flex flex-wrap align-items-center gap-1.5">
+						<span class="tblk-count text-muted"></span>
+						${o.footer ? '' : sizeSelect()}
+						${o.persistKey ? `
+						<!-- Dropdown KOLUM — komponen STOK Bootstrap (.dropdown /
+						     .dropdown-menu + data-toggle): tema, kedudukan & tutup
+					     klik-luar diurus Bootstrap JS. -->
+						<div class="dropdown tblk-cols">
+							<button type="button" class="btn btn-default btn-xs" data-toggle="dropdown"
+								aria-haspopup="true" aria-expanded="false" title="Pilih kolum paparan">
+								${icon('columns-3')}<span class="d-none d-lg-inline">Columns</span>${icon('chevron-down')}
+							</button>
+							<div class="dropdown-menu tblk-cols-menu" role="menu"></div>
+						</div>` : ''}
+					</div>
+				</div>
+			</div>
+			<div class="tblk-body">${o.emptyTableHtml || ''}</div>
+		`);
+		if ($pager && !o.footer) $m.append($pager);
+		// Compact — buang strip ringkasan & toolbar (badan sahaja).
+		if (compact) $m.find('[data-tblk-summary], .tblk-toolbar').remove();
+
+		// ── Kad telefon ──
+		// <tr class="…" style="…" data-…> → atribut yang dibawa ke elemen kad.
+		const rowParts = (html) => {
+			const m = String(html || '').match(/<tr(\s[^>]*)?>/);
+			const out = { cls: '', rest: '' };
+			if (!m || !m[1]) return out;
+			(m[1].match(/[a-zA-Z-]+="[^"]*"/g) || []).forEach((a) => {
+				if (a.startsWith('class=')) out.cls = a.slice(7, -1);
+				else if (/^(style|data-)/.test(a)) out.rest += ' ' + a;
 			});
-			const renderPage = () => {
-				const list = filtered();
-				const pages = Math.max(1, Math.ceil(list.length / st.size));
-				if (st.page > pages) st.page = pages;
-				const slice = list.slice((st.page - 1) * st.size, st.page * st.size);
-			$m.find('.tm-dt-body').html(slice.length
-				? `<table class="table table-sm mb-0 table-hover">
-						<thead><tr>${o.headers.map((h, i) => {
-						// Header: string ATAU objek {text, cls} — cls untuk
-						// penjajaran/kelas tambahan pada <th> (Nov 2026).
-						// {raw: html} (EXT Nov 2026 — Package Offers):
-						// HTML mentah TANPA esc — pemanggil dalaman page
-						// sahaja (cth. checkbox select-all di header).
-							const item = (h && typeof h === 'object') ? h : {text: h};
-							// EXT column-toggle: kolum tersorok DIBUANG
-							// daripada thead (indeks kekal paralel dgn
-							// sortable — pemetaan tak terjejas).
-							if (o.persistKey && colHide.has(i)) return '';
-							const hcls = item.cls ? ` class="${item.cls}"` : '';
-							const sc = o.sortable ? o.sortable[i] : null;
-						if (item.raw) return `<th${hcls}>${item.raw}</th>`;
-						if (!sc) return `<th${hcls}>${esc(item.text)}</th>`;
-						const on = st.sortKey === sc.key;
-						return `<th class="tm-dt-sortable${on ? ' tm-dt-sorted' : ''}${item.cls ? ' ' + item.cls : ''}"
-							data-key="${esc(sc.key)}" style="cursor:pointer;user-select:none"
-							title="Klik untuk susun">${esc(item.text)}${on
-								? (st.sortDir === 1 ? ' <span class="text-muted">▲</span>'
-									: ' <span class="text-muted">▼</span>') : ''}</th>`;
-					}).join('')}</tr></thead>
-						<tbody>${(() => {
-						// Sisip baris header kumpulan (EXT groupOf): pada
-						// baris pertama setiap kumpulan DALAM muka surat ini
-						// (header sentiasa muncul di atas setiap muka surat)
-						// — baris header TIDAK dikira dalam pagination/
-						// kiraan rekod. Kumpulan kosong tiada header.
-						let prevG = null;
-						return slice.map((r) => {
-							const g = o.groupOf ? o.groupOf(r) : null;
-							let head = '';
-							if (o.groupOf && g && g !== prevG) {
-								const n = list.filter(
-									(x) => o.groupOf(x) === g).length;
-								head = o.groupHeaderHtml
-									? o.groupHeaderHtml(g, r, n)
-									: `<tr class="table-light"><td colspan="${o.headers.length}">${esc(g)}</td></tr>`;
-							}
-							prevG = g;
-							return head + o.rowHtml(r);
-						}).join('');
-					})()}</tbody></table>`
-				: `<p class="text-muted small my-2">${esc(o.emptyMsg)}</p>`);
-				// EXT column-toggle — sorok nth <td>: rowHtml pemanggil
-				// jana SEMUA kolum, jadi kolum tak nampak disembunyikan di
-				// sini; baris header kumpulan (satu td colspan) cukup
-				// dilaraskan colspannya ke bilangan kolum tampak.
-				if (o.persistKey && colHide.size && slice.length) {
-					$m.find('.tm-dt-body tbody tr').each(function () {
-						const tds = $(this).children('td');
-						if (tds.length === 1 && tds.first().attr('colspan')) {
-							tds.first().attr('colspan',
-								Math.max(1, o.headers.length - colHide.size));
-							return;
-						}
-						tds.each((ci, td) =>
-							$(td).toggleClass('tm-dt-colhide', colHide.has(ci)));
-					});
-				}
-				$m.find('.tm-dt-count').text(
-					`${list.length} record${list.length === 1 ? '' : 's'}`);
-				const pageBtn = (p, label, disabled, active) => `
-					<li class="page-item ${disabled ? 'disabled' : ''} ${active ? 'active' : ''}">
-						<a class="page-link tm-dt-page" href="javascript:void(0)"
-							data-page="${p}">${label}</a></li>`;
-				let btns = pageBtn(st.page - 1, '‹', st.page <= 1);
-				const win = [];
-				for (let p = 1; p <= pages; p++) {
-					if (p === 1 || p === pages || Math.abs(p - st.page) <= 1) win.push(p);
-				}
-				let last = 0;
-				win.forEach((p) => {
-					if (p - last > 1) btns += pageBtn(0, '…', true);
-					btns += pageBtn(p, p, false, p === st.page);
-					last = p;
-				});
-				btns += pageBtn(st.page + 1, '›', st.page >= pages);
-				$scope.find('.tm-dt-pager').html(pages > 1 ? `
-					<ul class="pagination pagination-sm mb-0">${btns}</ul>
-					<span class="text-muted text-small">Page ${st.page} / ${pages}</span>` : '');
-			};
-			// EXT serverSearch — input carian memanggil server (debounce
-			// 400ms), mengganti kandungan `rows` in-place; input dikunci
-			// seketika supaya query bertindih tidak race.
-			$m.find('.tm-dt-search').on('input', frappe.utils.debounce(async function () {
-				if (o.serverSearch) {
-					const $inp = $(this);
-					$inp.prop('disabled', true);
-					try {
-						const fresh = await o.serverSearch($inp.val() || '');
-						rows.length = 0;
-						rows.push(...(fresh || []));
-					} finally {
-						$inp.prop('disabled', false);
-					}
-					st.page = 1;
-					renderPage();
+			return out;
+		};
+		const cellsOf = (rowHtml) =>
+			$(`<table><tbody>${rowHtml}</tbody></table>`).find('tr > td');
+		// Sel yang HANYA berisi checkbox (kolum pilih bulk).
+		const isCheckCell = ($td) => $td.find('input[type="checkbox"]').length === 1
+			&& !$td.text().trim() && !$td.find('a, button, select').length;
+		const cardHtml = (r, row) => {
+			const p = rowParts(row);
+			// tblk-static — baris/kad senarai STATIK (klik dikawal kelas
+			// .pointer pemanggil; lihat .tblk-static dalam booking_list.css).
+			const attrs = ` class="tblk-bkcard tblk-static${p.cls ? ' ' + p.cls : ''}"${p.rest}`;
+			if (o.card) {
+				return `<div${attrs}>${o.card(r)}</div>`;
+			}
+			// Kad generik — mengikut bentuk kad rujukan: tajuk (sel pertama
+			// yang bukan checkbox / bukan kosong) + kotak pilih di kanan
+			// atas, kemudian pasangan label→nilai daripada sel lain. Nilai
+			// kosong / '—' dilangkau supaya kad ringkas.
+			const checks = [];
+			const pairs = [];
+			let title = null;
+			cellsOf(row).each((i, td) => {
+				if (o.persistKey && colHide.has(i)) return;
+				const $td = $(td);
+				if (isCheckCell($td)) {
+					checks.push($td.html());
 					return;
 				}
-				st.q = $(this).val(); st.page = 1; renderPage();
-			}, 400));
-			// EXT column-toggle — dropdown checkbox (corak tm-nav-sub:
-			// butang toggle panel; klik luar menutup).
-			if (o.persistKey) {
-				const $colsBtn = $m.find('.tm-dt-cols-btn');
-				const $cols = $m.find('.tm-dt-cols');
-				const renderColsPanel = () => {
-					$cols.html(colLabels.map((label, i) => label == null ? '' : `
-						<label class="d-flex align-items-center gap-2 mb-0">
-							<input type="checkbox" class="tm-dt-colcb" data-idx="${i}"
-								${colHide.has(i) ? '' : 'checked'}>
-							<span>${esc(label)}</span>
-						</label>`).join(''));
-				};
-				renderColsPanel();
-				$colsBtn.on('click', (e) => {
-					e.stopPropagation();
-					const open = !$cols.hasClass('open');
-					$cols.toggleClass('open', open);
-					$colsBtn.attr('aria-expanded', open ? 'true' : 'false');
-				});
-				$cols.on('click', (e) => e.stopPropagation());
-				$cols.on('change', '.tm-dt-colcb', function () {
-					const i = parseInt($(this).data('idx'), 10);
-					if ($(this).is(':checked')) colHide.delete(i);
-					else colHide.add(i);
-					colPersist();
-					renderPage();
-				});
-				$(document).on('click.tmDtCols', (e) => {
-					if (!$(e.target).closest('.tm-dt-cols-wrap').length) {
-						$cols.removeClass('open');
-						$colsBtn.attr('aria-expanded', 'false');
+				const html = (td.innerHTML || '').trim();
+				if (!html || $td.text().trim() === '—') return;
+				if (title === null) {
+					title = $td.children().length ? html : `<b>${html}</b>`;
+					return;
+				}
+				const label = colLabels[i];
+				pairs.push(label != null && label !== ''
+					? `<span class="tblk-kv-label">${esc(label)}</span><span class="tblk-kv-val">${html}</span>`
+					: `<span class="tblk-kv-val tblk-kv-val--full">${html}</span>`);
+			});
+			return `<div${attrs}>
+				<div class="tblk-bkcard-top">
+					<div class="tblk-bkcard-title">${title == null ? '' : title}</div>
+					${checks.length ? `<span class="tblk-bkcard-badges">${checks.join('')}</span>` : ''}
+				</div>
+				${pairs.length ? `<div class="tblk-kv">${pairs.join('')}</div>` : ''}
+			</div>`;
+		};
+		const groupHeadCard = (headHtml) => {
+			const p = rowParts(headHtml);
+			const inner = cellsOf(headHtml).map((i, td) => td.innerHTML).get().join(' ');
+			return `<div class="tblk-group-head${p.cls ? ' ' + p.cls : ''}"${p.rest}>${inner}</div>`;
+		};
+
+		// Opsyen penapis — diisi semula setiap render daripada `rows` semasa
+		// (nilai terpilih dikekalkan; nilai yang sudah tiada ditetapkan
+		// semula), ikut hasil carian server.
+		const fillFilters = () => {
+			const fill = ($sel, label, values, reset) => {
+				const cur = $sel.val() || '';
+				const opts = [...new Set(values.filter(Boolean))].sort()
+					.map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+				$sel.html(`<option value="">${esc(label)}</option>${opts}`);
+				if (cur && values.includes(cur)) $sel.val(cur);
+				else if (cur) reset();
+			};
+			const filterSel = $m.find('.tblk-filter');
+			if (filterSel.length && o.filterOf) {
+				fill(filterSel, o.filterLabel, rows.map((r) => o.filterOf(r)),
+					() => { st.filter = ''; });
+			}
+			$m.find('.tblk-mf').each(function () {
+				const key = $(this).data('key');
+				const f = (o.filters || []).find((x) => x.key === key);
+				if (f) fill($(this), f.label, rows.map((r) => f.of(r)),
+					() => { st.mf[key] = ''; });
+			});
+		};
+
+		const renderPage = () => {
+			fillFilters();
+			const list = filtered();
+			// Compact — semua baris dalam satu muka (tiada pager).
+			const size = compact ? (list.length || 1)
+				: (st.size > 0 ? st.size : (list.length || 1));
+			const pages = Math.max(1, Math.ceil(list.length / size));
+			if (st.page > pages) st.page = pages;
+			const slice = list.slice((st.page - 1) * size, st.page * size);
+
+			// Header jadual: string ATAU objek {text, cls}; {raw: html} =
+			// HTML mentah TANPA esc (pemanggil dalaman page sahaja).
+			const headCells = o.headers.map((h, i) => {
+				const item = (h && typeof h === 'object') ? h : { text: h };
+				// EXT column-toggle: lajur tersorok DIBUANG daripada thead
+				// (indeks kekal selari dengan sortable).
+				if (o.persistKey && colHide.has(i)) return '';
+				const hcls = item.cls ? ` class="${item.cls}"` : '';
+				const sc = o.sortable ? o.sortable[i] : null;
+				if (item.raw) return `<th${hcls}>${item.raw}</th>`;
+				if (!sc) return `<th${hcls}>${esc(item.text)}</th>`;
+				const on = st.sortKey === sc.key;
+				const arrow = !on ? '↕' : (st.sortDir === 1 ? '↑' : '↓');
+				return `<th class="tblk-sort${on ? ' is-sorted' : ''}${item.cls ? ' ' + item.cls : ''}"
+					data-key="${esc(sc.key)}" title="Klik untuk susun">${esc(item.text)}
+					<span class="tblk-sort-ico" aria-hidden="true">${arrow}</span></th>`;
+			}).join('');
+
+			// Baris (jadual + kad) — SATU lintasan: kepala kumpulan (EXT
+			// groupOf) disisip pada baris pertama setiap kumpulan DALAM muka
+			// surat ini (tidak dikira dalam pagination/kiraan rekod).
+			const nCols = Math.max(1, o.headers.length - (o.persistKey ? colHide.size : 0));
+			const trs = [];
+			const cards = [];
+			let prevG = null;
+			slice.forEach((r) => {
+				const g = o.groupOf ? o.groupOf(r) : null;
+				if (o.groupOf && g && g !== prevG) {
+					const n = list.filter((x) => o.groupOf(x) === g).length;
+					const head = o.groupHeaderHtml
+						? o.groupHeaderHtml(g, r, n)
+						: `<tr class="table-light"><td colspan="${nCols}">${esc(g)}</td></tr>`;
+					trs.push(head);
+					cards.push(groupHeadCard(head));
+				}
+				prevG = g;
+				const row = o.rowHtml(r);
+				trs.push(row);
+				cards.push(cardHtml(r, row));
+			});
+
+			$m.find('.tblk-body').html(slice.length ? `
+				<div class="tblk-cards">${cards.join('')}</div>
+				<div class="tblk-table-wrap">
+					<table class="tblk-table tblk-static">
+						<thead><tr>${headCells}</tr></thead>
+						<tbody>${trs.join('')}</tbody>
+					</table>
+				</div>` : `<div class="tblk-empty">${esc(o.emptyMsg)}</div>`);
+
+			// EXT column-toggle — sorok nth <td>: rowHtml pemanggil jana
+			// SEMUA kolum, jadi kolum tak nampak disembunyikan di sini; baris
+			// kepala kumpulan (satu td colspan) cukup dilaraskan colspannya
+			// kepada bilangan kolum tampak.
+			if (o.persistKey && colHide.size && slice.length) {
+				$m.find('.tblk-body tbody tr').each(function () {
+					const tds = $(this).children('td');
+					if (tds.length === 1 && tds.first().attr('colspan')) {
+						tds.first().attr('colspan', nCols);
+						return;
 					}
+					tds.each((ci, td) => $(td).toggleClass('tblk-colhide', colHide.has(ci)));
 				});
 			}
-			filterSel.on('change', function () {
-				st.filter = $(this).val(); st.page = 1; renderPage();
+
+			$m.find('.tblk-count').text(
+				`${list.length} record${list.length === 1 ? '' : 's'}`);
+			// Strip ringkasan — dijana semula setiap render (kiraan seiring
+			// tapisan / hasil carian semasa).
+			$m.find('[data-tblk-summary]').html(
+				(typeof o.summary === 'function' ? o.summary() : o.summary) || '');
+
+			// Pager — Showing a–b of N + .pagination stok (kad & jadual).
+			const pageBtn = (p, label, disabled, active) => `
+				<li class="page-item ${disabled ? 'disabled' : ''} ${active ? 'active' : ''}">
+					<a class="page-link" href="javascript:void(0)"
+						data-page="${p}">${label}</a></li>`;
+			let btns = pageBtn(st.page - 1, '‹', st.page <= 1);
+			const win = [];
+			for (let p = 1; p <= pages; p++) {
+				if (p === 1 || p === pages || Math.abs(p - st.page) <= 1) win.push(p);
+			}
+			let last = 0;
+			win.forEach((p) => {
+				if (p - last > 1) btns += pageBtn(0, '…', true);
+				btns += pageBtn(p, p, false, p === st.page);
+				last = p;
 			});
-			$m.find('.tm-dt-mf').on('change', function () {
-				st.mf[$(this).data('key')] = $(this).val();
-				st.page = 1; renderPage();
-			});
-			// Header sortable — delegated (thead dirender semula setiap
-			// renderPage); klik aktifkan asc, klik lagi desc (toggle).
-			$m.on('click', '.tm-dt-sortable', function () {
-				const k = $(this).data('key');
-				if (st.sortKey === k) st.sortDir = -st.sortDir;
-				else { st.sortKey = k; st.sortDir = 1; }
+			btns += pageBtn(st.page + 1, '›', st.page >= pages);
+			const from = list.length ? (st.page - 1) * size + 1 : 0;
+			const to = Math.min(st.page * size, list.length);
+			if ($pager) $pager.html(list.length ? `
+				<span class="text-muted text-nowrap">Showing ${from}–${to} of ${list.length}</span>
+				<ul class="pagination pagination-sm mb-0">${btns}</ul>` : '');
+		};
+
+		// ── Carian — debounce 400ms; serverSearch memanggil server dan
+		// mengganti kandungan `rows` in-place (input dikunci seketika supaya
+		// query bertindih tidak race).
+		$m.find('.tblk-search').on('input', frappe.utils.debounce(async function () {
+			if (o.serverSearch) {
+				const $inp = $(this);
+				$inp.prop('disabled', true);
+				try {
+					const fresh = await o.serverSearch($inp.val() || '');
+					rows.length = 0;
+					rows.push(...(fresh || []));
+				} finally {
+					$inp.prop('disabled', false);
+				}
+				st.page = 1;
+				renderPage();
+				return;
+			}
+			st.q = $(this).val(); st.page = 1; renderPage();
+		}, 400));
+		$m.find('.tblk-filter').on('change', function () {
+			st.filter = $(this).val(); st.page = 1; renderPage();
+		});
+		$m.find('.tblk-mf').on('change', function () {
+			st.mf[$(this).data('key')] = $(this).val();
+			st.page = 1; renderPage();
+		});
+		// Header sortable — delegated (thead dirender semula setiap
+		// renderPage); klik aktifkan asc, klik lagi desc (toggle).
+		$m.on('click', 'th.tblk-sort[data-key]', function () {
+			const k = $(this).data('key');
+			if (st.sortKey === k) st.sortDir = -st.sortDir;
+			else { st.sortKey = k; st.sortDir = 1; }
+			renderPage();
+		});
+		$scope.find('.tblk-size').on('change', function () {
+			st.size = parseInt($(this).val(), 10) || 10; st.page = 1; renderPage();
+		});
+		// Pagination — delegated pada scope (dalam card-footer bila footer
+		// mode — luar mount div).
+		$scope.on('click', '.tblk-pager .page-link[data-page]', function () {
+			const p = parseInt($(this).data('page'), 10);
+			if (p >= 1) { st.page = p; renderPage(); }
+		});
+
+		// EXT column-toggle — dropdown checkbox KOMPONEN STOK Bootstrap
+		// (data-toggle="dropdown"): buka/tutup & klik-luar diurus Bootstrap
+		// JS; sini hanya isi pilihan & dengar perubahan checkbox.
+		if (o.persistKey) {
+			const $cols = $m.find('.tblk-cols-menu');
+			$cols.html(colLabels.map((label, i) => label == null ? '' : `
+				<label class="dropdown-item">
+					<input type="checkbox" class="tblk-colcb" data-idx="${i}"
+						${colHide.has(i) ? '' : 'checked'}>
+					<span>${esc(label)}</span>
+				</label>`).join(''));
+			$cols.on('change', '.tblk-colcb', function () {
+				const i = parseInt($(this).data('idx'), 10);
+				if ($(this).is(':checked')) colHide.delete(i);
+				else colHide.add(i);
+				colPersist();
 				renderPage();
 			});
-			$scope.find('.tm-dt-size').on('change', function () {
-				st.size = parseInt($(this).val(), 10) || 10; st.page = 1; renderPage();
-			});
-			// Pagination — delegated pada scope (dalam card-footer bila
-			// footer mode — luar mount div).
-			$scope.on('click', '.tm-dt-page', function () {
-				const p = parseInt($(this).data('page'), 10);
-				if (p >= 1) { st.page = p; renderPage(); }
-			});
-			renderPage();
-			return { rerender: renderPage };
-		};
-		// ── Helper UI kongsi (v9): spinner, tajuk seksi, medan label→nilai,
-		// grid info. Semua guna utiliti stok Bootstrap/Frappe.
+		}
+		renderPage();
+		return { rerender: renderPage, state: st };
+	};
+		// ── Helper UI kongsi (v10): spinner, tajuk seksi, medan label→nilai,
+		// grid info. Semua guna utiliti stok Bootstrap/Frappe. Keadaan
+		// memuat = kelas komponen senarai rujukan .tblk-loading (Frappe
+		// menandakan utiliti padding p-4/p-5 masih berubah pada cabang ini).
 		const loading = () => `
-			<div class="d-flex justify-content-center align-items-center text-muted p-5">
+			<div class="tblk-loading d-flex justify-content-center align-items-center">
 				<div class="spinner-border spinner-border-sm"></div>
 			</div>`;
 		// title: HTML bebas; note: teks kecil kelabu di sebelah.
@@ -664,8 +843,8 @@
 			//   Overwrite aktif → badge-danger "Overwrite"
 			//   Waris (mengikut aras sumber) → badge-primary "Inherit …"
 			const srcBadge = () => st.overwrite && st.own.length
-				? '<span class="badge badge-danger">Overwrite</span>'
-				: `<span class="badge badge-primary">${esc(st.source === 'travel_date'
+				? '<span class="es-badge" data-theme="red">Overwrite</span>'
+				: `<span class="es-badge" data-theme="blue">${esc(st.source === 'travel_date'
 					? 'Inherit Travel Date' : st.source === 'package_offer'
 					? 'Inherit Offer' : 'Inherit')}</span>`;
 
@@ -688,7 +867,7 @@
 					: '';
 				return `
 					${editing && !st.own.length
-						? `<p class="text-warning small mb-2">⚠️ Switch aktif tetapi tiada baris —
+						? `<p class="text-ink-yellow-7 small mb-2">⚠️ Switch aktif tetapi tiada baris —
 							warisan ${esc(cfg.parentLabel)} masih diguna. Klik "${esc(copyLabel())}"
 							untuk pra-isi.</p>` : ''}
 					<div class="table-responsive">
@@ -869,7 +1048,7 @@
 			// dibuang — aksi dalam tfoot jadual.)
 			const collapsibleHtml = () => `<div class="tm-itin-ov">
 				<div class="card mb-3">
-					<div class="card-header d-flex flex-wrap align-items-center gap-2 text-body"
+					<div class="card-header d-flex flex-wrap align-items-center gap-2"
 						id="tm-itin-ov-head" style="cursor:pointer"
 						data-toggle="collapse" data-target="#tm-itin-ov-body"
 						aria-expanded="false" aria-controls="tm-itin-ov-body">
@@ -907,11 +1086,11 @@
 		// trip / date / package directory. Susun atur (Nov 2026, grid
 		// Bootstrap, arahan pemilik):
 		//   baris 1 = Trip Name (h2 UPPERCASE 1.25rem, col-12 DALAM grid)
-		//   baris 2 = kolum 1 (10/12): baris Trip ID/Status/Published/
-		//             Featured (col-6 col-md-3 x4) · baris Organizer (9/12)
-		//             + Created (col-6 col-md-3)  |  kolum 2 (2/12):
-		//             Type 12/12 — ICON BESAR atas + caption (Cruise/Tour)
-		//             baris baru, tengah.
+		//   baris 2 = kolum 1 (telefon 8/12 · ≥md 10/12): baris Trip ID/
+		//             Status/Published/Featured (col-6 col-md-3 x4) · baris
+		//             Organizer (9/12) + Created (col-6 col-md-3)  |  kolum 2
+		//             (telefon 4/12 · ≥md 2/12): Type 12/12 — ICON BESAR
+		//             atas + caption (Cruise/Tour) baris baru, tengah.
 		//   Grid ber-gutter BIASA (TIADA no-gutters) + semua field tight
 		//   (tiada py-1/px-2) — jarak diurus gutter; selari kad CONTENT
 		//   tab Website (arahan pemilik Nov 2026).
@@ -971,7 +1150,7 @@
 							style="font-size:1.25rem;line-height:1.2"
 							title="${esc(info.trip_name || trip)}">${esc(info.trip_name || trip)}</h2>
 					</div>
-					<div class="col-10 min-w-0">
+					<div class="col-8 col-md-10 min-w-0">
 						<div class="row">
 							${field('Trip ID', `<span class="text-monospace"><strong>${esc(trip)}</strong></span>`, 'col-6 col-md-3', true)}
 							${field('Status', badge(info.status, DEP_COLOR[info.status] || C.gray), 'col-6 col-md-3', true)}
@@ -979,14 +1158,16 @@
 							${field('Featured', info.featured ? '✅ Yes' : '— No', 'col-6 col-md-3', true)}
 						</div>
 						<div class="row">
-							${field('Organizer', esc(info.trip_organizer || '—'), 'col-9', true)}
-							${field('Created', esc(webFmtDate(info.creation)), 'col-6 col-md-3', true)}
+							${field('Organizer', esc(info.trip_organizer || '—'), 'col-12 col-md-9', true)}
+							${field('Created', esc(webFmtDate(info.creation)), 'col-12 col-md-3', true)}
 						</div>
 					</div>
-					<div class="col-2 d-flex align-items-center justify-content-center text-center">
+					<!-- Telefon (v10): lajur Type 4/12 (bukan 2/12) supaya ikon
+					     + kapsyen tidak pecah huruf demi huruf; ≥md kekal 2/12. -->
+					<div class="col-4 col-md-2 d-flex align-items-center justify-content-center text-center">
 						${field('Type', `
 							<div aria-hidden="true" style="font-size:2.5rem;line-height:1.1">${typeIcon}</div>
-							<div class="font-weight-bold text-uppercase">${typeText}</div>`, 'col-12', true)}
+							<div class="font-weight-bold text-uppercase text-nowrap">${typeText}</div>`, 'col-12', true)}
 					</div>
 				</div>
 				</div>`, footerHtml, tmTripInfoCollapsed ? 'p-0 d-none' : 'p-0');
@@ -1149,9 +1330,11 @@
 				</div>`;
 		};
 		// Dialog pengesahan pemadaman trip — kongsi ketiga-tiga halaman
-		// nav row. Kiraan tarikh/offer: pemanggil boleh bekalkan
-		// (directory dah ada dateList); jika tidak, diambil malas semasa
-		// klik supaya teks amaran sentiasa tepat.
+		// nav row. [Dec 2026] arahan pemilik: BUANG validasi "taip nama
+		// trip" — pengesahan frappe.confirm (modal popup) sahaja. Kiraan
+		// tarikh/offer: pemanggil boleh bekalkan (directory dah ada
+		// dateList); jika tidak, diambil malas semasa klik supaya teks
+		// amaran sentiasa tepat.
 		const deleteTripDialog = async (trip, counts) => {
 			let nDates = counts?.dates;
 			let nOffers = counts?.offers;
@@ -1161,23 +1344,15 @@
 				nDates = rows.length;
 				nOffers = rows.reduce((n, x) => n + (x.packages_count || 0), 0);
 			}
-			frappe.prompt(
-				[
-					{
-						fieldname: 'confirm_name', fieldtype: 'Data',
-						label: `Taip <strong>${esc(trip)}</strong> untuk sahkan pemadaman`,
-						reqd: 1,
-						description: `Akan DIPADAM SELAMANYA: ${nDates} travel date(s), `
-							+ `${nOffers} offer(s) beserta harga & komponen, flight `
-							+ `arrangement trip, dan rekod Trip ${esc(trip)} itu sendiri. `
-							+ `Booking aktif akan MENYEKAT pemadaman. Tindakan ini tidak boleh dibatalkan.`,
-					},
-				],
-				(values) => {
-					if ((values.confirm_name || '').trim() !== trip) {
-						frappe.msgprint('Nama trip tidak sepadan — pemadaman dibatalkan.');
-						return;
-					}
+			frappe.confirm(
+				`Padam Trip <strong>${esc(trip)}</strong> beserta SEMUA maklumat
+					berkaitan?<br>
+					<span class="text-muted text-small">Akan dipadam selama-lamanya:
+					${nDates} travel date(s), ${nOffers} offer(s) beserta harga &
+					komponen, flight arrangement trip dan rekod Trip itu sendiri.</span><br>
+					<b>Tindakan ini tidak boleh dibatalkan.</b>
+					<br><small class="text-muted">Booking aktif akan MENYEKAT pemadaman.</small>`,
+				() => {
 					api('delete_trip_archive', { trip }).then((res) => {
 						frappe.show_alert({
 							message: `Trip ${trip} dipadam (${res.deleted.travel_dates} tarikh, `
@@ -1186,9 +1361,7 @@
 						});
 						frappe.set_route('travel-manager', 'trip');
 					}).catch(() => { /* frappe already shows it */ });
-				},
-				__('🗑 Delete Trip — tidak boleh dibatalkan'),
-			);
+				});
 		};
 		const wireTripNavRow = (trip, nav, counts) => {
 			$body.find('#tm-back-to-trips').on('click', () =>

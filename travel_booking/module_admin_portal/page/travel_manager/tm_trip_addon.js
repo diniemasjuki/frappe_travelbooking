@@ -6,7 +6,8 @@
 	   harga/scoping) SEPENUHNYA tanpa akses borang doctype.
 	     /trip-addon            → senarai (datatable: carian, penapis
 	                               jenis + status, saiz halaman, pagination
-	                               & sortable)
+	                               & sortable; [Dec 2026] kolum checkbox +
+	                               BULK edit/padam — corak senarai Trip)
 	     /trip-addon/<NAME>     → detail (info produk + senarai pakej:
 	                               rate multi-currency, scoping, kuantiti
 	                               & cutoff, prev/next)
@@ -18,9 +19,11 @@
 	   API AWAM: load_trip_addons() + load_trip_addon_detail()
 	   (dipanggil oleh router shell).
 	   Backend: travel_booking.api.trip_addon_admin (taa helper).
-	   Komponen: kad/card() stok Bootstrap, jadual tmDataTable() kongsi,
-	   dialog borang frappe.ui.Dialog + Link control makeLink() — tiada
-	   CSS baharu.
+		   Komponen: senarai = tmDataTable() kongsi susun atur SENARAI RUJUKAN
+		   (v10: tajuk+pill, strip ringkasan, toolbar, kad telefon <992px /
+		   jadual ≥992px, pager); detail = kad/card() stok Bootstrap + jadual
+		   tmTable() dalam .table-responsive, dialog borang frappe.ui.Dialog
+		   + Link control makeLink() — tiada CSS baharu.
 	   ════════════════════════════════════════════════════════════════════ */
 
 		// ── Helper & konstanta seksyen ──
@@ -38,7 +41,54 @@
 		const taCanDelete = isManager;
 		// Baris senarai terkini — rujukan handler delegated (dikemaskini
 		// setiap load; handler sendiri HANYA dipasang sekali di bawah).
+		// taRows ialah ARRAY SAMA yang dipegang tmDataTable, jadi patch/
+		// splice tempatan (bulk) terus dibuat tanpa fetch.
 		let taRows = [];
+		const taSel = new Set();  // addon dipilih (bulk edit/padam)
+		let taDt = null;
+
+		// Katalog bulk edit — cermin ADDON_BULK_EDIT_FIELDS
+		// (trip_addon_admin.py). addon_title/description SENGAJA tidak
+		// ditawarkan — identiti produk diubah melalui dialog ✏️ per baris.
+		const TA_BULK_FIELDS = [
+			{ key: 'addon_type', label: 'Addon Type', fieldtype: 'Select',
+				options: TA_TYPES },
+			{ key: 'addon_organizer', label: 'Organizer', fieldtype: 'Link',
+				options: 'Trip Organizer' },
+			{ key: 'disable', label: 'Disable (sorok dari katalog)',
+				fieldtype: 'Check' },
+		];
+
+		// Selaras checkbox select-all header dgn baris DIPAPAR semasa
+		// (checked bila semua dipapar dipilih; indeterminate bila separa).
+		const taSyncSelAll = () => {
+			const boxes = $body.find('.tm-ta-sel').filter(':visible').toArray();
+			const all = boxes.length > 0 && boxes.every((b) => b.checked);
+			const some = boxes.some((b) => b.checked);
+			$body.find('#tm-ta-selall').prop({ checked: all, indeterminate: some && !all });
+		};
+
+		// Kemas kini label/keadaan butang bulk (toolbar — kiri, corak senarai
+		// rujukan: "Bulk Edit (n)" + ikon tong sampah sahaja).
+		const taUpdateButtons = () => {
+			const n = taSel.size;
+			$body.find('#tm-ta-bulk-edit').prop('disabled', !n)
+				.text(n ? `✏️ Bulk Edit (${n})` : '✏️ Bulk Edit');
+			$body.find('#tm-ta-bulk-del').prop('disabled', !n)
+				.text(n ? `🗑 ${n}` : '🗑');
+		};
+
+		// Pill kiraan tajuk selepas mutasi tempatan (bulk edit/padam).
+		const taRefreshMeta = () => {
+			$body.find('#tm-ta-count').text(taRows.length);
+		};
+
+		// Render semula jadual — tmDataTable.rerender jana semula tbody
+		// (+thead) daripada taRows/taSel, kemudian selaras checkbox header.
+		const renderTaTable = () => {
+			taDt?.rerender();
+			taSyncSelAll();
+		};
 		// Ringkasan validity pakej utk kolum jadual/detail.
 		const taValidityText = (p) => {
 			if (p.validity_mode === 'Relative to Departure')
@@ -48,10 +98,14 @@
 			return p.validity_mode || 'One-Off';
 		};
 
-		// ── Baris jadual senarai (tmDataTable rowHtml) ──
+		// ── Baris jadual senarai (tmDataTable rowHtml) — kolum pertama
+		// checkbox pilih bulk (Dec 2026, corak senarai Trip) ──
 		const taRowHtml = (a) => `
 			<tr class="tm-ta-row pointer" data-name="${esc(a.name)}"
 				title="Buka detail addon">
+				<td class="text-center"><input type="checkbox" class="tm-ta-sel"
+					data-name="${esc(a.name)}" ${taSel.has(a.name) ? 'checked' : ''}
+					title="Pilih addon utk bulk edit/padam"/></td>
 				<td>
 					<div class="font-weight-bold">${esc(a.addon_title || a.name)}</div>
 					<div class="text-muted text-small text-monospace">${esc(a.name)}</div>
@@ -76,11 +130,37 @@
 		// ── Handler delegated (SEKALI sahaja — baris jadual dirender semula
 		// oleh pagination/sort tmDataTable, jadi delegasi pada $body) ──
 		$body.on('click', '.tm-ta-row', function (e) {
-			// Klik butang aksi (✏️/🗑) BUKAN navigasi baris.
-			if ($(e.target).closest('button').length) return;
+			// Klik butang aksi (✏️/🗑) & checkbox pilih BUKAN navigasi baris.
+			if ($(e.target).closest('button, input[type="checkbox"]').length) return;
 			const name = $(this).data('name');
 			if (name) frappe.set_route('travel-manager', 'trip-addon', name);
 		});
+		// Checkbox baris — kemas kini Set pilihan + butang bulk.
+		$body.on('change', '.tm-ta-sel', function () {
+			const name = $(this).data('name');
+			if (this.checked) taSel.add(name); else taSel.delete(name);
+			taSyncSelAll(); taUpdateButtons();
+		});
+		// Select-all header — meliputi baris DIPAPAR semasa sahaja
+		// (carian/penapis/pagination dihormati).
+		$body.on('click', '#tm-ta-selall', function () {
+			const checked = this.checked;
+			$body.find('.tm-ta-sel').filter(':visible').each(function () {
+				this.checked = checked;
+				const name = $(this).data('name');
+				if (checked) taSel.add(name); else taSel.delete(name);
+			});
+			taUpdateButtons();
+		});
+		// Re-sync header checkbox selepas re-render dalaman tmDataTable
+		// (carian/penapis/sort/pagination — event bubble ke $body).
+		$body.on('click input change',
+			'#tm-ta-dt .tblk-pager .page-link[data-page], #tm-ta-dt th.tblk-sort[data-key], #tm-ta-dt .tblk-size, #tm-ta-dt .tblk-search, #tm-ta-dt .tblk-mf',
+			() => setTimeout(taSyncSelAll, 0));
+		// Butang bulk (toolbar atas) — label/keadaan dikemas kini
+		// taUpdateButtons().
+		$body.on('click', '#tm-ta-bulk-edit', () => { if (taSel.size) ta_bulk_edit_dialog(); });
+		$body.on('click', '#tm-ta-bulk-del', () => { if (taSel.size) ta_bulk_delete_dialog(); });
 		$body.on('click', '.tm-ta-edit', function (e) {
 			e.stopPropagation();
 			const row = taRows.find((r) => r.name === $(this).data('name'));
@@ -107,31 +187,47 @@
 			const data = await taa('get_trip_addons', { limit: 500 });
 			taRows = data?.addons || [];
 			const rows = taRows;
-			const nLive = rows.filter((r) => !r.disable).length;
-			const nPkgs = rows.reduce((n, r) => n + (r.packages_count || 0), 0);
+			taSel.clear();
+			taDt = null;
 
-			$body.html(`
-				<div class="d-flex flex-wrap gap-2 align-items-center text-muted mb-3">
-					<div class="d-flex gap-2 overflow-auto py-1" aria-label="Ringkasan addon">
-						<span class="text-nowrap"><strong class="text-body">${rows.length}</strong> addon</span>
-						<span class="text-nowrap" style="color:${C.green}"><strong>${nLive}</strong> live</span>
-						<span class="text-nowrap" style="color:${C.blue}"><strong>${nPkgs}</strong> package</span>
-					</div>
-					<div class="d-flex gap-2 ml-auto">
-						${taCanWrite ? `
-						<button type="button" class="btn btn-primary btn-sm" id="tm-ta-new">+ New Addon</button>` : ''}
-					</div>
-				</div>
-				${card(12, `🎁 TRIP ADDONS <span class="text-muted">(${rows.length})</span>`, `
-					<div id="tm-ta-dt"></div>`)}
-			`);
+			// v10: susun atur SENARAI RUJUKAN (senarai booking) — tajuk + pill
+			// kiraan + butang utama, strip ringkasan, toolbar, kad telefon /
+			// jadual desktop, pager; tiada kad pembungkus.
+			$body.html(`<div id="tm-ta-dt"></div>`);
 
 			// Jadual interaktif kongsi: carian + penapis (jenis, status) +
-			// sortable + pagination dalam card-footer (footer: true).
-			tmDataTable('#tm-ta-dt', rows, {
-				footer: true,
-				headers: ['Addon', 'Type', 'Organizer', 'Packages', 'Sold',
-					'From', 'Status', ''],
+			// sortable + pagination. Kad telefon = kad generik (kelas .pointer/
+			// .tm-ta-row + data-name <tr> dibawa ke kad — handler delegated
+			// kekal berfungsi; sel checkbox = kotak pilih kanan atas kad).
+			taDt = tmDataTable('#tm-ta-dt', rows, {
+				title: '🎁 Trip Addons',
+				countId: 'tm-ta-count',
+				persistKey: 'tm-ta-cols',
+				actions: taCanWrite ? `
+					<button type="button" class="btn btn-default btn-sm" id="tm-ta-new">+ New Addon</button>` : '',
+				// Butang bulk — KIRI toolbar (corak senarai Trip / Travel Dates).
+				toolbarLeft: (taCanWrite || taCanDelete) ? `
+					<div class="btn-group" role="group" aria-label="Bulk actions">
+						${taCanWrite ? `<button type="button"
+							class="btn btn-default btn-xs" id="tm-ta-bulk-edit"
+							disabled>✏️ Bulk Edit</button>` : ''}
+						${taCanDelete ? `<button type="button"
+							class="btn btn-default btn-xs" id="tm-ta-bulk-del" disabled
+							title="Padam addon dipilih">🗑</button>` : ''}
+					</div>` : '',
+				summary: () => summaryStrip([
+					{ label: 'Addon', value: rows.length },
+					{ label: 'Live', value: rows.filter((r) => !r.disable).length, tone: C.green },
+					{ label: 'Package',
+						value: rows.reduce((n, r) => n + (r.packages_count || 0), 0), tone: C.blue },
+				]),
+				headers: [
+					// EXT {raw} — HTML mentah (checkbox select-all header).
+					{ raw: `<input type="checkbox" id="tm-ta-selall"
+						title="Pilih semua addon dipaparkan"/>` },
+					'Addon', 'Type', 'Organizer', 'Packages', 'Sold',
+					'From', 'Status', '',
+				],
 				rowHtml: taRowHtml,
 				searchIn: (r) => [r.name, r.addon_title, r.addon_type,
 					r.addon_organizer].join(' '),
@@ -143,6 +239,7 @@
 						of: (r) => (r.disable ? 'Disabled' : 'Live') },
 				],
 				sortable: [
+					null,
 					{ key: 'title', val: (r) => r.addon_title || r.name || '' },
 					{ key: 'type', val: (r) => r.addon_type || '' },
 					{ key: 'org', val: (r) => r.addon_organizer || '' },
@@ -154,8 +251,9 @@
 				],
 				sortVal: (r) => r.addon_title || r.name || '',
 				pageSize: 10,
-				pageSizesLabel: 'Per page',
 			});
+			taUpdateButtons();
+			taSyncSelAll();
 
 			$body.find('#tm-ta-new').on('click', () =>
 				trip_addon_dialog(null, (res) =>
@@ -723,54 +821,192 @@
 		}
 
 		// ══════════════ DIALOG PADAM ADDON / PACKAGE ══════════════
-		// Corak trip/cruise: taip nama penuh untuk sahkan. Server menyekat
-		// pemadaman bila masih dipaut (pakej / item jualan) — mesej
-		// rujukan dipaparkan frappe.
+		// [Dec 2026 arahan pemilik] BUANG validasi "taip nama" — pengesahan
+		// frappe.confirm (modal popup) sahaja. Server menyekat pemadaman
+		// bila masih dipaut (pakej / item jualan) — mesej rujukan
+		// dipaparkan frappe.
 		function ta_delete_dialog(addon, title, onDone) {
-			frappe.prompt(
-				[{
-					fieldname: 'confirm_name', fieldtype: 'Data', reqd: 1,
-					label: `Taip <strong>${esc(addon)}</strong> untuk sahkan pemadaman`,
-					description: `Addon <strong>${esc(title)}</strong> akan dipadam
-						selama-lamanya. Pakejnya mesti dipadam dahulu — pemadaman
-						DISEKAT bila masih ada pakej atau item jualan yang
-						merujuknya; mesej sistem akan menyenaraikannya.`,
-				}],
-				(values) => {
-					if ((values.confirm_name || '').trim() !== addon) {
-						frappe.msgprint('Nama addon tidak sepadan — pemadaman dibatalkan.');
-						return;
-					}
+			frappe.confirm(
+				`Padam addon <strong>${esc(title)}</strong>
+					<span class="text-monospace text-small">(${esc(addon)})</span>
+					selama-lamanya?<br>
+					<small class="text-muted">Pemadaman DISEKAT bila masih ada
+					pakej atau item jualan yang merujuknya — mesej sistem akan
+					menyenaraikannya.</small>`,
+				() => {
 					taa('delete_trip_addon', { addon }).then(() => {
 						frappe.show_alert({ message: `Addon ${addon} dipadam`,
 							indicator: 'red' });
 						if (onDone) onDone();
 					}).catch(() => { /* frappe already shows it */ });
-				},
-				__('🗑 Delete Trip Addon — tidak boleh dibatalkan'),
-			);
+				});
 		}
 
 		function tap_delete_dialog(pkg, label, onDone) {
-			frappe.prompt(
-				[{
-					fieldname: 'confirm_name', fieldtype: 'Data', reqd: 1,
-					label: `Taip <strong>${esc(pkg)}</strong> untuk sahkan pemadaman`,
-					description: `Package <strong>${esc(label)}</strong> akan dipadam
-						selama-lamanya. Pemadaman DISEKAT bila masih ada Booking
-						Addon Item yang merujuknya (sejarah jualan).`,
-				}],
-				(values) => {
-					if ((values.confirm_name || '').trim() !== pkg) {
-						frappe.msgprint('Nama package tidak sepadan — pemadaman dibatalkan.');
-						return;
-					}
+			frappe.confirm(
+				`Padam package <strong>${esc(label)}</strong>
+					<span class="text-monospace text-small">(${esc(pkg)})</span>
+					selama-lamanya?<br>
+					<small class="text-muted">Pemadaman DISEKAT bila masih ada
+					Booking Addon Item yang merujuknya (sejarah jualan).</small>`,
+				() => {
 					taa('delete_addon_package', { package: pkg }).then(() => {
 						frappe.show_alert({ message: `Package ${pkg} dipadam`,
 							indicator: 'red' });
 						if (onDone) onDone();
 					}).catch(() => { /* frappe already shows it */ });
-				},
-				__('🗑 Delete Addon Package — tidak boleh dibatalkan'),
-			);
+				});
+		}
+
+		// ══════════════ BULK EDIT / PADAM (senarai, Dec 2026) ══════════════
+		// Ringkasan hasil bulk — alert ringkas bila bersih; msgprint dgn
+		// senarai sebab bila ada skipped/failed (mirror
+		// ttl_bulk_result_alert senarai Trip).
+		const ta_bulk_result_alert = (fieldLabel, out) => {
+			const updated = (out?.updated || out?.deleted || []).length;
+			const skipped = out?.skipped || [];
+			const failed = out?.failed || [];
+			if (!skipped.length && !failed.length) {
+				frappe.show_alert({
+					message: `${fieldLabel}: ${updated} addon${updated === 1 ? '' : 's'} updated`,
+					indicator: 'green' });
+				return;
+			}
+			const li = (arr) => arr.map((x) =>
+				`<li class="text-muted text-small"><span class="text-monospace">${esc(x.name)}</span> — ${esc(x.reason || '')}</li>`).join('');
+			frappe.msgprint(`
+				<p><strong>${esc(fieldLabel)}</strong>: ${updated} updated,
+					${skipped.length} skipped, ${failed.length} failed.</p>
+				${skipped.length ? `<div class="text-small text-muted mb-1">Skipped:</div><ul class="pl-3">${li(skipped)}</ul>` : ''}
+				${failed.length ? `<div class="text-small text-muted mb-1">Failed:</div><ul class="pl-3">${li(failed)}</ul>` : ''}`);
+		};
+
+		// Corak ttl_bulk_edit_dialog (senarai Trip): pilih medan → widget
+		// nilai FieldGroup ikut fieldtype → Apply ke SEMUA addon dipilih.
+		// Server (bulk_update_addons) memproses per rekod — updated/skipped/
+		// failed dilaporkan; baris updated di-patch tempatan (tiada fetch).
+		function ta_bulk_edit_dialog() {
+			const names = [...taSel];
+			const d = new frappe.ui.Dialog({
+				title: `✏️ Bulk Edit — ${names.length} addon${names.length > 1 ? 's' : ''}`,
+			});
+			d.$body.html(`
+				<div class="tm-ta-bulk">
+					<div class="text-muted text-small mb-1">Pilih medan untuk dikemas
+						kini pada semua addon dipilih:</div>
+					<select class="form-control tm-ta-bulk-field">
+						<option value="">— Select Field —</option>
+						${TA_BULK_FIELDS.map((f) =>
+							`<option value="${f.key}">${esc(f.label)}</option>`).join('')}
+					</select>
+					<div class="tm-ta-bulk-value" style="margin-top:10px;"></div>
+					<div style="margin-top:10px;">
+						<button type="button"
+							class="btn btn-primary btn-sm tm-ta-bulk-apply" disabled>
+							Apply to All</button>
+					</div>
+					<div class="text-muted text-small mt-2">Identiti addon (tajuk,
+						deskripsi, imej) diubah melalui dialog ✏️ per baris. Nilai
+						kosong ditolak.</div>
+				</div>`);
+			let fg = null;
+			const $val = d.$body.find('.tm-ta-bulk-value');
+			const $apply = d.$body.find('.tm-ta-bulk-apply');
+			const getSel = () => TA_BULK_FIELDS.find(
+				(f) => f.key === d.$body.find('.tm-ta-bulk-field').val());
+			// Widget nilai ikut fieldtype medan dipilih — FieldGroup lama
+			// dibuang (badan dikosongkan; instance diganti).
+			const renderValue = () => {
+				$val.empty(); fg = null;
+				$apply.prop('disabled', true);
+				const f = getSel();
+				if (!f) return;
+				fg = new frappe.ui.FieldGroup({
+					fields: [{
+						fieldtype: f.fieldtype, fieldname: 'bulk_value',
+						label: f.label,
+						options: Array.isArray(f.options)
+							? f.options.join('\n') : f.options,
+						// Check: 0 (unchecked) ialah nilai sah — jangan reqd
+						// (frappe papar "wajib" pada checkbox yang tidak ditanda).
+						reqd: f.fieldtype === 'Check' ? 0 : 1,
+					}],
+					body: $val.get(0),
+					// Enter TIDAK memicu aksi global Desk (trigger_primary_action).
+					no_submit_on_enter: true,
+				});
+				fg.make();
+				$apply.prop('disabled', false);
+			};
+			d.$body.find('.tm-ta-bulk-field').on('change', renderValue);
+
+			$apply.on('click', async function () {
+				const f = getSel();
+				if (!f) return;
+				let v = '';
+				try {
+					v = fg ? (fg.get_values(true)?.bulk_value ?? '') : '';
+				} catch (e) {
+					console.error('bulk edit get_values:', e);
+					return;
+				}
+				// Check → normalkan ke 1/0 (0 = "tidak" adalah nilai sah);
+				// medan lain kosong = ditolak.
+				if (f.fieldtype === 'Check') v = v ? 1 : 0;
+				if (v === '' || v == null) {
+					frappe.show_alert({ message: 'Please enter a value',
+						indicator: 'orange' });
+					return;
+				}
+				const $btn = $(this).prop('disabled', true);
+				try {
+					const out = await taa('bulk_update_addons', {
+						addons: names, field: f.key, value: String(v) });
+					d.hide();
+					// Patch baris tempatan dgn nilai EFEKTIF daripada server
+					// (Check → int 0/1; teks → string) — tiada fetch.
+					const vOut = out?.value != null ? out.value : v;
+					(out?.updated || []).forEach((name) => {
+						const row = taRows.find((r) => r.name === name);
+						if (row) row[f.key] = vOut;
+					});
+					renderTaTable();
+					taRefreshMeta();
+					ta_bulk_result_alert(f.label, out);
+				} catch (e) {
+					// taa() sudah papar alert ralat — benarkan cuba semula
+					$btn.prop('disabled', false);
+				}
+			});
+			d.show();
+		}
+
+		// Bulk padam — frappe.confirm dgn kiraan sahaja (arahan pemilik
+		// Dec 2026: cukup modal pengesahan — TIADA validasi taip nama).
+		// Server (bulk_delete_addons) mengekang setiap addon dgn guard sama
+		// dgn padam tunggal (pakej / item jualan); guard gagal = skipped
+		// (+ sebab). Baris dipadam dibuang daripada taRows (in-place).
+		function ta_bulk_delete_dialog() {
+			const names = [...taSel];
+			frappe.confirm(
+				`Padam <strong>${names.length}</strong> addon terpilih?
+					Tindakan ini <b>tidak boleh dibatalkan</b>.<br>
+					<small class="text-muted">Addon yang masih ada pakej atau
+					item jualan akan dilangkau (skipped) dan dilaporkan.</small>`,
+				() => {
+					taa('bulk_delete_addons', { addons: names }).then((out) => {
+						const deleted = out?.deleted || [];
+						const del = new Set(deleted);
+						for (let i = taRows.length - 1; i >= 0; i--)
+							if (del.has(taRows[i].name)) taRows.splice(i, 1);
+						deleted.forEach((n) => taSel.delete(n));
+						renderTaTable();
+						taUpdateButtons();
+						taRefreshMeta();
+						ta_bulk_result_alert('Delete', {
+							updated: deleted,
+							skipped: out?.skipped || [],
+							failed: out?.failed || [] });
+					}).catch(() => { /* frappe already shows it */ });
+				});
 		}

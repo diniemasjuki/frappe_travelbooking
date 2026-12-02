@@ -34,7 +34,8 @@
   "section_itinerary",
   "overwrite_itinerary",
   "itinerary",
-  "legacy_tgd"
+  "legacy_tgd",
+  "batch"
  ],
  "fields": [
   {
@@ -236,6 +237,17 @@
    "label": "Legacy TGD (migration)",
    "no_copy": 1,
    "read_only": 1
+  },
+  {
+   "description": "Disinkron daripada keahlian Travel Batch TGD shadow/legacy (satu sumber kebenaran = senarai ahli batch).",
+   "fieldname": "batch",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "in_standard_filter": 1,
+   "label": "Travel Batch",
+   "options": "Travel Batch",
+   "read_only": 1,
+   "search_index": 1
   }
  ],
  "link_display_mode": "Search",

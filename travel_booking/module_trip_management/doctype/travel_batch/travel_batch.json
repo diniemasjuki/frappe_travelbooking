@@ -1,0 +1,162 @@
+{
+ "actions": [],
+ "autoname": "BT-.YYYY.-.####",
+ "creation": "2026-12-01 00:00:00",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "naming_series",
+  "batch_name",
+  "column_break_a",
+  "status",
+  "batch_mode",
+  "section_window",
+  "start_date",
+  "end_date",
+  "section_members",
+  "members",
+  "section_notes",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "naming_series",
+   "fieldtype": "Select",
+   "label": "Naming Series",
+   "options": "BT-.YYYY.-.####",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "description": "Label mesra-manusia (cth \"Aroya Raya Merdeka\"). No. batch (BT-YYYY-####) dijana automatik.",
+   "fieldname": "batch_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Batch Name"
+  },
+  {
+   "fieldname": "column_break_a",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Planned",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "Planned\nActive\nCompleted\nCancelled",
+   "reqd": 1
+  },
+  {
+   "default": "Admin Grouping",
+   "description": "Merged Departure = tarikh-tarikh ahli digabung menjadi SATU pergi fizikal (krew & bilik dikongsi). Admin Grouping = tarikh berpisah, diurus bersama (krew berputar, pelan bersama). Maklumat sahaja — semantik padanan bilik mengikut cruise_schedule yang dikongsi, bukan medan ini.",
+   "fieldname": "batch_mode",
+   "fieldtype": "Select",
+   "label": "Batch Mode",
+   "options": "Merged Departure\nAdmin Grouping"
+  },
+  {
+   "fieldname": "section_window",
+   "fieldtype": "Section Break",
+   "label": "Departure Window (auto dari ahli)"
+  },
+  {
+   "description": "Tarikh pergi terawal antara ahli (auto).",
+   "fieldname": "start_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Start Date",
+   "read_only": 1
+  },
+  {
+   "description": "Tarikh pulang paling lewat antara ahli (auto).",
+   "fieldname": "end_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "End Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_members",
+   "fieldtype": "Section Break",
+   "label": "Member Travel Dates"
+  },
+  {
+   "description": "Tarikh-tarikh pergi yang dikumpul dalam batch ini. Pautan balik (Trip Group Date.batch / Travel Date.batch) disinkron automatik.",
+   "fieldname": "members",
+   "fieldtype": "Table",
+   "label": "Members",
+   "options": "Travel Batch Member"
+  },
+  {
+   "fieldname": "section_notes",
+   "fieldtype": "Section Break",
+   "label": "Notes"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes"
+  }
+ ],
+ "link_display_mode": "Search",
+ "links": [
+  {
+   "group": "Members",
+   "link_doctype": "Trip Group Date",
+   "link_fieldname": "batch"
+  },
+  {
+   "group": "Crew",
+   "link_doctype": "Crew Slot",
+   "link_fieldname": "batch"
+  }
+ ],
+ "modified": "2026-12-01 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Module Trip Management",
+ "name": "Travel Batch",
+ "naming_rule": "By \"Naming Series\" field",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Tour Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Tour Operator",
+   "write": 1
+  },
+  {
+   "export": 1,
+   "read": 1,
+   "role": "Accounts User"
+  }
+ ],
+ "sort_field": "start_date",
+ "sort_order": "ASC",
+ "states": [],
+ "track_changes": 1
+}

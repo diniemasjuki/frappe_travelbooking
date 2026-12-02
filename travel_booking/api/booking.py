@@ -45,6 +45,7 @@ from travel_booking.api.voucher import (
 from travel_booking.api.pricing import (
     get_payment_settings,
     get_sales_persons,
+    get_my_sales_person,
     get_wizard_confirmation,
     get_booking_details,
     fmt_currency,

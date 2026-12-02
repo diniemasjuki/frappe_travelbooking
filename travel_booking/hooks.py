@@ -36,17 +36,23 @@ use_json_request_body = True
 # (travel-manager/booking, v68) & section booking travel_manager;
 # section lain kelak cukup panggil create() pada container masing-masing.
 #
+# v10 (Nov 2026) UI KIT BERTEMA: booking_list.css ialah gaya KOMPONEN
+# SENARAI RUJUKAN (.tblk-*) — dipakai paket di atas DAN senarai generik
+# tmDataTable page travel-manager (kad telefon <992px / jadual ≥992px).
+# Semua warna ialah token Frappe Espresso (--surface-*/--ink-*/--outline-*)
+# — bertema light & dark; badge status guna komponen stok .es-badge.
+#
 # ?v= — nginx hantar /assets dengan Cache-Control max-age=1 TAHUN, jadi
 # pelayar pengguna tidak akan ambil salinan baharu selepas bench build
 # sehingga URL berubah. SETIAP kali fail ini dibina semula, NAIKKAN nilai
 # ?v= (timestamp cukup) supaya semua klien fetch versi terkini.
 app_include_js = [
 	"/assets/travel_booking/js/search_box.js?v=20261026-1",
-	"/assets/travel_booking/js/booking_list.js?v=20261125-1",
+	"/assets/travel_booking/js/booking_list.js?v=20261126-4",
 ]
 app_include_css = [
-	"/assets/travel_booking/css/search_box.css?v=20261026-1",
-	"/assets/travel_booking/css/booking_list.css?v=20261024-2",
+	"/assets/travel_booking/css/search_box.css?v=20261126-1",
+	"/assets/travel_booking/css/booking_list.css?v=20261126-5",
 ]
 
 # Fix realtime has_permission untuk dokumen belum disimpan (room
@@ -223,6 +229,12 @@ scheduler_events = {
 		"20 0 * * *": [
 				"travel_booking.module_travel_booking.doctype.trip_group_date.trip_group_date.auto_update_trip_group_statuses",
 				"travel_booking.module_travel_booking.doctype.trip_cruise_schedule.trip_cruise_schedule.auto_update_cruise_schedule_statuses",
+			],
+		# 00:30 — status Travel Batch (Active bila start_date berlalu,
+		# Completed bila SEMUA ahli Completed/Cancelled) — selepas job ahli
+		# 00:20 supaya status ahli segar dahulu.
+		"30 0 * * *": [
+				"travel_booking.module_trip_management.doctype.travel_batch.travel_batch.auto_update_batch_statuses",
 			],
 		# 00:40 — paksi OPERASIONAL Package Offer (F4): Scheduled/Running/
 		# Sailing/Full/Closed/Completed ikut tarikh & occupancy. Struktur

@@ -1,0 +1,110 @@
+{
+ "actions": [],
+ "creation": "2026-12-01 00:00:00",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "trip_group_date",
+  "travel_date",
+  "column_break_m1",
+  "trip",
+  "departure_date",
+  "return_date",
+  "cruise_schedule",
+  "column_break_m2",
+  "status",
+  "current_participants",
+  "max_participants"
+ ],
+ "fields": [
+  {
+   "fieldname": "trip_group_date",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Trip Group Date",
+   "options": "Trip Group Date",
+   "search_index": 1
+  },
+  {
+   "description": "Anchor struktur baharu (pilihan). Boleh kosong untuk ahli legacy; diisi automatik melalui legacy_tgd bila wujud.",
+   "fieldname": "travel_date",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Travel Date",
+   "options": "Travel Date"
+  },
+  {
+   "fieldname": "column_break_m1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fetch_from": "trip_group_date.trip",
+   "fieldname": "trip",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Trip",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "trip_group_date.departure_date",
+   "fieldname": "departure_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Departure",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "trip_group_date.return_date",
+   "fieldname": "return_date",
+   "fieldtype": "Date",
+   "label": "Return",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "trip_group_date.cruise_schedule",
+   "fieldname": "cruise_schedule",
+   "fieldtype": "Data",
+   "label": "Cruise Schedule",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_m2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fetch_from": "trip_group_date.status",
+   "fieldname": "status",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Status",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "trip_group_date.current_participants",
+   "fieldname": "current_participants",
+   "fieldtype": "Int",
+   "label": "Occupancy",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "trip_group_date.max_participants",
+   "fieldname": "max_participants",
+   "fieldtype": "Int",
+   "label": "Capacity",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-01 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Module Trip Management",
+ "name": "Travel Batch Member",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "departure_date",
+ "sort_order": "ASC",
+ "states": []
+}

@@ -94,29 +94,15 @@ _ROOM_KEY = (
 
 @frappe.whitelist()
 def assign_group_batch(trip_groups: list = None, group_batch: str = None) -> dict:
-	"""Assign (atau re-assign) Group Batch pada senarai Trip Group Date —
-	mengumpulkan beberapa group date menjadi satu baris batch dalam page
-	Manage Trip & Booking. group_batch kosong = keluarkan group daripada
-	batch.
-
-	Dipanggil dari butang "Assign Group Batch" (toolbar) selepas user
-	tick baris group/batch dalam datatable.
+	"""[DEPRECATED Dis 2026] Gunakan batch_manager.assign_batch — batch
+	kini rekod Travel Batch berangka, bukan teks bebas. Fungsi ini kekal
+	sebagai wrapper supaya panggilan lama terus berfungsi: label teks
+	di-resolve kepada rekod Travel Batch (cipta bila tiada).
 	"""
 	_require_access()
-
-	names = _parse_groups(None, trip_groups)
-	# Nama batch dipiawaikan uppercase — elak duplikasi mixed-case.
-	batch = (group_batch or "").strip().upper()
-
-	for name in names:
-		if not frappe.has_permission("Trip Group Date", "write", doc=name):
-			frappe.throw(
-				_("No permission to write Trip Group Date {0}").format(name),
-				frappe.PermissionError,
-			)
-		frappe.db.set_value("Trip Group Date", name, "group_batch", batch)
-
-	return {"updated": names, "group_batch": batch}
+	from travel_booking.api.batch_manager import assign_batch
+	return assign_batch(trip_groups,
+		group_batch=(group_batch or "").strip().upper())
 
 
 def _require_access():
@@ -349,6 +335,7 @@ def get_trip_groups(status: str = None, trip: str = None, search: str = None,
 			tgd.trip_group_name LIKE %(search)s OR tgd.trip LIKE %(search)s
 			OR tgd.trip_name LIKE %(search)s OR tgd.name LIKE %(search)s
 			OR tgd.group_batch LIKE %(search)s OR tgd.ship_name LIKE %(search)s
+			OR tgd.batch LIKE %(search)s OR tb.batch_name LIKE %(search)s
 			OR EXISTS (
 				SELECT 1 FROM tabBooking sb
 				LEFT JOIN tabCustomer sc ON sc.name = sb.customer
@@ -390,10 +377,12 @@ def get_trip_groups(status: str = None, trip: str = None, search: str = None,
 			tgd.ship_name, tgd.is_a_cruise_trip, tgd.is_cruise_only,
 			tgd.max_participants, tgd.current_participants,
 			tgd.total_days, tgd.total_nights, tgd.group_organizer, tgd.group_batch,
+			tgd.batch, tb.batch_name,
 			bk.booking_count, bk.cancelled_count,
 			resv.pax, resv.rooms, resv.pending_docs, resv.docs_submitted, resv.docs_verified,
 			ad.addon_count
 		FROM `tabTrip Group Date` tgd
+		LEFT JOIN `tabTravel Batch` tb ON tb.name = tgd.batch
 		LEFT JOIN (
 			SELECT b.trip_date AS grp,
 			       SUM(CASE WHEN b.status NOT IN %(excl)s THEN 1 ELSE 0 END) AS booking_count,
@@ -492,6 +481,8 @@ def get_trip_groups(status: str = None, trip: str = None, search: str = None,
 			"total_nights": _i(g.total_nights),
 			"group_organizer": g.group_organizer or "",
 			"group_batch": (g.group_batch or "").strip(),
+			"batch": g.batch or "",
+			"batch_name": g.batch_name or "",
 			"booking_count": _i(g.booking_count),
 			"cancelled_count": _i(g.cancelled_count),
 			"addon_count": _i(g.addon_count),
@@ -1068,7 +1059,8 @@ def _bk_summary(trip_groups=None, all_scope: bool = False) -> dict:
 
 def _bk_list_conditions(fmt: dict, status=None, payment_status=None, search=None,
 						currency=None, custom_filters: list = None,
-						custom_match: str = "AND", all_scope: bool = False) -> list:
+						custom_match: str = "AND", all_scope: bool = False,
+						batch: str = None) -> list:
 	"""Syarat WHERE tapisan pilihan senarai booking — SATU sumber untuk
 	get_group_bookings, get_all_bookings & get_booking_neighbours, supaya
 	tapisan prev/next TIDAK boleh lari daripada senarai yang diklik user.
@@ -1076,12 +1068,20 @@ def _bk_list_conditions(fmt: dict, status=None, payment_status=None, search=None
 	`fmt` diisi in-place (placeholder %s). Pemanggil menambah syarat SKOP
 	sendiri (cth. trip_date IN … / b.customer = …) dan menggabungkan
 	hasilnya. all_scope — carian turut merangkumi trip_name (senarai flat
-	semua booking; skop group tak perlukannya).
+	semua booking; skop group tak perlukannya). batch — tapis Travel Batch
+	(senarai flat; skop group batch sudah terkandung dalam trip_groups).
 	"""
 	conditions = list(_tv_filter_conditions(custom_filters, fmt,
 		"OR" if str(custom_match).upper() == "OR" else "AND",
 		aliases=_BK_FILTER_ALIASES))
 
+	if batch:
+		# [Batch] booking ahli mana-mana TGD dalam batch itu (anchor
+		# universal booking = trip_date; keahlian batch disimpan pada TGD).
+		conditions.append("""b.trip_date IN (
+			SELECT tgd_bk.name FROM `tabTrip Group Date` tgd_bk
+			WHERE tgd_bk.batch = %(batch)s)""")
+		fmt["batch"] = batch
 	if status and status != "All":
 		conditions.append("b.status = %(status)s")
 		fmt["status"] = status
@@ -1337,7 +1337,7 @@ def get_group_bookings(trip_group: str = None, trip_groups: list = None, status:
 @frappe.whitelist()
 def get_all_bookings(status: str = None, payment_status: str = None, search: str = None,
 					 currency: str = None, custom_filters: list = None,
-					 custom_match: str = "AND", limit: int = 20):
+					 custom_match: str = "AND", batch: str = None, limit: int = 20):
 	"""Senarai booking FLAT merentas SEMUA Trip Group Date — TANPA melalui
 	travel date (route travel-manager/booking, sub-menu Booking Group
 	dipindah ke booking-group — Nov 2026). Setiap booking satu baris,
@@ -1353,7 +1353,7 @@ def get_all_bookings(status: str = None, payment_status: str = None, search: str
 
 	fmt = {"done": list(DOC_STATUS_DONE), "def_cur": _def_cur()}
 	conditions = _bk_list_conditions(fmt, status, payment_status, search, currency,
-		custom_filters, custom_match, all_scope=True)
+		custom_filters, custom_match, all_scope=True, batch=batch)
 	where = " AND ".join(conditions) or "TRUE"
 
 	try:
@@ -1370,9 +1370,11 @@ def get_all_bookings(status: str = None, payment_status: str = None, search: str
 		       b.voucher_discount, b.price_rule_discount, b.referral_discount,
 		       COALESCE(NULLIF({_PRIMARY_SO_CUR}, ''), %(def_cur)s) AS discount_currency,
 		       b.creation, b.trip_date, b.trip_name,
+		       btgd.batch AS batch,
 		       res.pax, res.rooms, res.pending_docs, res.docs_submitted, res.docs_verified
 		FROM tabBooking b
 		LEFT JOIN tabCustomer c ON c.name = b.customer
+		LEFT JOIN `tabTrip Group Date` btgd ON btgd.name = b.trip_date
 		LEFT JOIN {_RES_PER_BOOKING}
 		WHERE {where}
 		{_BK_ORDER}
@@ -1488,6 +1490,7 @@ def get_all_bookings(status: str = None, payment_status: str = None, search: str
 			# Konteks trip — senarai flat bukan skop satu group, jadi
 			# kolum Group papar nama trip (bukan sekadar ID group date).
 			"trip_name": r.trip_name or "",
+			"batch": r.batch or "",
 			"pax": _i(r.pax),
 			"rooms": _i(r.rooms),
 			"pending_docs": _i(r.pending_docs),
@@ -1527,7 +1530,7 @@ def get_booking_neighbours(booking: str = None, scope: str = "all",
 						   status: str = None, payment_status: str = None,
 						   search: str = None, currency: str = None,
 						   custom_filters: "list | str" = None,
-						   custom_match: str = "AND") -> dict:
+						   custom_match: str = "AND", batch: str = None) -> dict:
 	"""Prev/Next SATU booking dalam susunan DIREKTORI asalnya — butang
 	navigasi page Booking Info (Travel Manager).
 
@@ -1558,7 +1561,7 @@ def get_booking_neighbours(booking: str = None, scope: str = "all",
 
 	fmt = {"done": list(DOC_STATUS_DONE), "def_cur": _def_cur()}
 	conditions = _bk_list_conditions(fmt, status, payment_status, search, currency,
-		custom_filters, custom_match, all_scope=(scope != "group"))
+		custom_filters, custom_match, all_scope=(scope != "group"), batch=batch)
 
 	if scope == "group":
 		fmt["groups"] = _parse_groups(None, trip_groups)
@@ -4353,6 +4356,7 @@ def get_booking_profile(booking: str = None) -> dict:
 		       b.trip_package, b.package_type, b.company,
 		       b.trip_date, tgd.trip_group_name, tgd.status AS group_status,
 		       tgd.ship_name, tgd.group_batch,
+		       tgd.batch, tbb.batch_name,
 		       tm.route AS trip_route, tm.published AS trip_published,
 		       b.departure_date, b.return_date,
 		       b.is_a_cruise_trip, b.cruise_start, b.cruise_end,
@@ -4371,6 +4375,7 @@ def get_booking_profile(booking: str = None) -> dict:
 		LEFT JOIN tabCustomer c ON c.name = b.customer
 		LEFT JOIN `tabTrip Group Date` tgd ON tgd.name = b.trip_date
 		LEFT JOIN `tabTrip` tm ON tm.name = tgd.trip
+		LEFT JOIN `tabTravel Batch` tbb ON tbb.name = tgd.batch
 		WHERE b.name = %(booking)s
 	""", fmt, as_dict=True)[0]
 
@@ -4429,7 +4434,13 @@ def get_booking_profile(booking: str = None) -> dict:
 		"trip_group_name": r.trip_group_name or "",
 		"group_status": r.group_status or "",
 		"ship_name": r.ship_name or "",
-		"group_batch": (r.group_batch or "").strip(),
+		# [Dis 2026] batch = docname Travel Batch (link) — crumb/route L3
+		# (batch/<docname>) dan pintasan Rooming Board berpaut padanya;
+		# batch_name label paparan. group_batch teks lama kekal fallback
+		# sehingga semua data berpindah (patch v69).
+		"group_batch": r.batch or (r.group_batch or "").strip(),
+		"batch": r.batch or "",
+		"batch_name": (r.batch_name or "").strip(),
 		"departure_date": _s(r.departure_date),
 		"return_date": _s(r.return_date),
 		"is_a_cruise_trip": bool(r.is_a_cruise_trip),

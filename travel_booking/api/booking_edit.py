@@ -51,6 +51,7 @@ from travel_booking.api.so_helpers import (
     _resolve_so_currency_and_rate,
     _so_items_from_specs,
     _write_booking_items,
+    sales_team_rows_for_booking,
 )
 
 from frappe import _
@@ -1092,6 +1093,9 @@ def create_cabin_upgrade_order(booking: str, cabin_no: int,
     try:
         so_currency, so_company, so_price_list, conversion_rate = \
             _resolve_so_currency_and_rate(so_state["currency"])
+        # Atribusi salesperson diwarisi dari SO utama booking — order
+        # upgrade mesti membawa salesperson yang sama (prestasi jualan).
+        _upgrade_sales_team = sales_team_rows_for_booking(b.name)
         so = frappe.get_doc({
             "doctype":                "Sales Order",
             "customer":               b.customer,
@@ -1104,6 +1108,7 @@ def create_cabin_upgrade_order(booking: str, cabin_no: int,
             "currency":               so_currency,
             "conversion_rate":        conversion_rate,
             "disable_rounded_total":  1,
+            **({"sales_team": _upgrade_sales_team} if _upgrade_sales_team else {}),
         })
         so.insert(ignore_permissions=True)
         so.flags.ignore_permissions = True
@@ -1537,6 +1542,11 @@ def reschedule_booking(booking: str, new_trip_group_date: str,
             _resolve_so_currency_and_rate(target_currency)
 
         _msg_log_len = len(frappe.message_log)
+        # Atribusi salesperson: salin dari SO yang masih hidup dalam registri
+        # (SO lama baru dibatalkan — _get_primary_so melangkau cancelled),
+        # fallback derive dari booked_by staf. Reschedule bukan kehilangan
+        # attribution.
+        _re_sales_team = sales_team_rows_for_booking(b.name)
         new_so = frappe.get_doc({
             "doctype": "Sales Order",
             "customer": b.customer,
@@ -1549,6 +1559,7 @@ def reschedule_booking(booking: str, new_trip_group_date: str,
             "currency": so_currency,
             "conversion_rate": conversion_rate,
             "disable_rounded_total": 1,
+            **({"sales_team": _re_sales_team} if _re_sales_team else {}),
         })
         new_so.insert(ignore_permissions=True)
 
@@ -1749,6 +1760,33 @@ def _solo_match_context(b, primary_so) -> dict:
 
 
 @frappe.whitelist()
+def _roommate_candidate_tgds(b) -> list:
+    """Senarai TGD calon roommate untuk booking ini.
+
+    Laluan lama (tiada batch): TGD sendiri sahaja. Bila TGD booking
+    berpaut Travel Batch: calon = SEMUA ahli batch yang berkongsi
+    SAILING FIZIKAL sama — cruise: cruise_schedule sama (dua tarikh
+    berbeza dalam satu batch boleh jadi satu pergi kapal yang sama);
+    land: semua ahli batch trip sama (merged departure). Padanan bilik
+    merentas kapal/tarikh berasingan TIDAK dibenarkan."""
+    if not b.trip_date:
+        return []
+    tgd = frappe.db.get_value(
+        "Trip Group Date", b.trip_date,
+        ["batch", "cruise_schedule", "is_a_cruise_trip"], as_dict=True)
+    if not tgd or not tgd.batch:
+        return [b.trip_date]
+
+    from travel_booking.module_trip_management.doctype.travel_batch.travel_batch import get_member_tgds
+    peers = get_member_tgds(tgd.batch)
+    if tgd.is_a_cruise_trip and tgd.cruise_schedule:
+        sched = {p: frappe.db.get_value("Trip Group Date", p, "cruise_schedule")
+                 for p in peers}
+        peers = [p for p in peers
+                 if p == b.trip_date or sched.get(p) == tgd.cruise_schedule]
+    return peers or [b.trip_date]
+
+
 def get_roommate_match_state(booking: str) -> dict:
     """State untuk dialog 'Roommate Matched' (L3 Travel Manager):
     kelayakan booking ini + pralihat refund (kadar single → twin semasa)
@@ -1791,9 +1829,12 @@ def get_roommate_match_state(booking: str) -> dict:
 
     candidates = []
     if eligible:
+        # [Batch] calon merentas ahli batch yang berkongsi sailing fizikal
+        # (rujuk _roommate_candidate_tgds) — bukan lagi TGD sendiri sahaja.
+        peer_tgds = _roommate_candidate_tgds(b)
         for cand in frappe.get_all(
                 "Booking",
-                filters={"trip_date": b.trip_date,
+                filters={"trip_date": ["in", peer_tgds or [b.trip_date]],
                          "status": ["not in", ("Cancelled", "Abandoned")],
                          "name": ["!=", b.name]},
                 pluck="name"):
@@ -1980,7 +2021,9 @@ def apply_roommate_match(booking: str, partner_booking: str,
     ctx_owner = _solo_match_context(b_owner, primary_owner)
     ctx_joiner = _solo_match_context(b_joiner, primary_joiner)
 
-    if b_owner.trip_date != b_joiner.trip_date:
+    # [Batch] "sailing sama" = TGD sama ATAU ahli batch yang berkongsi
+    # sailing fizikal (cruise_schedule sama / batch land trip sama).
+    if b_joiner.trip_date not in _roommate_candidate_tgds(b_owner):
         frappe.throw(_("Both bookings must be on the same sailing."))
     if ctx_owner["room_category"] != ctx_joiner["room_category"]:
         frappe.throw(_("Both travellers must be in the same room category "

@@ -38,11 +38,13 @@
 		   kongsi) — get_customers_directory / get_customer_detail /
 		   save_customer_info / save_customer_contact /
 		   save_customer_address.
-		   Komponen: kad/card() stok Bootstrap, jadual tmDataTable() kongsi
-		   (EXT serverSearch + EXT persistKey column-toggle), tmTable(),
-		   infoGrid()/field(), dialog frappe.ui.Dialog + FieldGroup —
-		   CSS baharu hanya utiliti .tm-dt-cols/.tm-dt-colhide (EXT
-		   column-toggle tmDataTable).
+			   Komponen: senarai = tmDataTable() kongsi susun atur SENARAI
+			   RUJUKAN (v10: tajuk+pill, strip ringkasan .tblk-summary, toolbar,
+			   kad telefon <992px / jadual ≥992px, pager; EXT serverSearch +
+			   EXT persistKey column-toggle); detail = kad/card() stok
+			   Bootstrap, tmTable(), infoGrid()/field(), dialog
+			   frappe.ui.Dialog + FieldGroup. Badge & teks berwarna guna
+			   komponen/utiliti stok Frappe (.es-badge, .text-ink-*).
 		   ════════════════════════════════════════════════════════════════════ */
 
 		// ── Kebenaran (selari gate server customer_admin.py) ──
@@ -64,14 +66,16 @@
 		// ── Helper paparan kewangan per-currency ──
 		// App jual MYR+SGD — JANGAN guna money() (hardcode "RM"); nilai
 		// sentiasa bersama kod currency (fmtNum tanpa simbol).
+		// Utiliti teks bertema stok Frappe (.text-ink-*) — menggantikan
+		// .text-danger/.text-success Bootstrap (literal, tidak bertema).
 		const custBalancesHtml = (r, key) => {
 			const list = r.balances || [];
 			if (!list.length) return '<span class="text-muted">—</span>';
 			return list.map((b) => {
 				const val = key === 'credit' ? (b.credit || 0) : (b[key] ?? 0);
 				const cls = key === 'outstanding'
-					? (val > 0 ? 'text-danger' : 'text-muted')
-					: (key === 'credit' && val ? 'text-success' : '');
+					? (val > 0 ? 'text-ink-red-6' : 'text-muted')
+					: (key === 'credit' && val ? 'text-ink-green-7' : '');
 				return `<div class="text-nowrap ${cls}">${esc(b.currency)} ${fmtNum(val)}</div>`;
 			}).join('');
 		};
@@ -80,7 +84,8 @@
 		const custSumBal = (r, key) => (r.balances || [])
 			.reduce((n, b) => n + (key === 'credit' ? (b.credit || 0) : (b[key] ?? 0)), 0);
 
-		// ── Strip ringkasan direktori ──
+		// ── Strip ringkasan direktori (v10: kotak .tblk-summary — summaryStrip
+		// kongsi; dipanggil semula pada setiap render senarai) ──
 		const custSummaryHtml = () => {
 			const shown = custRows.length;
 			const truncated = custTotal > shown;
@@ -92,29 +97,33 @@
 				agg.outstanding += Math.max(0, b.outstanding || 0);
 				agg.credit += b.credit || 0;
 			}));
-			const balChips = Object.entries(perCur).map(([cur, a]) => `
-				<span class="text-nowrap" style="color:${C.red}"><strong>${esc(cur)} ${fmtNum(a.outstanding)}</strong> tunggakan</span>
-				${a.credit ? `<span class="text-nowrap" style="color:${C.green}"><strong>${esc(cur)} ${fmtNum(a.credit)}</strong> credit</span>` : ''}`)
-				.join('');
-			return `
-				<span class="text-nowrap"><strong class="text-body">${shown}</strong> customer${truncated ? ` daripada <strong>${custTotal}</strong>` : ''}</span>
-				<span class="text-nowrap"><strong>${b2b}</strong> B2B partner</span>
-				${balChips}
-				${custLoyaltyOn ? `<span class="text-nowrap"><strong>${custRows.reduce((n, r) => n + (r.loyalty_points || 0), 0)}</strong> loyalty pts</span>` : ''}
-				${truncated ? `<span class="text-nowrap" style="color:${C.orange}">⚠ paparan terhad ${shown} (cap 1000) — gunakan carian</span>` : ''}`;
+			const balItems = [];
+			Object.entries(perCur).forEach(([cur, a]) => {
+				balItems.push({ label: `${cur} tunggakan`, value: fmtNum(a.outstanding), tone: C.red });
+				if (a.credit) balItems.push({ label: `${cur} credit`, value: fmtNum(a.credit), tone: C.green });
+			});
+			return summaryStrip([
+				{ label: 'Customer', value: truncated ? `${shown} / ${custTotal}` : shown },
+				{ label: 'B2B partner', value: b2b },
+				...balItems,
+				...(custLoyaltyOn ? [{ label: 'Loyalty pts',
+					value: fmtNum(custRows.reduce((n, r) => n + (r.loyalty_points || 0), 0)) }] : []),
+				...(truncated ? [{ value: `⚠ Paparan terhad ${shown} (cap 1000) — gunakan carian`,
+					tone: C.orange }] : []),
+			]);
 		};
-		const custRefreshMeta = () => {
-			$body.find('#tm-cust-summary').html(custSummaryHtml());
-			$body.find('#tm-cust-count').text(custRows.length);
-		};
+		// Kiraan tajuk — pill "25" atau "25 / 120" (paparan terhad cap server).
+		const custSyncCount = () => $body.find('#tm-cust-count')
+			.text(countPillText(custRows.length, custTotal));
 
 		// ── Baris jadual direktori ──
+		// Kelas .pointer + data-name pada <tr> dibawa ke kad telefon.
 		const custRowHtml = (r) => `
-			<tr class="tm-cust-row" style="cursor:pointer" data-name="${esc(r.name)}"
+			<tr class="tm-cust-row pointer" data-name="${esc(r.name)}"
 				title="Buka detail customer">
 				<td>
 					<div class="font-weight-bold">${esc(r.customer_name || r.name)}
-						${r.disabled ? `<span class="badge badge-secondary ml-1">Disabled</span>` : ''}</div>
+						${r.disabled ? `<span class="ml-1">${badge('Disabled', C.gray)}</span>` : ''}</div>
 					<div class="text-muted text-small">${esc(r.email || 'tiada email')}</div>
 				</td>
 				<td>${esc(r.customer_type || '—')}</td>
@@ -127,8 +136,7 @@
 				<td class="text-right">${custBalancesHtml(r, 'credit')}</td>
 				${custLoyaltyOn ? `<td class="text-center"><strong>${r.loyalty_points ?? 0}</strong></td>` : ''}
 				<td>${r.b2b_partner
-					? `<span class="badge" style="background:${C.blue}18;color:${C.blue};border:1px solid ${C.blue}55"
-						title="Billing Customer partner B2B">🤝 ${esc(r.b2b_partner_name || r.b2b_partner)}</span>`
+					? `<span title="Billing Customer partner B2B">${badge('🤝 ' + (r.b2b_partner_name || r.b2b_partner), C.blue)}</span>`
 					: '<span class="text-muted">—</span>'}</td>
 			</tr>`;
 
@@ -186,12 +194,10 @@
 				'B2B Partner',
 			];
 
-			$body.html(`
-				<div class="d-flex flex-wrap gap-2 overflow-auto py-1 text-muted mb-3"
-					id="tm-cust-summary" aria-label="Ringkasan customer">${custSummaryHtml()}</div>
-				${card(12, `👤 CUSTOMER <span class="text-muted">(<span id="tm-cust-count">${custRows.length}</span>${custTotal > custRows.length ? ` / ${custTotal}` : ''})</span>`, `
-					<div id="tm-cust-dt"></div>`)}
-			`);
+			// v10: susun atur SENARAI RUJUKAN (senarai booking) — tajuk + pill
+			// kiraan, strip ringkasan, toolbar, kad telefon / jadual desktop,
+			// pager; tiada kad pembungkus (tmDataTable, tm_shared).
+			$body.html(`<div id="tm-cust-dt"></div>`);
 
 			// Jadual interaktif kongsi + EXT:
 			//   serverSearch — carian di server (nama/email/group; volume
@@ -199,16 +205,18 @@
 			//   persistKey — column toggle (pilihan kolum di-persist
 			//     localStorage ikut kunci bawah).
 			custDt = tmDataTable('#tm-cust-dt', custRows, {
-				footer: true,
+				title: '👤 Customer',
+				countId: 'tm-cust-count',
+				summary: custSummaryHtml,
 				pageSize: 25,
 				pageSizeOptions: [10, 25, 50, 100],
-				pageSizesLabel: 'Per page',
 				headers: custHeaders,
 				rowHtml: custRowHtml,
 				serverSearch: (q) => cst('get_customers_directory',
 					{ search: (q || '').trim(), limit: 1000 })
 					.then((res) => {
 						custTotal = parseInt(res?.total, 10) || 0;
+						custSyncCount();
 						return res?.customers || [];
 					}),
 				persistKey: 'tm-cust-cols',
@@ -234,6 +242,7 @@
 					null,
 				],
 			});
+			custSyncCount();
 		}
 
 		// ══════════════ DETAIL SATU CUSTOMER ══════════════
@@ -296,7 +305,7 @@
 			`👤 ${esc(c.customer_name || c.name)}
 				<span class="text-muted text-small text-monospace">${esc(c.name)}</span>
 				${c.customer_type ? badge(c.customer_type, C.blue) : ''}
-				${c.customer_group ? badge(c.customer_group, c.gray) : ''}
+				${c.customer_group ? badge(c.customer_group, C.gray) : ''}
 				${c.disabled ? badge('Disabled', C.red) : ''}
 				${d.b2b ? badge(`🤝 B2B: ${d.b2b.partner_name || d.b2b.name}`, C.green) : ''}`,
 			`
@@ -304,6 +313,9 @@
 					${field('Email', esc(custPrimaryEmail(d) || '—'), 'col-md-4 col-6')}
 					${field('Phone', esc(custPrimaryPhone(d) || '—'), 'col-md-4 col-6')}
 					${field('Territory', esc(c.territory || '—'), 'col-md-4 col-6')}
+					${c.has_sales_person
+						? field('Internal PIC', esc(c.custom_sales_person_name
+							|| c.custom_sales_person || '—'), 'col-md-4 col-6') : ''}
 					${c.rc_display_currency !== undefined
 						? field('Display Currency', esc(c.rc_display_currency || '—'), 'col-md-4 col-6') : ''}
 					${field('Dicipta', esc(webFmtDate(String(c.creation || '').slice(0, 10))), 'col-md-4 col-6')}
@@ -328,7 +340,7 @@
 			|| (d.contacts || []).flatMap((ct) => ct.phones || [])[0]?.phone || '';
 
 		const custChannelChips = (split) => ' ' + Object.entries(split || {})
-			.map(([ch, n]) => `<span class="badge badge-light ml-1" title="Booking channel">${esc(ch)}: ${n}</span>`)
+			.map(([ch, n]) => `<span class="es-badge ml-1" data-theme="gray" title="Booking channel">${esc(ch)}: ${n}</span>`)
 			.join('');
 
 		const loyaltyOnSection = (d) => d.loyalty_enabled ? `
@@ -348,11 +360,11 @@
 					</td>
 					<td>${(ct.emails || []).map((e) => `
 						<div class="text-nowrap">${esc(e.email)}
-							${e.is_primary ? '<span class="badge badge-light">primary</span>' : ''}</div>`).join('')
+							${e.is_primary ? '<span class="es-badge" data-theme="gray">primary</span>' : ''}</div>`).join('')
 						|| '<span class="text-muted">—</span>'}</td>
 					<td>${(ct.phones || []).map((p) => `
 						<div class="text-nowrap">${esc(p.phone)}
-							${p.is_primary ? '<span class="badge badge-light">primary</span>' : ''}</div>`).join('')
+							${p.is_primary ? '<span class="es-badge" data-theme="gray">primary</span>' : ''}</div>`).join('')
 						|| '<span class="text-muted">—</span>'}</td>
 					<td>${ct.is_portal_user
 						? badge('Portal User', C.green)
@@ -381,8 +393,8 @@
 			const rows = (d.addresses || []).map((a) => `
 				<tr>
 					<td>${esc(a.address_type || '—')}
-						${a.is_primary_address ? '<span class="badge badge-light">primary</span>' : ''}
-						${a.disabled ? '<span class="badge badge-secondary">disabled</span>' : ''}</td>
+						${a.is_primary_address ? '<span class="es-badge" data-theme="gray">primary</span>' : ''}
+						${a.disabled ? '<span class="es-badge" data-theme="gray">disabled</span>' : ''}</td>
 					<td>${fmtAddr(a) || '<span class="text-muted">—</span>'}
 						<div class="text-muted text-small text-monospace">${esc(a.name)}</div></td>
 				</tr>`).join('');
@@ -405,7 +417,7 @@
 					<td><strong>${esc(b.currency)}</strong></td>
 					<td class="text-right">${fmtNum(b.billed)}</td>
 					<td class="text-right">${fmtNum(b.paid)}</td>
-					<td class="text-right ${b.outstanding > 0 ? 'text-danger font-weight-bold' : 'text-muted'}">${fmtNum(b.outstanding)}</td>
+					<td class="text-right ${b.outstanding > 0 ? 'text-ink-red-6 font-weight-bold' : 'text-muted'}">${fmtNum(b.outstanding)}</td>
 				</tr>`).join('');
 			const advances = (fin.unallocated_advances || []);
 			const advTotal = advances.reduce((n, a) => n + (a.unallocated_amount || 0), 0);
@@ -416,21 +428,22 @@
 				${secTitle('🧾 Ringkasan per currency',
 					'SO docstatus=1 (grand_total vs advance_paid)')}
 				${perCur.length ? `
+				<div class="table-responsive">
 				<table class="table table-sm table-hover mb-0">
 					<thead><tr>
 						<th>Currency</th><th class="text-right">Billed</th>
 						<th class="text-right">Paid</th><th class="text-right">Outstanding</th>
 					</tr></thead>
 					<tbody>${curRows}</tbody>
-				</table>` : '<p class="text-muted small mb-0">Tiada order diinvois (SO) lagi.</p>'}
+				</table></div>` : '<p class="text-muted small mb-0">Tiada order diinvois (SO) lagi.</p>'}
 				${creditTotal ? `
 					<div class="mt-3">${secTitle('↩️ Credit Note',
 						'Sales Invoice is_return — pulangan/lebihan bayaran')}</div>
-					<div class="text-success font-weight-bold">${fmtNum(creditTotal)}</div>` : ''}
+					<div class="text-ink-green-7 font-weight-bold">${fmtNum(creditTotal)}</div>` : ''}
 				${advTotal ? `
 					<div class="mt-3">${secTitle('➕ Lebihan belum agih',
 						'Payment Entry unallocated — advance/overpayment')}</div>
-					<div class="font-weight-bold" style="color:${C.orange}">${fmtNum(advTotal)}
+					<div class="font-weight-bold ${toneText(C.orange)}">${fmtNum(advTotal)}
 						<span class="text-muted text-small">(${advances.length} payment entry)</span></div>` : ''}
 				`);
 		};
@@ -438,7 +451,7 @@
 		// ── Kad BOOKINGS (deep-link Booking Manager) ──
 		const custBookingsCardHtml = (d) => {
 			const rows = (d.bookings || []).map((b) => `
-				<tr class="tm-cust-bk-row" style="cursor:pointer" data-booking="${esc(b.name)}"
+				<tr class="tm-cust-bk-row pointer" data-booking="${esc(b.name)}"
 					title="Buka booking dalam Booking Manager">
 					<td class="text-nowrap font-weight-bold">${esc(b.booking_number || b.name)}</td>
 					<td>${esc(b.trip_title || b.trip_name || '—')}</td>
@@ -464,16 +477,16 @@
 				<tr><td class="text-monospace text-small">${esc(si.name)}</td>
 					<td class="text-nowrap">${esc(si.posting_date ? webFmtDate(si.posting_date) : '—')}</td>
 					<td class="text-right">${esc(si.currency)} ${fmtNum(si.grand_total)}</td>
-					<td class="text-right ${si.outstanding_amount > 0 ? 'text-danger' : 'text-success'}">${fmtNum(si.outstanding_amount)}</td></tr>`).join('');
+					<td class="text-right ${si.outstanding_amount > 0 ? 'text-ink-red-6' : 'text-ink-green-7'}">${fmtNum(si.outstanding_amount)}</td></tr>`).join('');
 			const cnRows = (fin.credit_notes || []).map((si) => `
 				<tr><td class="text-monospace text-small">${esc(si.name)}</td>
 					<td class="text-nowrap">${esc(si.posting_date ? webFmtDate(si.posting_date) : '—')}</td>
-					<td class="text-right text-success">${esc(si.currency)} ${fmtNum(Math.abs(si.grand_total))}</td></tr>`).join('');
+					<td class="text-right text-ink-green-7">${esc(si.currency)} ${fmtNum(Math.abs(si.grand_total))}</td></tr>`).join('');
 			const peRows = (fin.unallocated_advances || []).map((pe) => `
 				<tr><td class="text-monospace text-small">${esc(pe.name)}</td>
 					<td class="text-nowrap">${esc(pe.posting_date ? webFmtDate(pe.posting_date) : '—')}</td>
 					<td class="text-right">${fmtNum(pe.paid_amount)}</td>
-					<td class="text-right" style="color:${C.orange}">${fmtNum(pe.unallocated_amount)}</td></tr>`).join('');
+					<td class="text-right ${toneText(C.orange)}">${fmtNum(pe.unallocated_amount)}</td></tr>`).join('');
 			return card(12, '🧾 PAYMENTS & INVOICES', `
 				${secTitle('Sales Invoice', '20 terkini')}
 				${tmTable(['Invoice', 'Date', 'Total', 'Outstanding'], invRows,
@@ -548,6 +561,19 @@
 					label: 'Display Currency (portal)', options: 'Currency',
 					default: c.rc_display_currency || '' });
 			}
+			// PIC dalaman — Select dari senarai server (corak Customer
+			// Group: elak 403 Link DocPerm). Kosong = tiada PIC.
+			if (c.has_sales_person) {
+				fields.push({ fieldname: 'custom_sales_person', fieldtype: 'Select',
+					label: 'Internal PIC (Sales Person)',
+					options: ['']
+						.concat((custDetail?.sales_persons || []).map((sp) => sp.name))
+						.join('\n'),
+					default: c.custom_sales_person || '',
+					description: 'Pemilik akaun customer. Di-stamp automatik '
+						+ 'daripada booking pertama yang beratribusi; pilihan di '
+						+ 'sini mengatasi (manager sahaja — gate server).' });
+			}
 			fields.push({ fieldname: 'disabled', fieldtype: 'Check',
 				label: 'Disabled', default: c.disabled ? 1 : 0,
 				description: 'Manager sahaja (gate server).' });
@@ -563,6 +589,10 @@
 						args.customer_type = values.customer_type;
 					if ((values.customer_group || '') !== (c.customer_group || ''))
 						args.customer_group = values.customer_group;
+					// PIC dihantar bila BERUBAH sahaja (manager-gated di server).
+					if ((values.custom_sales_person || '')
+							!== (c.custom_sales_person || ''))
+						args.custom_sales_person = values.custom_sales_person || '';
 					if (!!values.disabled !== !!c.disabled)
 						args.disabled = values.disabled ? 1 : 0;
 					const $btn = d.get_primary_btn().prop('disabled', true);

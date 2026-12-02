@@ -25,6 +25,7 @@
   "group_organizer",
   "naming_series",
   "group_batch",
+  "batch",
   "column_break_cncs",
   "days_before_closure",
   "section_break_aakd",
@@ -436,6 +437,16 @@
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Group Batch"
+  },
+  {
+   "description": "Batch berangka (Travel Batch) — gantian group_batch teks bebas. Semua fitur skop-batch (booking, rooming, krew) berpaut di sini.",
+   "fieldname": "batch",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Travel Batch",
+   "options": "Travel Batch",
+   "search_index": 1
   }
  ],
  "grid_page_length": 50,

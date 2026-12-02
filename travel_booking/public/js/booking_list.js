@@ -120,8 +120,12 @@ window.TravelBookingBookingList = (function () {
 		'Incomplete': 'orange', 'Pending': 'orange', 'Partially Paid': 'blue', 'Paid': 'green',
 		'Request Refund': 'yellow', 'Pending Refund': 'yellow', 'Refunded': 'gray',
 	};
+	// Badge status — komponen STOK Frappe .es-badge (v10): tona →
+	// data-theme, bertema light & dark secara automatik (tiada CSS sendiri).
+	// Nama warna pada peta status di bawah ialah tona yang disokong
+	// .es-badge: yellow / blue / orange / green / gray / red.
 	const badge = (label, color) =>
-		label ? `<span class="tblk-badge tblk-badge--${color || 'gray'}">${esc(label)}</span>` : '';
+		label ? `<span class="es-badge" data-theme="${color || 'gray'}">${esc(label)}</span>` : '';
 
 	// Butang call / WhatsApp kecil sebelah no. telefon — konsep sama dengan
 	// pakej traveller (contact_icons page Manage Booking App); kelas tblk-*
@@ -132,7 +136,7 @@ window.TravelBookingBookingList = (function () {
 		const telRaw = String(phone || '').replace(/[^\d+]/g, '');
 		const digits = telRaw.replace(/\D/g, '');
 		if (!digits) return '';
-		return `<span class="tblk-contact-acts"><a class="tblk-contact-icon" href="tel:${esc(telRaw)}" target="_blank" rel="noopener"
+		return `<span class="tblk-contact-acts ms-auto d-inline-flex gap-1"><a class="tblk-contact-icon" href="tel:${esc(telRaw)}" target="_blank" rel="noopener"
 				title="${esc(__('Phone call'))}" aria-label="${esc(__('Phone call'))}">${frappe.utils.icon('phone', 'xs')}</a><a
 				class="tblk-contact-icon tblk-contact-icon--wa" href="https://wa.me/${esc(digits.startsWith('0') ? '6' + digits : digits)}"
 				target="_blank" rel="noopener" title="${esc(__('WhatsApp chat'))}" aria-label="${esc(__('WhatsApp chat'))}">${frappe.utils.icon('message-circle', 'xs')}</a></span>`;
@@ -409,13 +413,13 @@ window.TravelBookingBookingList = (function () {
 			td: (b) => `
 				<div class="tblk-cell-main">${esc(b.customer_name)}</div>
 				${b.cust_email ? `<div class="tblk-cell-sub">${esc(b.cust_email)}</div>` : ''}
-				${b.cust_phone ? `<div class="tblk-cell-sub tblk-contact-line"><span>☎ ${esc(b.cust_phone)}</span>${contact_icons(b.cust_phone)}</div>` : ''}`,
+				${b.cust_phone ? `<div class="tblk-cell-sub tblk-contact-line d-flex align-items-center flex-wrap gap-1.5"><span>☎ ${esc(b.cust_phone)}</span>${contact_icons(b.cust_phone)}</div>` : ''}`,
 		},
 		message: {
 			th: () => __('Message'),
 			cls: 'tblk-col-msg',
 			td: (b) => {
-				if (!b.customer_message) return '<span class="tblk-muted">—</span>';
+				if (!b.customer_message) return '<span class="text-muted">—</span>';
 				return `<button type="button" class="btn btn-link tblk-msg-btn"
 					title="${esc(b.customer_message)}" data-message="${esc(b.customer_message)}"
 					data-title="${esc(__('Customer Message') + ' · ' + (b.booking_number || b.name))}"
@@ -427,14 +431,14 @@ window.TravelBookingBookingList = (function () {
 			th: () => __('Group'),
 			val: (b) => b.trip_name || b.trip_date || '',
 			td: (b) => {
-				// Senarai flat (all_scope) — trip name + sub ID group date;
-				// skop group (trip_name tiada pada payload lama) — ID sahaja
-				// (paparan sedia ada tidak berubah).
+				// Senarai flat (all_scope) — trip name + sub ID group date
+				// (+ no. batch bila ada); skop group (trip_name tiada pada
+				// payload lama) — ID sahaja (paparan sedia ada tidak berubah).
 				if (b.trip_name) {
 					return `<div class="tblk-cell-main">${esc(b.trip_name)}</div>
-						${b.trip_date ? `<div class="tblk-cell-sub">${esc(b.trip_date)}</div>` : ''}`;
+						${(b.trip_date || b.batch) ? `<div class="tblk-cell-sub">${esc(b.batch ? b.batch + ' · ' + (b.trip_date || '') : b.trip_date)}</div>` : ''}`;
 				}
-				return `<span class="tblk-muted">${esc(b.trip_date || '')}</span>`;
+				return `<span class="text-muted">${esc(b.trip_date || '')}</span>`;
 			},
 		},
 		status: {
@@ -464,7 +468,7 @@ window.TravelBookingBookingList = (function () {
 			td: (b) => `
 				${b.pax}
 				<div class="tblk-cell-sub">${b.rooms ?? 0} ${__('rooms')}</div>
-				<div class="tblk-cell-sub ${(b.pending_docs || 0) > 0 ? 'tblk-danger' : ''}"
+				<div class="tblk-cell-sub ${(b.pending_docs || 0) > 0 ? 'text-ink-red-6' : ''}"
 					title="${esc(__('Verified vs submitted traveller documents'))}">${b.docs_verified || 0}/${b.docs_submitted || 0} ${__('docs')}</div>`,
 			total: (tot) => `<td class="num">${tot.pax ?? 0}</td>`,
 		},
@@ -489,8 +493,8 @@ window.TravelBookingBookingList = (function () {
 		balance: {
 			th: () => __('Balance'), num: true,
 			val: (b) => (b.default_totals ? b.default_totals.balance : 0) || 0,
-			td: (b, m) => `<span class="${hasBalance(m.bcur(b)) ? 'tblk-danger' : 'tblk-success'}">${fmtCurRows(m.bcur(b), 'balance')}</span>`,
-			total: (tot, m) => m.money_total(tot, 'balance', (m.dt(tot).balance || 0) > 0.009 ? 'tblk-danger' : ''),
+			td: (b, m) => `<span class="${hasBalance(m.bcur(b)) ? 'text-ink-red-6' : 'text-ink-green-7'}">${fmtCurRows(m.bcur(b), 'balance')}</span>`,
+			total: (tot, m) => m.money_total(tot, 'balance', (m.dt(tot).balance || 0) > 0.009 ? 'text-ink-red-6' : ''),
 		},
 		discount: {
 			th: () => __('Discount'), num: true,
@@ -502,21 +506,21 @@ window.TravelBookingBookingList = (function () {
 				if (b.voucher_discount) parts.push('V: ' + fmtMoney(b.voucher_discount, dscCur));
 				if (b.price_rule_discount) parts.push('PR: ' + fmtMoney(b.price_rule_discount, dscCur));
 				if (b.referral_discount) parts.push('RF: ' + fmtMoney(b.referral_discount, dscCur));
-				return parts.length ? parts.join('<br>') : '<span class="tblk-muted">—</span>';
+				return parts.length ? parts.join('<br>') : '<span class="text-muted">—</span>';
 			},
 			total: (tot, m) => m.money_total(tot, 'discount'),
 		},
 		pending: {
 			th: () => __('Docs'), num: true,
 			val: (b) => b.pending_docs ?? 0,
-			td: (b) => `<span class="${(b.pending_docs || 0) > 0 ? 'tblk-danger' : ''}"
+			td: (b) => `<span class="${(b.pending_docs || 0) > 0 ? 'text-ink-red-6' : ''}"
 				title="${esc(__('Traveller documents pending verification'))}">${b.pending_docs ?? 0}</span>`,
-			total: (tot) => `<td class="num ${(tot.pending_docs || 0) > 0 ? 'tblk-danger' : ''}">${tot.pending_docs ?? 0}</td>`,
+			total: (tot) => `<td class="num ${(tot.pending_docs || 0) > 0 ? 'text-ink-red-6' : ''}">${tot.pending_docs ?? 0}</td>`,
 		},
 		created: {
 			th: () => __('Created'), num: true,
 			val: (b) => b.creation || '',
-			td: (b) => `<span class="tblk-muted">${fmtDateTime(b.creation)}</span>`,
+			td: (b) => `<span class="text-muted">${fmtDateTime(b.creation)}</span>`,
 		},
 		// Bills (compact) — nilai bil per currency + % paid + badge payment.
 		bills: {
@@ -542,7 +546,7 @@ window.TravelBookingBookingList = (function () {
 			td: (b, m) => `
 				<div class="tblk-cell-main">${fmtDate(b.creation)}</div>
 				${b.checkout_method ? `<div class="tblk-cell-sub">${esc(b.checkout_method)}</div>` : ''}
-				<div class="tblk-cell-sub ${hasBalance(m.bcur(b)) ? 'tblk-danger' : ''}"
+				<div class="tblk-cell-sub ${hasBalance(m.bcur(b)) ? 'text-ink-red-6' : ''}"
 					title="${esc(__('Balance amount to pay'))}">${fmtCurRows(m.bcur(b), 'balance')}</div>`,
 		},
 	};
@@ -576,7 +580,7 @@ window.TravelBookingBookingList = (function () {
 					<button type="button" class="btn btn-primary btn-sm tblk-bulk-apply" disabled>
 						${__('Apply to All')}</button>
 				</div>
-				<div class="tblk-bulk-meta tblk-muted">${__(
+				<div class="tblk-bulk-meta text-muted">${__(
 					'Each field is saved through its own Booking doctype form — validation and hooks run as usual. Bookings without the target record are skipped.')}</div>
 			</div>`);
 
@@ -648,6 +652,30 @@ window.TravelBookingBookingList = (function () {
 
 	/* ── Bina komponen pada container ─────────────────────────── */
 
+	// [Batch Dis 2026] pilihan penapis Travel Batch — cache modul (satu
+	// fetch per muatan page, dikongsi semua instance). ensure dipanggil
+	// dari render() dengan instance semasa; bila senarai tiba, instance
+	// itu di-render semula supaya dropdown terisi (corak lazy tvFields
+	// pakej traveller).
+	let _batch_options = null;
+	const _batch_waiting = new Set();
+	function ensure_batch_options(inst) {
+		if (_batch_options || _batch_waiting.has(inst)) return;
+		_batch_waiting.add(inst);
+		frappe.call({
+			method: 'travel_booking.api.batch_manager.get_batches',
+			args: { limit: 0 },
+			freeze: false,
+		}).then((r) => {
+			_batch_options = (r?.message?.batches) || [];
+			_batch_waiting.clear();
+			if (inst && inst.data) inst.render();
+		}).catch(() => {
+			_batch_options = [];
+			_batch_waiting.clear();
+		});
+	}
+
 	function create(pane, opts) {
 		const $pane = $(pane);
 		if (!$pane.length) return null;
@@ -674,6 +702,7 @@ window.TravelBookingBookingList = (function () {
 		st.payment = st.payment || '';
 		st.currency = st.currency || '';
 		st.group = st.group || '';
+		st.batch = st.batch || '';
 		st.limit = st.limit != null ? st.limit : 10;
 		// Penapis dinamik + togol panel + mod gabungan (corak tv.custom).
 		st.custom = Array.isArray(st.custom) ? st.custom : [];
@@ -682,6 +711,9 @@ window.TravelBookingBookingList = (function () {
 		// Sort client-side — '' = turutan server (creation DESC).
 		st.sort = st.sort || '';
 		st.sort_dir = st.sort_dir === -1 ? -1 : 1;
+		// FIX STANDARD (v10.1): kolum boleh pilih — senarai kolum tersorok
+		// (session; kekal melalui opts.state yang dikongsi dengan page).
+		st.hide_cols = Array.isArray(st.hide_cols) ? st.hide_cols : [];
 
 		const trip_groups = opts.trip_groups || [];
 		// Kolum Group dipapar bila skop >1 group date ATAU senarai flat
@@ -705,6 +737,7 @@ window.TravelBookingBookingList = (function () {
 				payment_status: st.payment || null,
 				search: st.search || null,
 				currency: (opts.currency_filter && st.currency) ? st.currency : null,
+				batch: (opts.batch_filter && st.batch) ? st.batch : null,
 				custom_filters: cf_active(st.custom),
 				custom_match: st.cf_match === 'OR' ? 'OR' : 'AND',
 			}),
@@ -737,7 +770,6 @@ window.TravelBookingBookingList = (function () {
 				.filter((x) => !!x.col)
 				.filter((x) => x.col !== COLUMNS.group || multi);
 		}
-
 		// Pecahan per-currency booking — fallback scalar lama bila
 		// payload tiada pecahan (cache lama).
 		const bcur = (b) => (b.gross_by_currency && b.gross_by_currency.length)
@@ -798,6 +830,7 @@ window.TravelBookingBookingList = (function () {
 						payment_status: st.payment || null,
 						search: st.search || null,
 						currency: (opts.currency_filter && st.currency) ? st.currency : null,
+						batch: (!scoped && opts.batch_filter && st.batch) ? st.batch : null,
 						custom_filters: cf_active(st.custom),
 						custom_match: st.cf_match === 'OR' ? 'OR' : 'AND',
 						limit: st.limit,
@@ -824,7 +857,10 @@ window.TravelBookingBookingList = (function () {
 			// klik header tukar kolum, klik lagi tukar arah).
 			const rows = sorted_rows();
 			const tot = data.totals || {};
-			const cols = resolve_columns();
+			// FIX STANDARD (v10.1): kolum boleh pilih — colsAll = senarai
+			// penuh (untuk dropdown), cols = selepas buang kolum tersorok.
+			const colsAll = resolve_columns();
+			const cols = colsAll.filter((x) => !st.hide_cols.includes(x.key));
 			const m = { compact, bcur, dt, money_total };
 
 			// ── Toolbar — konsep layout sama dengan pakej senarai traveller:
@@ -835,7 +871,18 @@ window.TravelBookingBookingList = (function () {
 			const groupOpts = (opts.group_options || [])
 				.map((g) => `<option value="${esc(g.name)}" ${st.group === g.name ? 'selected' : ''}>${esc(g.name)} · ${esc(g.trip_name || '')}</option>`)
 				.join('');
-			const limitSel = `<select data-tblk-kind="limit" title="${esc(__('Rows to show'))}">${ROW_LIMITS.map((n) =>
+			// [Batch Dis 2026] penapis Travel Batch (senarai flat sahaja) —
+			// pilihan dimuat sekali (lazy) melalui batch_manager.get_batches;
+			// render semula bila tiba. st.batch = docname BT-YYYY-####.
+			const batchSel = opts.batch_filter ? `
+				<select class="form-control form-control-sm w-auto" data-tblk-kind="batch" title="${esc(__('Filter by travel batch'))}">
+					<option value="">${__('All Batches')}</option>
+					${(_batch_options || []).map((b) => `<option value="${esc(b.name)}" ${st.batch === b.name ? 'selected' : ''}>${esc(b.name)}${b.batch_name ? ' · ' + esc(b.batch_name) : ''}</option>`).join('')}
+				</select>` : '';
+			if (opts.batch_filter) ensure_batch_options(inst);
+			// Select bilangan baris — kelas stok Bootstrap .form-control.form-control-sm
+		// (v10; dahulu <select> tanpa kelas = rupa lalai pelayar).
+		const limitSel = `<select class="form-control form-control-sm w-auto" data-tblk-kind="limit" title="${esc(__('Rows to show'))}">${ROW_LIMITS.map((n) =>
 				`<option value="${n}" ${n === st.limit ? 'selected' : ''}>${n === 0 ? __('All rows') : __('{0} rows', [n])}</option>`).join('')}</select>`;
 
 			// Baris atas — carian (dengan butang ✕ kosongkan) + togol panel
@@ -853,61 +900,90 @@ window.TravelBookingBookingList = (function () {
 				const showDl = !!dlQuery;
 			// Kotak carian — PAKEJ STANDARD TravelBookingSearchBox (markup
 			// .mba-searchwrap + butang ✕ .mba-search-clear; auto-bind
-			// document menguruskan keterlihatan & tindakan kosongkan).
+			// document menguruskan keterlihatan & tindakan kosongkan) + kelas
+			// stok Bootstrap .form-control.form-control-sm (v10 — sama dengan
+			// semua kotak carian senarai page travel-manager).
 			// Fallback markup sama bila pakej tiada (page lama tanpa hooks
 			// baharu) — handler ✕ sendiri di bawah kekal berfungsi.
 			const searchBox = window.TravelBookingSearchBox
 				? window.TravelBookingSearchBox.html({
-					cls: 'tblk-search',
+					cls: 'tblk-search form-control form-control-sm',
 					placeholder: opts.search_placeholder || __('Search booking / customer / traveller...'),
 					value: st.search,
 				})
 				: `<span class="mba-searchwrap">
-					<input type="text" class="tblk-search" placeholder="${esc(opts.search_placeholder || __('Search booking / customer / traveller...'))}"
+					<input type="text" class="tblk-search form-control form-control-sm" placeholder="${esc(opts.search_placeholder || __('Search booking / customer / traveller...'))}"
 						value="${esc(st.search)}" />
 					<button type="button" class="mba-search-clear" ${st.search ? '' : 'hidden'}
 						title="${esc(__('Clear search'))}" aria-label="${esc(__('Clear search'))}">✕</button>
 				</span>`;
 			const toolbar = `
-				<div class="tblk-toolbar">
+				<!-- v10.1 standard: .tblk-toolbar-top = DUA baris —
+				     ROW 1: carian + penapis; ROW 2: bulk (kiri) | kiraan
+				     rekod + bilangan baris + kolum (kanan). -->
+				<div class="tblk-toolbar mb-2">
 					<div class="tblk-toolbar-top">
-						${searchBox}
-						${opts.group_options && opts.group_options.length ? `
-						<select data-tblk-kind="group" title="${esc(__('Filter by trip group date'))}">
+						<div class="tblk-tt-row1 d-flex w-100 flex-wrap align-items-center gap-1.5 mb-1.5">
+							${searchBox}
+							${opts.group_options && opts.group_options.length ? `
+							<select class="form-control form-control-sm" data-tblk-kind="group" title="${esc(__('Filter by trip group date'))}">
 							<option value="">${__('All Group Dates')}</option>${groupOpts}
 						</select>` : ''}
-						${cf_toggle_html(st)}
-					</div>
-					${cf_panel_html(st)}
-					<div class="tblk-toolbar-row">
-						<div class="tblk-toolbar-left">
-							<div class="btn-group tblk-bulk-group" role="group"
-								aria-label="${esc(__('Bulk actions'))}">
-								<button type="button" class="btn btn-default btn-xs tblk-bulk-btn"
-									disabled title="${esc(__('Bulk edit the selected bookings'))}">${__('Bulk Edit')}</button>
-								<button type="button" class="btn btn-default btn-xs tblk-bulk-del-btn"
-									disabled title="${esc(__('Delete the selected bookings — Cancelled more than 24 hours ago only'))}"
-									aria-label="${esc(__('Delete the selected bookings — Cancelled more than 24 hours ago only'))}">${frappe.utils.icon('trash', 'sm')}</button>
-							</div>
+							${batchSel}
+							${cf_toggle_html(st)}
 						</div>
-						<div class="tblk-toolbar-right">
-							${limitSel}
-							${showDl ? `
-							<div class="tblk-dl">
-								<button type="button" class="btn btn-default btn-xs tblk-dl-btn"
-									title="${esc(__('Download this booking list'))}" aria-haspopup="menu">
-									<span class="tblk-dl-label">${__('Download')}</span> ${frappe.utils.icon('chevron-down', 'sm')}
-								</button>
-							</div>` : ''}
-							<div class="tblk-sortby"></div>
+						${cf_panel_html(st)}
+						<div class="tblk-tt-row2 d-flex w-100 flex-wrap align-items-center justify-content-between gap-1.5">
+							<div class="tblk-toolbar-left d-inline-flex flex-wrap align-items-center gap-1.5">
+								<div class="btn-group tblk-bulk-group" role="group"
+									aria-label="${esc(__('Bulk actions'))}">
+									<button type="button" class="btn btn-default btn-xs tblk-bulk-btn"
+										disabled title="${esc(__('Bulk edit the selected bookings'))}">${__('Bulk Edit')}</button>
+									<button type="button" class="btn btn-default btn-xs tblk-bulk-del-btn"
+										disabled title="${esc(__('Delete the selected bookings — Cancelled more than 24 hours ago only'))}"
+										aria-label="${esc(__('Delete the selected bookings — Cancelled more than 24 hours ago only'))}">${frappe.utils.icon('trash', 'sm')}</button>
+								</div>
+							</div>
+							<div class="tblk-toolbar-right d-inline-flex flex-wrap align-items-center gap-1.5">
+								<span class="tblk-count text-muted">${data.count ?? 0}</span>
+								${limitSel}
+								${showDl ? `
+								<div class="tblk-dl d-inline-flex">
+									<button type="button" class="btn btn-default btn-xs tblk-dl-btn"
+										title="${esc(__('Download this booking list'))}" aria-haspopup="menu">
+										<span class="tblk-dl-label">${__('Download')}</span> ${frappe.utils.icon('chevron-down', 'sm')}
+									</button>
+								</div>` : ''}
+								<!-- FIX STANDARD (v10.1): kolum boleh pilih — dropdown
+								     STOK Bootstrap (data-toggle); item daripada
+								     registri kolum. -->
+								<div class="dropdown tblk-cols">
+									<button type="button" class="btn btn-default btn-xs" data-toggle="dropdown"
+										aria-haspopup="true" aria-expanded="false"
+										title="${esc(__('Choose display columns'))}">
+										${frappe.utils.icon('columns-3', 'sm')} ${frappe.utils.icon('chevron-down', 'sm')}
+									</button>
+									<div class="dropdown-menu tblk-cols-menu" role="menu">
+										${colsAll.map((x) => `
+										<label class="dropdown-item">
+											<input type="checkbox" class="tblk-colcb" data-key="${x.key}"
+												${st.hide_cols.includes(x.key) ? '' : 'checked'}>
+											<span>${esc(x.col.th())}</span>
+										</label>`).join('')}
+									</div>
+								</div>
+								<div class="tblk-sortby d-inline-flex"></div>
+							</div>
 						</div>
 					</div>
 				</div>`;
-
 			const title = opts.show_title
 				? `
+				<!-- v10.1: opsyen actions — butang aksi page DALAM tblk-section-title
+				     (arahan pemilik; btn-default, bukan btn-primary). -->
 				<div class="tblk-section-title">${esc(opts.title || '🧾 ' + __('Booking Reservations'))}
 					<span class="tblk-count-pill">${data.count ?? 0}</span>
+					${opts.actions ? `<span class="d-flex flex-wrap align-items-center gap-2 ml-auto">${opts.actions}</span>` : ''}
 				</div>` : '';
 
 			// ── Kad (telefon / togol paparan) ──
@@ -931,12 +1007,12 @@ window.TravelBookingBookingList = (function () {
 					<div class="tblk-bkcard-meta">
 						${b.pax} ${__('pax')} · ${b.rooms} ${__('rooms')}${multi && (b.trip_name || b.trip_date) ? ' · ' + esc(b.trip_name || b.trip_date) : ''}
 					</div>
-					<div class="tblk-bkcard-meta ${(b.pending_docs || 0) > 0 ? 'tblk-danger' : ''}">
+					<div class="tblk-bkcard-meta ${(b.pending_docs || 0) > 0 ? 'text-ink-red-6' : ''}">
 						${__('Docs')} ${b.docs_verified || 0}/${b.docs_submitted || 0}
 					</div>
 					<div class="tblk-bkcard-foot">
 						${badge(b.payment_status, PAYMENT_STATUS_COLORS[b.payment_status])}
-						<span class="${hasBalance(c) ? 'tblk-danger' : 'tblk-success'}">${fmtCurRows(c, 'balance')} ${__('due')}</span>
+						<span class="${hasBalance(c) ? 'text-ink-red-6' : 'text-ink-green-7'}">${fmtCurRows(c, 'balance')} ${__('due')}</span>
 					</div>
 				</div>`;
 			}).join('') : '';
@@ -979,7 +1055,7 @@ window.TravelBookingBookingList = (function () {
 			const incomplete = d.rates_complete === false ? '+' : '';
 			const label = data.count ? `
 				${__('Total')} (${data.count} ${__('bookings')})
-				<span class="tblk-muted">· ${esc(d.currency || _currency)}${incomplete}</span>` : '';
+				<span class="text-muted">· ${esc(d.currency || _currency)}${incomplete}</span>` : '';
 			const footCells = cols.slice(leading.length)
 				.map((x) => (x.col.total ? x.col.total(tot, m) : '') || '<td></td>').join('');
 			const footer = data.count ? `
@@ -993,12 +1069,13 @@ window.TravelBookingBookingList = (function () {
 			// + baki tertunggak dalam default currency.
 			const summaryLine = compact && data.count ? `
 				<div class="tblk-tab-total">${__('Total')} (${data.count} ${__('bookings')}) · ${tot.pax ?? 0} ${__('pax')}
-					· <span class="${(d.balance || 0) > 0.009 ? 'tblk-danger' : ''}">${fmtMoney(d.balance, d.currency)} ${__('due')}</span></div>` : '';
+					· <span class="${(d.balance || 0) > 0.009 ? 'text-ink-red-6' : ''}">${fmtMoney(d.balance, d.currency)} ${__('due')}</span></div>` : '';
 
 			// Mesej kosong — bezakan "tiada padanan penapis" vs "tiada
 				// booking langsung" (corak render_bkg_travellers).
 				const hasFilters = !!(st.search || st.status || st.payment
-					|| (opts.currency_filter && st.currency) || cf_active(st.custom).length);
+					|| (opts.currency_filter && st.currency) || (opts.batch_filter && st.batch)
+					|| cf_active(st.custom).length);
 				const emptyMsg = hasFilters
 					? __('No bookings found for this filter.')
 					: (opts.all_scope
@@ -1200,6 +1277,19 @@ window.TravelBookingBookingList = (function () {
 			if (kind === 'limit') i.st.limit = parseInt(val, 10) || 0;
 			else i.st[kind] = val;
 			i.load(true);
+		});
+
+		// FIX STANDARD (v10.1): kolum boleh pilih — checkbox dropdown
+		// kolum (markup dirender semula setiap render; delegasi pada root).
+		$root.on('change', '.tblk-colcb', function () {
+			const i = inst();
+			const key = $(this).data('key');
+			if (!i || !key) return;
+			const set = new Set(i.st.hide_cols || []);
+			if (this.checked) set.delete(key);
+			else set.add(key);
+			i.st.hide_cols = [...set];
+			i.render();
 		});
 
 		// ── Panel penapis dinamik (corak mba-cf-* pakej traveller) ──

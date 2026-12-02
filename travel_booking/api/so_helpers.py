@@ -9,7 +9,7 @@
 
 import frappe
 from frappe import _
-from frappe.utils import getdate
+from frappe.utils import flt, getdate
 
 from travel_booking.api._helpers import get_company_currency
 from travel_booking.api.constants import TRAVEL_ITEM_CODE
@@ -118,6 +118,54 @@ def _get_primary_so(booking_name):
     """
     so_names = _get_all_booking_sales_orders(booking_name)
     return so_names[0] if so_names else None
+
+
+def sales_person_for_user(user):
+    """Resolve Sales Person untuk seorang User staf dalaman — pemetaan
+    standard ERPNext tanpa field tambahan: User → Employee.user_id →
+    Sales Person.employee. Pulang None kalau user bukan staf jualan
+    (tiada Employee / Employee tiada Sales Person / Sales Person disabled).
+    """
+    if not user or user in ("Guest", "Administrator"):
+        return None
+    employee = frappe.db.get_value("Employee", {"user_id": user}, "name")
+    if not employee:
+        return None
+    return frappe.db.get_value(
+        "Sales Person", {"employee": employee, "enabled": 1}, "name"
+    )
+
+
+def sales_team_rows_for_booking(booking_name):
+    """Baris Sales Team untuk booking ni — sumber atribusi salesperson
+    untuk SEMUA SO sekunder (addon / upgrade / reschedule / share) supaya
+    setiap Sales Order & Sales Invoice membawa salesperson yang sama dengan
+    booking asal. Urutan:
+      1. Salin rows SO utama registri (sumber kebenaran semasa confirm).
+      2. Fallback: booking_channel "Staff" → Sales Person milik booked_by
+         (booking lama sebelum atribusi auto, atau SO utama tanpa rows).
+    Pulang [] bila booking memang tiada salesperson (Direct/Affiliate/B2B).
+    """
+    if not booking_name or not frappe.db.exists("Booking", booking_name):
+        return []
+    primary_so = _get_primary_so(booking_name)
+    if primary_so:
+        rows = frappe.get_all(
+            "Sales Team",
+            filters={"parenttype": "Sales Order", "parent": primary_so},
+            fields=["sales_person", "allocated_percentage", "allocated_amount"],
+            order_by="idx asc",
+        )
+        if rows:
+            return rows
+    booking = frappe.db.get_value(
+        "Booking", booking_name, ["booking_channel", "booked_by"], as_dict=True
+    )
+    if booking and booking.booking_channel == "Staff":
+        sp = sales_person_for_user(booking.booked_by)
+        if sp:
+            return [{"sales_person": sp, "allocated_percentage": 100.0}]
+    return []
 
 
 def _compute_payment_status(paid, total):
@@ -1551,7 +1599,6 @@ def _maybe_auto_invoice_so(so_name):
 
     try:
         from erpnext.selling.doctype.sales_order.mapper import make_sales_invoice
-        from erpnext.accounts.services.payment_schedule import PaymentScheduleService
 
         _original_user = frappe.local.session.user
         frappe.local.session.user = "Administrator"
@@ -1586,39 +1633,89 @@ def _maybe_auto_invoice_so(so_name):
                     si.discount_amount = float(so_custom.discount_amount)
                     si.run_method("calculate_taxes_and_totals")
 
+            # GUARANTEE atribusi salesperson pada invois — mapper ERPNext
+            # (make_sales_invoice) memang menyalin SO.sales_team secara
+            # add_if_empty, tapi JANGAN bergantung semata-mata pada core
+            # mapper (boleh berubah pada bench update). Salin sendiri bila
+            # invois masih kosong — allocated_amount dibawa terus kerana SI
+            # fully-paid mewarisi grand_total SO yang sama.
+            if not si.get("sales_team"):
+                so_team = frappe.get_all(
+                    "Sales Team",
+                    filters={"parenttype": "Sales Order", "parent": so_name},
+                    fields=["sales_person", "allocated_percentage",
+                            "allocated_amount"],
+                    order_by="idx asc",
+                )
+                for row in so_team:
+                    si.append("sales_team", row)
+
             si.flags.ignore_permissions = True
             si.set_posting_time = 1
             si.posting_date = frappe.utils.today()
 
-            # Jadual bayaran dibawa mapper dari SO dengan due_date = tarikh
-            # SO sendiri (SO booking tiada Payment Terms Template — terma
-            # serta-merta). Posting date dimajak ke hari ni (bayaran akhir
-            # selalunya hari/minggu selepas SO dicipta), jadi BINA SEMULA
-            # jadual dari posting_date baharu — kalau tak, validate_due_date
-            # ERPNext menolak invois dengan "Due Date cannot be before
-            # Posting Date" dan auto-invoice gagal senyap untuk SEMUA
-            # booking yang dibayar penuh lewat dari tarikh SO. due_date
-            # juga direset dulu sebab set_payment_schedule guna
-            # doc.due_date (bukan posting_date) untuk baris lalai.
+            # ADVANCES WAJIB SEBELUM jadual dibina semula —
+            # PaymentScheduleService.set_payment_schedule() mengira asas
+            # jadual = grand_total MINUS total_advance (erpnext/
+            # services/payment_schedule.py). Susunan lama (set_advances
+            # SELEPAS jadual) meninggalkan jadual = grand_total penuh,
+            # sedangkan validate_payment_schedule_amount menjangka
+            # grand − advance → "Total Payment Amount in Payment Schedule
+            # must be equal to Grand / Rounded Total" untuk SETIAP booking
+            # fully-paid (cetus utama auto-invoice!) — invois gagal senyap
+            # dan hanya kelihatan dalam Error Log.
+            si.set_advances()
+            # total_advance di-compute ERPNext semasa validate (bukan semasa
+            # set_advances) — tetapkan AWAL daripada baris advances supaya
+            # rebuild jadual di bawah merapatkan BAKI sahaja (grand − advance;
+            # 0 untuk booking fully-paid). Tanpa ni, validate_payment_schedule_
+            # amount menjangka jadual = grand − advance sedangkan jadual
+            # (dibina semula sebelum total_advance diketahui) membawa
+            # grand penuh → "Total Payment Amount in Payment Schedule must
+            # be equal to Grand / Rounded Total" untuk setiap booking
+            # fully-paid (cetus utama auto-invoice!). Semantics ERPNext:
+            # jadual = bahagian belum dijelaskan; advance dibawa pada baris
+            # advances dan di-settle semasa submit.
+            si.total_advance = sum(
+                float(a.allocated_amount or 0) for a in (si.get("advances") or [])
+            )
+
+            # Jadual bayaran — BINA SENDIRI SATU baris bakinya, JANGAN guna
+            # PaymentScheduleService.set_payment_schedule(). Sebab: laluan
+            # fetch_payment_terms_from_order menyalin jumlah penuh SO — baris
+            # jadual SO booking tiada invoice_portion, jadi cabang "if not
+            # schedule.invoice_portion" ambil schedule.payment_amount penuh
+            # TANPA menolak advance (semasa posting SO, schedule = jumlah
+            # penuh; posting SI lewat) → jadual grand penuh vs validation
+            # (grand − total_advance) → "Total Payment Amount in Payment
+            # Schedule must be equal to Grand / Rounded Total" untuk SETIAP
+            # booking fully-paid — punca asas invois auto gagal senyap.
+            # Semantics ERPNext: jadual SI = BAKI belum dijelaskan sahaja;
+            # advance dibawa baris advances & di-settle semasa submit.
+            # Auto-invoice hanya tercetus bila SO Paid → baki = 0 (baris 0-amount
+            # kekal atas jadual supaya validate tidak rebuild semula — rebuild
+            # berlaku bila jadual kosong di validate, rujuk
+            # accounts_controller.validate → set_payment_schedule).
+            # due_date = posting_date terus — SO booking tiada Payment Terms
+            # Template (terma serta-merta), dan validate_due_date ERPNext
+            # menolak due_date < posting_date (posting SI dimajak ke hari ni,
+            # bayaran akhir selalunya lewat dari tarikh SO).
             si.due_date = si.posting_date
             si.payment_schedule = []
-            PaymentScheduleService(si).set_payment_schedule()
-            PaymentScheduleService(si).set_due_date()
-
-            # Accounts Settings "automatically_fetch_payment_terms" aktif di
-            # site ini — set_payment_schedule tarik balik jadual dari SO
-            # (due_date = tarikh SO, bukan posting_date). Apit mana-mana
-            # tarikh lapuk ke posting_date supaya validate_due_date ERPNext
-            # lulus; struktur/portion jadual kekal. getdate() wajib —
-            # sched.due_date ialah datetime.date, posting_date string.
-            posting = getdate(si.posting_date)
-            for sched in (si.payment_schedule or []):
-                if sched.due_date and getdate(sched.due_date) < posting:
-                    sched.due_date = si.posting_date
-            if getdate(si.due_date) < posting:
-                si.due_date = si.posting_date
-
-            si.set_advances()
+            _si_outstanding = float(
+                flt(si.grand_total) - flt(si.get("total_advance")))
+            si.append("payment_schedule", {
+                "due_date": si.posting_date,
+                "invoice_portion": (round(_si_outstanding
+                                          / flt(si.grand_total) * 100, 2)
+                                    if flt(si.grand_total) else 0),
+                "payment_amount": _si_outstanding,
+                "outstanding": _si_outstanding,
+                # SO sentiasa company currency (conversion_rate=1) — base
+                # = payment_amount.
+                "base_payment_amount": _si_outstanding,
+                "base_outstanding": _si_outstanding,
+            })
 
             # SO sentiasa company currency (conversion_rate=1) sekarang, jadi
             # expected_total = advance_paid terus — tiada lagi cabang

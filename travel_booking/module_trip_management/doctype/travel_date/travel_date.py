@@ -41,6 +41,7 @@ class TravelDate(Document):
 		from frappe.types import DF
 		from travel_booking.module_travel_booking.doctype.trip_itinerary.trip_itinerary import TripItinerary
 
+		batch: DF.Link | None
 		cruise_schedule: DF.Link | None
 		days_before_closure: DF.Int
 		departure_date: DF.Date

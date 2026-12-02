@@ -184,9 +184,10 @@
 					<button type="button" class="btn btn-default btn-sm mba-bkg-status-btn" aria-haspopup="menu"
 						title="${esc(__('Update booking status'))}">
 						${frappe.utils.icon('refresh', 'xs')} ${__('Status')}: ${esc(p.status || '—')} ${frappe.utils.icon('chevron-down', 'xs')}</button>` : ''}
-					<button type="button" class="btn btn-default btn-sm mba-bkg-pay-menu-btn" aria-haspopup="menu"
-						title="${esc(__('Payment Entry actions — register a payment or generate a payment link'))}">
-						${frappe.utils.icon('credit-card', 'xs')} ${__('Payment Entry')} ${frappe.utils.icon('chevron-down', 'xs')}</button>
+					<!-- v10.1 (arahan pemilik): butang Payment Entry BERASINGAN
+					     dibuang — dua tindakannya (Register Payment / Payment
+					     Request Link) kini kumpulan DALAM menu Actions ▾ di bawah
+					     (wire_bkg_toolbar). -->
 					<button type="button" class="btn btn-default btn-sm mba-bkg-actions-btn"
 						aria-haspopup="menu" title="${esc(__('Booking actions'))}">
 						${__('Actions')} ${frappe.utils.icon('chevron-down', 'xs')}</button>
@@ -314,23 +315,9 @@
 			});
 		}
 
-		// Payment Entry ▾ — Register Payment + Payment Request Link.
-		new frappe.ui.Dropdown({
-			trigger: $g.find('.mba-bkg-pay-menu-btn'),
-			align: 'end',
-			options: [
-				{ label: __('Register Payment'), icon: 'plus',
-					description: __('Record a payment received from the customer'),
-					disabled: !can_create_pe() || !has_due,
-					onclick: () => open_register_payment_dialog(p.name) },
-				{ label: __('Payment Request Link'), icon: 'credit-card',
-					description: __('Generate and share a payment link for the outstanding balance'),
-					disabled: !has_due,
-					onclick: () => open_payment_link_dialog(p.name) },
-			],
-		});
-
-		// Actions ▾ — SEMUA butang pindaan order dikumpulkan di sini.
+		// Actions ▾ — SEMUA butang pindaan order + tindakan PAYMENT ENTRY
+		// dikumpulkan di sini (v10.1 — arahan pemilik: butang Payment Entry
+		// berasingan pada topbar dibuang; syarat disabled kekal sama).
 		new frappe.ui.Dropdown({
 			trigger: $g.find('.mba-bkg-actions-btn'),
 			align: 'end',
@@ -345,6 +332,16 @@
 					{ label: __('Reschedule'), icon: 'calendar-event',
 						description: __('Move this booking to another departure date or package (same trip)'),
 						onclick: () => open_reschedule_dialog(p.name) },
+				] },
+				{ group: __('Payment Entry'), options: [
+					{ label: __('Register Payment'), icon: 'plus',
+						description: __('Record a payment received from the customer'),
+						disabled: !can_create_pe() || !has_due,
+						onclick: () => open_register_payment_dialog(p.name) },
+					{ label: __('Payment Request Link'), icon: 'credit-card',
+						description: __('Generate and share a payment link for the outstanding balance'),
+						disabled: !has_due,
+						onclick: () => open_payment_link_dialog(p.name) },
 				] },
 				// Kumpulan tanpa tajuk — 'group' WAJIB diisi (string kosong)
 				// kerana komponen menu kenal kumpulan ikut kehadiran kunci itu;
@@ -439,7 +436,7 @@
 					<div class="mba-mitem-s mba-pe-note">${esc(__('Submitting verifies the payment: the receipt is e-mailed to the customer, a verification notice is sent, and the booking payment status is updated.'))}</div>`
 					: `<div class="mba-paylink-empty">${__('No payment entry is awaiting verification.')}</div>`}
 					${history_rows.length ? `
-					<div class="mba-section-title">${__('Payment history')}
+					<div class="tblk-section-title">${__('Payment history')}
 						<span class="mba-count-pill">${history.length}</span></div>
 					<div class="table-responsive"><table class="table table-sm mb-0 mba-pe-history">
 						<thead><tr><th>${__('Payment Entry')}</th><th>${__('Date')}</th>
@@ -659,7 +656,7 @@
 		const hold = (p.checkout_method === 'Held Booking' && p.hold_expires_on)
 			? `<div class="mba-mitem mba-mitem--warn" style="min-width:150px">
 					<div class="mba-mitem-l">${__('Hold Expires')}</div>
-					<div class="mba-mitem-v" style="color:${new Date(p.hold_expires_on) < new Date() ? '#d93025' : 'inherit'}">
+					<div class="mba-mitem-v${new Date(p.hold_expires_on) < new Date() ? ' text-ink-red-6' : ''}">
 						${frappe.datetime.str_to_user(p.hold_expires_on)}</div>
 					</div>` : '';
 		if (!rows.length && !hold) return '';
@@ -1100,7 +1097,7 @@
 			}
 			html += `
 				<div class="mba-editpax-reason">
-					<label>${__('Reason for reschedule')} <span class="text-danger">*</span></label>
+					<label>${__('Reason for reschedule')} <span class="text-ink-red-6">*</span></label>
 					<input type="text" class="mba-editpax-reason-input form-control"
 						placeholder="${esc(__('e.g. customer requested a later departure'))}" maxlength="500"/>
 				</div>
@@ -1248,7 +1245,7 @@
 			// Medan sebab — WAJIB sebelum sebarang tindakan.
 			html += `
 				<div class="mba-editpax-reason">
-					<label>${__('Reason for change')} <span class="text-danger">*</span></label>
+					<label>${__('Reason for change')} <span class="text-ink-red-6">*</span></label>
 					<input type="text" class="mba-editpax-reason-input form-control"
 						placeholder="${esc(__('e.g. customer requested one fewer guest'))}" maxlength="500"/>
 				</div>`;
@@ -1501,7 +1498,7 @@
 						<strong>${esc(fmt_money(solo.excess, solo.currency))}</strong></span>
 				</div>
 				<div class="mba-editpax-reason">
-					<label>${__('Reason for match')} <span class="text-danger">*</span></label>
+					<label>${__('Reason for match')} <span class="text-ink-red-6">*</span></label>
 					<input type="text" class="mba-editpax-reason-input form-control"
 						placeholder="${esc(__('e.g. matched with another solo traveller of the same gender'))}" maxlength="500"/>
 				</div>
@@ -1738,7 +1735,7 @@
 	}
 
 	const bkg_section = (title, count, inner) => `
-		<div class="mba-section-title">${title}
+		<div class="tblk-section-title">${title}
 			${count !== '' && count != null ? `<span class="mba-count-pill">${count}</span>` : ''}
 		</div>${inner}`;
 
@@ -2212,7 +2209,7 @@
 		const docsCard = `
 			<div class="mba-doc-card">
 				<div class="mba-doc-card-head">
-					<div class="mba-section-title">${__('Documents')}
+					<div class="tblk-section-title">${__('Documents')}
 						${docs.length ? `<span class="mba-count-pill">${docs.length}</span>` : ''}</div>
 					${chips}
 				</div>
@@ -2307,7 +2304,7 @@
 		const payCard = `
 			<div class="mba-doc-card">
 				<div class="mba-doc-card-head">
-					<div class="mba-section-title">${__('Payments')}
+					<div class="tblk-section-title">${__('Payments')}
 						${peRows.length ? `<span class="mba-count-pill">${peRows.length}</span>` : ''}
 						${paySubtitle}</div>
 					${paysum}

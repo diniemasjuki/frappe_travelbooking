@@ -54,8 +54,9 @@
 			const salesCols = sales?.columns || {};
 			const salesRowsData = ['Pending', 'Accepted', 'Processing', 'Confirmed', 'Completed']
 				.flatMap((st) => salesCols[st] || []);
-			const salesCard = card(12, `💰 SALES FOR THIS TRIP (${salesRowsData.length})`, `
-				<div id="tm-sales-dt"></div>`);
+			// v10.1 (arahan pemilik): senarai jualan GUNA tblk-section-title
+			// (tajuk + pill kiraan) — tiada kad pembungkus.
+			const salesCard = '<div id="tm-sales-dt"></div>';
 			$body.html(`${navRow}
 				<div style="margin-bottom:10px">${tripInfoCardHtml(info, trip)}</div>
 				<div>${salesCard}</div>`);
@@ -64,6 +65,9 @@
 			// card-footer kad (bukan inline bawah jadual; Nov 2026) —
 			// serupa kad TRAVEL DATES di trip directory.
 			tmDataTable('#tm-sales-dt', salesRowsData, {
+				title: '💰 Sales',
+				countId: 'tm-sales-count',
+				persistKey: 'tm-sales-cols',
 				footer: true,
 				headers: ['Booking', 'Customer', 'Amount', 'Status'],
 				rowHtml: (b) => `

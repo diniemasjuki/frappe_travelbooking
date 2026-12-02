@@ -15,6 +15,7 @@ class CrewSlot(Document):
         from frappe.types import DF
         from travel_booking.resources_management.doctype.crew_allocation.crew_allocation import CrewAllocation
 
+        batch: DF.Link | None
         crew_allocations: DF.Table[CrewAllocation]
         current_crew: DF.Int
         end_date: DF.Date
@@ -31,11 +32,31 @@ class CrewSlot(Document):
 
     def validate(self):
         """Main validation entry point"""
+        self.validate_anchors()
         self.validate_dates()
         self.validate_capacity()
         self.validate_crew_conflicts()
         self.auto_update_status()
         self.calculate_current_crew()
+
+    def validate_anchors(self):
+        """Slot mesti berpaut pada SESUATU: Travel Batch (keseluruhan
+        batch) atau Trip Group Date (satu tarikh pergi). Slot batch
+        tanpa tarikh mewarisi julat tarikh batch secara automatik."""
+        if self.batch:
+            window = frappe.db.get_value(
+                "Travel Batch", self.batch,
+                ["start_date", "end_date"], as_dict=True)
+            if not window:
+                frappe.throw(f"Travel Batch {self.batch} not found")
+            if not self.start_date:
+                self.start_date = window.start_date
+            if not self.end_date:
+                self.end_date = window.end_date
+        elif not self.trip_group_date:
+            frappe.throw(
+                "Crew Slot needs an anchor: set Travel Batch or Trip Group Date."
+            )
 
     def validate_dates(self):
         """Validate date logic"""

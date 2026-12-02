@@ -105,8 +105,8 @@
 			// text-muted); tiada inline style.
 			const stepDots = () => ['Trip', 'Travel Dates', 'Offers'].map((lbl, i) => {
 				const n = i + 1;
-				const cls = n < wiz.step ? 'text-success'
-					: n === wiz.step ? 'text-primary font-weight-bold' : 'text-muted';
+				const cls = n < wiz.step ? 'text-ink-green-7'
+					: n === wiz.step ? 'text-ink-gray-9 font-weight-bold' : 'text-muted';
 				const mark = n <= wiz.step ? '●' : '○';
 				return `<span class="text-nowrap ${cls}">${mark} ${n} ${lbl}</span>`;
 			}).join('<span class="text-muted" aria-hidden="true">—</span>');
@@ -288,7 +288,7 @@
 					<span class="tm-wz-date-toggle pointer d-flex align-items-center w-100"
 						data-i="${i}" title="Klik untuk buka/tutup panel">
 						<span class="font-weight-bold">🗓️ Travel Date ${i + 1}</span>
-						<span class="text-primary font-weight-bold">${esc(webFmtDate(d.departure_date))}</span>
+						<span class="text-ink-gray-9 font-weight-bold">${esc(webFmtDate(d.departure_date))}</span>
 						${d.return_date ? `<span class="text-muted">→ ${esc(webFmtDate(d.return_date))}</span>` : ''}
 						<span class="ml-auto text-muted small">${d.offers.length} offer</span>
 						<span class="tm-collapse-caret ml-1 text-muted" aria-hidden="true">${d.collapsed ? '▸' : '▾'}</span>
@@ -630,7 +630,7 @@
 							<strong>Preview:</strong>
 							${wiz.dates.filter((x) => x.departure_date).length} travel dates
 						</div>
-						<div class="wz-progress d-none text-primary font-weight-bold my-2"></div>
+						<div class="wz-progress d-none text-ink-gray-9 font-weight-bold my-2"></div>
 						${actionRow()}
 						<input class="tm-td-native" id="wz-range-native" type="text"
 							tabindex="-1" aria-hidden="true">
@@ -1029,7 +1029,7 @@
 							<strong>Preview:</strong> ${wiz.dates.length} travel dates ·
 							${totalOffers} offers
 						</div>
-						<div class="wz-progress d-none text-primary font-weight-bold my-2"></div>
+						<div class="wz-progress d-none text-ink-gray-9 font-weight-bold my-2"></div>
 						${actionRow('Create Trip')}`));
 				// Currency = Link autocomplete — senarai terus daripada
 				// doctype Currency (bukan senarai statik). Dipasang semula

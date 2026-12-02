@@ -77,8 +77,9 @@
 		let tddDt = null;
 		let tddTotal = 0;  // jumlah rekod server (utk amaran cap & kiraan strip)
 
-		// Strip ringkasan (counts) — dirender semula selepas setiap mutasi
-		// supaya kekal seiring dgn tddRows tanpa fetch semula.
+		// Strip ringkasan (counts) — kotak .tblk-summary (summaryStrip kongsi,
+		// v10). Dirender semula pada setiap render senarai oleh tmDataTable,
+		// jadi kekal seiring dengan tddRows tanpa fetch semula.
 		const tddSummaryHtml = () => {
 			const shown = tddRows.length;
 			const truncated = tddTotal > shown;
@@ -86,19 +87,21 @@
 				(r) => (r.status || 'Draft') === s).length;
 			const offersTotal = tddRows.reduce((n, r) => n + (r.packages_count || 0), 0);
 			const soldTotal = tddRows.reduce((n, r) => n + (r.sold_pax || 0), 0);
-			return `
-				<span class="text-nowrap"><strong class="text-body">${shown}</strong> tarikh${truncated ? ` daripada <strong>${tddTotal}</strong>` : ''}</span>
-				<span class="text-nowrap" style="color:${C.green}"><strong>${bySt('Active')}</strong> active</span>
-				<span class="text-nowrap" style="color:${C.gray}"><strong>${bySt('Draft')}</strong> draft</span>
-				<span class="text-nowrap" style="color:${C.red}"><strong>${bySt('Cancelled')}</strong> cancelled</span>
-				<span class="text-nowrap"><strong>${offersTotal}</strong> offers</span>
-				<span class="text-nowrap"><strong>${soldTotal}</strong> pax sold</span>
-				${truncated ? `<span class="text-nowrap" style="color:${C.orange}">⚠ paparan terhad ${shown} (cap 1000) — gunakan carian</span>` : ''}`;
+			return summaryStrip([
+				{ label: 'Tarikh', value: truncated ? `${shown} / ${tddTotal}` : shown },
+				{ label: 'Active', value: bySt('Active'), tone: C.green },
+				{ label: 'Draf', value: bySt('Draft'), tone: C.gray },
+				{ label: 'Dibatalkan', value: bySt('Cancelled'), tone: C.red },
+				{ label: 'Offer', value: offersTotal },
+				{ label: 'Pax dijual', value: soldTotal },
+				...(truncated ? [{ value: `⚠ Paparan terhad ${shown} (cap 1000) — gunakan carian`,
+					tone: C.orange }] : []),
+			]);
 		};
-		// Kemas kini strip ringkasan + kiraan tajuk kad selepas mutasi.
+		// Kemas kini pill kiraan tajuk selepas mutasi. (Strip ringkasan
+		// dijana semula oleh renderTddTable — sentiasa dipanggil bersama.)
 		const tddRefreshMeta = () => {
-			$body.find('#tm-dd-summary').html(tddSummaryHtml());
-			$body.find('#tm-dd-count').text(tddRows.length);
+			$body.find('#tm-dd-count').text(countPillText(tddRows.length, tddTotal));
 		};
 
 		// Render semula jadual — tmDataTable.rerender jana semula
@@ -121,13 +124,14 @@
 			$body.find('#tm-dd-selall').prop({ checked: all, indeterminate: some && !all });
 		};
 
-		// Kemas kini label/keadaan butang bulk (toolbar atas).
+		// Kemas kini label/keadaan butang bulk (toolbar — kiri, corak senarai
+		// rujukan: "Bulk Edit (n)" + ikon tong sampah sahaja).
 		const tddUpdateButtons = () => {
 			const n = tddSel.size;
 			$body.find('#tm-dd-bulk-edit').prop('disabled', !n)
 				.text(n ? `✏️ Bulk Edit (${n})` : '✏️ Bulk Edit');
 			$body.find('#tm-dd-bulk-del').prop('disabled', !n)
-				.text(n ? `🗑 Delete (${n})` : '🗑 Delete');
+				.text(n ? `🗑 ${n}` : '🗑');
 		};
 
 		// Label butang Collapse/Expand all — ikut keadaan tddCollapsed
@@ -200,7 +204,7 @@
 				<td>${tddStatusBadge(d)}</td>
 				<td class="text-center"><strong>${d.packages_count ?? 0}</strong>
 					${d.active_packages
-						? `<div class="text-small" style="color:${C.green}">${d.active_packages} active</div>` : ''}</td>
+						? `<div class="text-small ${toneText(C.green)}">${d.active_packages} active</div>` : ''}</td>
 				<td class="text-center"><strong>${d.sold_pax ?? 0}</strong></td>
 				<td class="text-nowrap text-right">
 					${tddCanWrite ? `<button type="button"
@@ -232,7 +236,7 @@
 		});
 		// Re-sync header checkbox selepas re-render dalaman tmDataTable
 		// (carian/penapis/sort/pagination — event bubble ke $body).
-		$body.on('click input change', '.tm-dt-page, .tm-dt-sortable, .tm-dt-size, .tm-dt-search, .tm-dt-mf, .tm-dt-filter',
+		$body.on('click input change', '.tblk-pager .page-link[data-page], th.tblk-sort[data-key], .tblk-size, .tblk-search, .tblk-mf, .tblk-filter',
 			() => setTimeout(tddSyncSelAll, 0));
 		// Trip → direktori trip; tarikh berlepas → halaman Travel Date.
 		$body.on('click', '.tm-dd-trip', function (e) {
@@ -312,35 +316,39 @@
 			const shown = tddRows.length;
 			tddTotal = parseInt(data?.total, 10) || shown;
 
-			$body.html(`
-				<div class="d-flex flex-wrap gap-2 align-items-center text-muted mb-3">
-					<div class="d-flex gap-2 overflow-auto py-1" id="tm-dd-summary"
-						aria-label="Ringkasan travel dates">${tddSummaryHtml()}</div>
-					<div class="d-flex gap-2 ml-auto">
-						${shown ? `<button type="button"
-							class="btn btn-outline-secondary btn-sm"
-							id="tm-dd-collapse-all">⤡ Collapse all</button>` : ''}
-						${tddCanWrite ? `<button type="button"
-							class="btn btn-primary btn-sm" id="tm-dd-bulk-edit"
-							disabled>✏️ Bulk Edit</button>` : ''}
-						${tddCanDelete ? `<button type="button"
-							class="btn btn-outline-danger btn-sm" id="tm-dd-bulk-del"
-							disabled>🗑 Delete</button>` : ''}
-					</div>
-				</div>
-				${card(12, `📅 TRAVEL DATES <span class="text-muted">(<span id="tm-dd-count">${shown}</span>${tddTotal > shown ? ` / ${tddTotal}` : ''})</span>`, `
-					<div id="tm-dates-dir-dt"></div>`)}
-			`);
+			// v10: susun atur SENARAI RUJUKAN (senarai booking) — tajuk + pill
+			// kiraan → strip ringkasan → toolbar (bulk/collapse di kiri, corak
+			// toolbar rujukan) → kad telefon / jadual desktop → pager; tiada
+			// kad pembungkus.
+			$body.html(`<div id="tm-dates-dir-dt"></div>`);
 
 			// Jadual interaktif kongsi: carian + penapis (status, kategori,
-			// jenis trip, trip) + sortable + pagination dalam card-footer
-			// (footer: true). Baris DIKUMPUL ikut trip — header kumpulan
-			// disisipkan tmDataTable (EXT groupOf).
+			// jenis trip, trip) + sortable + pagination. Baris DIKUMPUL ikut
+			// trip — header kumpulan disisipkan tmDataTable (EXT groupOf).
+			// Kad telefon: kad generik — checkbox pilih di kanan atas kad,
+			// kepala kumpulan = .tblk-group-head (butang lipat kekal
+			// berfungsi, handler delegated).
 			tddDt = tmDataTable('#tm-dates-dir-dt', tddRows, {
-				footer: true,
+				title: '📅 Travel Dates',
+				countId: 'tm-dd-count',
+				persistKey: 'tm-dd-cols',
+				summary: tddSummaryHtml,
+				// Butang atas — diletakkan di KIRI toolbar (bulk), corak
+				// Bulk Edit/Delete senarai rujukan.
+				toolbarLeft: `
+					${shown ? `<button type="button"
+						class="btn btn-default btn-xs" id="tm-dd-collapse-all">⤡ Collapse all</button>` : ''}
+					${tddCanWrite || tddCanDelete ? `
+					<div class="btn-group" role="group" aria-label="Bulk actions">
+						${tddCanWrite ? `<button type="button"
+							class="btn btn-default btn-xs" id="tm-dd-bulk-edit"
+							disabled>✏️ Bulk Edit</button>` : ''}
+						${tddCanDelete ? `<button type="button"
+							class="btn btn-default btn-xs" id="tm-dd-bulk-del" disabled
+							title="Padam tarikh dipilih (+ offer anak)">🗑</button>` : ''}
+					</div>` : ''}`,
 				pageSize: 10,
 				pageSizeOptions: [10, 25, 50, 100],
-				pageSizesLabel: 'Per page',
 				headers: [
 					// EXT {raw} — HTML mentah (checkbox select-all header).
 					{ raw: `<input type="checkbox" id="tm-dd-selall"
@@ -391,6 +399,7 @@
 			tddUpdateButtons();
 			tddUpdateCollapseBtn();
 			tddSyncSelAll();
+			tddRefreshMeta();
 
 			// ── Penapis TRIP: input autocomplete 100% lebar (arahan
 			// pemilik, Nov 2026 — corak sama dgn direktori Package
@@ -399,7 +408,7 @@
 			// tmDataTable), input hanya kulit UI yang lebih baik: senarai
 			// cadangan penuh lebar (nama trip + ID + badge Cruise + bil.
 			// tarikh), navigasi keyboard, butang ✕. ──
-			const $tripSel = $body.find('#tm-dates-dir-dt .tm-dt-mf[data-key="trip"]');
+			const $tripSel = $body.find('#tm-dates-dir-dt .tblk-mf[data-key="trip"]');
 			$tripSel.addClass('d-none');
 			// Satu opsyen per kumpulan trip — susun ikut label; kiraan
 			// tarikh per kumpulan diira sekali.
@@ -432,7 +441,9 @@
 					<div class="dropdown-menu tm-dd-trip-list w-100"
 						role="listbox" aria-label="Trip options"></div>
 				</div>`);
-			$body.find('#tm-dates-dir-dt .tm-dt-toolbar').append($tripWrap);
+			// v10: diletakkan terus di bawah baris penapis (sebelum baris
+			// bulk/kiraan) supaya semua penapis berkelompok.
+			$body.find('#tm-dates-dir-dt .tblk-toolbar .tblk-toolbar-row').before($tripWrap);
 			const $tripInput = $tripWrap.find('.tm-dd-trip-input');
 			const $tripList = $tripWrap.find('.tm-dd-trip-list');
 			const $tripClear = $tripWrap.find('.tm-dd-trip-clear');

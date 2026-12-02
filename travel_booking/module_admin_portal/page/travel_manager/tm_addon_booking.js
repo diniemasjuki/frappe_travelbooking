@@ -11,21 +11,27 @@
 // ringkasan nilai per currency.
 // Klik Booking No → Booking Info (L3) di route booking-group/<BK>.
 //
+// [v10 Nov 2026] Susun atur SENARAI RUJUKAN (senarai booking): tajuk +
+// pill kiraan → strip ringkasan (.tblk-summary) → toolbar → kad telefon
+// (<992px, kad generik tmDataTable) / jadual desktop (≥992px) → pager.
+// Tiada kad pembungkus; badge & teks berwarna guna komponen/utiliti stok
+// Frappe (.es-badge, .text-ink-*) — tiada warna heks/style inline.
+//
 // Di-include ke dalam scope IIFE page oleh render_include (concatenation)
-// — kongsi closure $body/breadcrumb/esc/badge/C/card/tmDataTable/webFmt*
-// dengan fail seksyen lain. Backend: get_all_addons (manage_trip_booking,
-// helper `mtb` kongsi tm_shared).
+// — kongsi closure $body/breadcrumb/esc/badge/C/tmDataTable/summaryStrip/
+// countPillText/webFmt* dengan fail seksyen lain. Backend: get_all_addons
+// (manage_trip_booking, helper `mtb` kongsi tm_shared).
 
-/* ══════════════════════════════════════════════════════════════════════
-   SEKSYEN: ADDON BOOKING — SENARAI FLAT (tm_addon_booking.js)
-   ══════════════════════════════════════════════════════════════════════ */
+	/* ══════════════════════════════════════════════════════════════════════
+	   SEKSYEN: ADDON BOOKING — SENARAI FLAT (tm_addon_booking.js)
+	   ══════════════════════════════════════════════════════════════════════ */
 
 	// ── Keadaan seksyen ──
 	let abkRows = [];        // baris senarai terkini
 	let abkDt = null;        // instance tmDataTable
 	let abkTotal = 0;        // jumlah rekod server (amaran cap & strip)
 
-	// Warna badge status (cermin ADDON_STATUS_COLORS BookingManagement &
+	// Tona badge status (cermin ADDON_STATUS_COLORS BookingManagement &
 	// PAYMENT_STATUS_COLORS pakej booking list).
 	const ABK_STATUS_COLORS = {
 		'Pending': C.orange, 'Confirmed': C.green, 'Cancelled': C.red,
@@ -39,7 +45,8 @@
 		? badge(label, colors[label])
 		: (label ? `<span class="text-muted">${esc(label)}</span>` : '<span class="text-muted">—</span>');
 
-	// ── Strip ringkasan — kiraan daripada baris SEMASA (hasil carian) ──
+	// ── Strip ringkasan (kotak .tblk-summary — summaryStrip kongsi) — kiraan
+	// daripada baris SEMASA (hasil carian); dipanggil semula setiap render.
 	const abkSummaryHtml = () => {
 		const shown = abkRows.length;
 		const truncated = abkTotal > shown;
@@ -48,19 +55,18 @@
 			const cur = r.currency || 'MYR';
 			perCur[cur] = (perCur[cur] || 0) + (r.total_amount || 0);
 		});
-		const amtChips = Object.entries(perCur).map(([cur, amt]) =>
-			`<span class="text-nowrap"><strong>${esc(cur)} ${fmtNum(amt)}</strong></span>`);
 		const pending = abkRows.filter((r) => (r.status || '') === 'Pending').length;
-		return `
-			<span class="text-nowrap"><strong class="text-body">${shown}</strong> order${truncated ? ` daripada <strong>${abkTotal}</strong>` : ''}</span>
-			${amtChips.map((c) => `<span class="text-nowrap">${c} nilai</span>`).join('')}
-			<span class="text-nowrap" style="color:${C.orange}"><strong>${pending}</strong> pending</span>
-			${truncated ? `<span class="text-nowrap" style="color:${C.orange}">⚠ paparan terhad ${shown} (cap 1000) — gunakan carian</span>` : ''}`;
+		return summaryStrip([
+			{ label: 'Order', value: truncated ? `${shown} / ${abkTotal}` : shown },
+			...Object.entries(perCur).map(([cur, amt]) => ({ label: `Nilai ${cur}`, value: fmtNum(amt) })),
+			{ label: 'Pending', value: pending, tone: C.orange },
+			...(truncated ? [{ value: `⚠ Paparan terhad ${shown} (cap 1000) — gunakan carian`,
+				tone: C.orange }] : []),
+		]);
 	};
-	const abkRefreshMeta = () => {
-		$body.find('#tm-abk-summary').html(abkSummaryHtml());
-		$body.find('#tm-abk-count').text(abkRows.length);
-	};
+	// Kiraan tajuk — pill "25" atau "25 / 120" (paparan terhad cap server).
+	const abkSyncCount = () => $body.find('#tm-abk-count')
+		.text(countPillText(abkRows.length, abkTotal));
 
 	// ── Baris jadual ──
 	const abkRowHtml = (r) => `
@@ -93,10 +99,11 @@
 			<td class="text-nowrap">${esc(r.creation ? webFmtDate(r.creation) : '—')}</td>
 		</tr>`;
 
-	// Handler delegated (SEKALI sahaja — corak tm_customer).
+	// Handler delegated (SEKALI sahaja — corak tm_customer). Pautan Booking No
+	// wujud sama pada jadual & kad telefon.
 	$body.on('click', '.tm-abk-bklink', function (e) {
 		e.stopPropagation();
-		const bk = $(this).closest('.tm-abk-row').data('booking');
+		const bk = $(this).closest('[data-booking]').data('booking');
 		if (bk) frappe.set_route('travel-manager', 'booking-group', bk);
 	});
 
@@ -110,20 +117,16 @@
 		abkTotal = parseInt(data?.count, 10) || abkRows.length;
 		abkDt = null;
 
-		$body.html(`
-			<div class="d-flex flex-wrap gap-2 overflow-auto py-1 text-muted mb-3"
-				id="tm-abk-summary" aria-label="Ringkasan addon booking">${abkSummaryHtml()}</div>
-			${card(12, `🎁 ADDON BOOKING <span class="text-muted">(<span id="tm-abk-count">${abkRows.length}</span>${abkTotal > abkRows.length ? ` / ${abkTotal}` : ''})</span>`, `
-				<div id="tm-abk-dt"></div>`)}
-		`);
+		$body.html(`<div id="tm-abk-dt"></div>`);
 
 		// Jadual interaktif kongsi + EXT (corak direktori Customer):
 		//   serverSearch — carian di server; persistKey — column toggle.
 		abkDt = tmDataTable('#tm-abk-dt', abkRows, {
-			footer: true,
+			title: '🎁 Addon Booking',
+			countId: 'tm-abk-count',
+			summary: abkSummaryHtml,
 			pageSize: 25,
 			pageSizeOptions: [10, 25, 50, 100],
-			pageSizesLabel: 'Per page',
 			headers: [
 				'Order', 'Booking No', 'Customer', 'Travel Date / Offer',
 				'Status', 'Payment', { text: 'Nilai', cls: 'text-right' },
@@ -135,7 +138,7 @@
 				.then((res) => {
 					abkRows = (res?.addons || []).slice();
 					abkTotal = parseInt(res?.count, 10) || abkRows.length;
-					abkRefreshMeta();
+					abkSyncCount();
 					return abkRows;
 				}),
 			persistKey: 'tm-abk-cols',
@@ -158,4 +161,5 @@
 				{ key: 'created', val: (r) => r.creation || '' },
 			],
 		});
+		abkSyncCount();
 	}

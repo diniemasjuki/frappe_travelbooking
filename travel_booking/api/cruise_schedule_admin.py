@@ -326,22 +326,13 @@ def save_cruise_schedule(values: str) -> dict:
 # PADAM
 # ══════════════════════════════════════════════
 
-@frappe.whitelist()
-def delete_cruise_schedule(schedule: str) -> dict:
-	"""Padam Trip Cruise Schedule SELEPAS semakan dependensi.
-
-	DISEKAT bila schedule masih dipakai oleh mana-mana:
-	  • Booking Reservation AKTIF (bukan Cancelled)
-	  • Travel Date (pautan cruise_schedule)
-	  • Package Offer (kongsi inventori kabin schedule ini)
-	  • Rooming Aroya (rooming atas sailing ini)
-	Message menyenaraikan kiraan supaya admin tahu apa perlu
-	diselesaikan dahulu.
-	"""
-	_require_delete()
-
+def _schedule_delete_block_reason(schedule: str) -> str | None:
+	"""Sebab Trip Cruise Schedule TIDAK boleh dipadam (None = selamat
+	dipadam) — guard kongsi delete_cruise_schedule (throw) &
+	bulk_delete_schedules (skip + sebab): rekod wujud & tiada rujukan
+	(reservasi aktif / travel date / package offer / rooming)."""
 	if not schedule or not frappe.db.exists("Trip Cruise Schedule", schedule):
-		frappe.throw(_("Cruise Schedule {0} not found").format(schedule), frappe.DoesNotExistError)
+		return _("Cruise Schedule {0} not found").format(schedule)
 
 	blocked = []
 	reservations = frappe.db.count(
@@ -368,13 +359,171 @@ def delete_cruise_schedule(schedule: str) -> dict:
 		blocked.append(_("{0} rooming record(s)").format(rooming))
 
 	if blocked:
-		frappe.throw(
-			_("Cannot delete cruise schedule {0} — still referenced by: {1}. "
-				"Unlink or resolve these records first.").format(
-				schedule, "; ".join(blocked)),
-			title=_("Schedule In Use"),
-		)
+		return _("Cannot delete cruise schedule {0} — still referenced by: "
+			"{1}. Unlink or resolve these records first.").format(
+			schedule, "; ".join(blocked))
+	return None
+
+
+@frappe.whitelist()
+def delete_cruise_schedule(schedule: str) -> dict:
+	"""Padam Trip Cruise Schedule SELEPAS semakan dependensi.
+
+	DISEKAT bila schedule masih dipakai oleh mana-mana:
+	  • Booking Reservation AKTIF (bukan Cancelled)
+	  • Travel Date (pautan cruise_schedule)
+	  • Package Offer (kongsi inventori kabin schedule ini)
+	  • Rooming Aroya (rooming atas sailing ini)
+	Message menyenaraikan kiraan supaya admin tahu apa perlu
+	diselesaikan dahulu.
+	"""
+	_require_delete()
+
+	reason = _schedule_delete_block_reason(schedule)
+	if reason:
+		frappe.throw(reason, title=_("Schedule In Use"))
 
 	frappe.delete_doc("Trip Cruise Schedule", schedule)
 
 	return {"deleted": schedule}
+
+
+# ══════════════════════════════════════════════
+# SENARAI CRUISE SCHEDULE — bulk (halaman Cruise Schedule, Dec 2026)
+# ══════════════════════════════════════════════
+
+# Medan yang boleh di-bulk edit pada senarai Trip Cruise Schedule — mirror
+# TRIP_BULK_EDIT_FIELDS (package_admin). sail_start/sail_end SENGAJA tidak
+# ditawarkan: tarikh mempengaruhi schedule_code, durasi & auto-status —
+# diubah melalui dialog ✏️ per baris (doc.save penuh). ship_code juga
+# tidak (bahagian naming series rekod).
+SCHEDULE_BULK_EDIT_FIELDS = {"status", "currency", "ship_name",
+							 "cruise_line_company"}
+
+# Status boleh-jual — cermin validate() doctype Trip Cruise Schedule
+# (transisi MASUK senarai ini mesti ada ≥1 Package Offer aktif).
+_SCHEDULE_SELLABLE = ("Active", "Running", "Sailing", "Full", "Closed")
+
+
+def _parse_bulk_schedule_names(names: "list | str") -> list:
+	"""Terima list atau JSON string — dedupe kekalkan susunan (mirror
+	_parse_bulk_names package_admin)."""
+	if isinstance(names, str):
+		try:
+			names = json.loads(names)
+		except ValueError:
+			frappe.throw(_("Invalid schedules payload"))
+	return list(dict.fromkeys(n for n in (names or []) if n))
+
+
+def _validate_bulk_schedule_value(field: str, value: str) -> str:
+	"""Semak nilai bulk mengikut medan — status mesti opsyen sah doctype;
+	currency & cruise line mesti wujud; ship_name diterima apa adanya
+	(tak kosong)."""
+	if field == "status":
+		if value not in ("Pending Review", "Active", "Running", "Sailing",
+						 "Full", "Closed", "Completed", "Cancelled"):
+			frappe.throw(_("Invalid schedule status."))
+	elif field == "currency":
+		if not frappe.db.exists("Currency", value):
+			frappe.throw(_("Unknown currency {0}.").format(value))
+	elif field == "cruise_line_company":
+		if value and not frappe.db.exists("Trip Organizer", value):
+			frappe.throw(_("Unknown Trip Organizer {0}.").format(value))
+	return value
+
+
+@frappe.whitelist()
+def bulk_update_schedules(schedules: "list | str" = None, field: str = "",
+						  value: str = "") -> dict:
+	"""Bulk kemaskini medan pilihan user pada senarai Trip Cruise Schedule
+	(halaman Cruise Schedule) — mirror bulk_update_trips (package_admin).
+
+	`field` mesti key dalam SCHEDULE_BULK_EDIT_FIELDS. Setiap schedule
+	diproses berasingan — kegagalan satu TIDAK menghentikan yang lain;
+	rekod tidak wujud dilangkau; nilai kosong DITOLAK. Nilai disimpan
+	melalui frappe.db.set_value dengan update_modified=False (medan
+	terpilih tidak mempengaruhi schedule_code/durasi). Rule doctype
+	"status boleh-jual mesti ada offer aktif" dihormati PER REKOD semasa
+	transisi masuk senarai boleh-jual — guard gagal dilaporkan sebagai
+	skipped (+ sebab). Pulangkan ringkasan updated / skipped / failed."""
+	_require_write()
+	if (field or "").strip() not in SCHEDULE_BULK_EDIT_FIELDS:
+		frappe.throw(_("Invalid field: {0}").format(field))
+	field = field.strip()
+	value = "" if value is None else str(value).strip()
+	if not value:
+		frappe.throw(_("Please enter a value to apply"))
+	_validate_bulk_schedule_value(field, value)
+	names = _parse_bulk_schedule_names(schedules)
+	if not names:
+		frappe.throw(_("No schedules selected"))
+
+	status_transition = field == "status" and value in _SCHEDULE_SELLABLE
+
+	updated, skipped, failed = [], [], []
+	for name in names:
+		if not frappe.db.exists("Trip Cruise Schedule", name):
+			skipped.append({"name": name, "reason": "no Trip Cruise Schedule record"})
+			continue
+		try:
+			current = frappe.db.get_value("Trip Cruise Schedule", name, field)
+			if str(current or "") == value:
+				updated.append(name)  # nilai sudah sama — tiada penulisan
+				continue
+			# Rule doctype (validate) — dihormati di sini kerana
+			# db.set_value melangkau validate: transisi MASUK senarai
+			# boleh-jual mesti ada ≥1 Package Offer aktif dipaut.
+			if status_transition and str(current or "") not in _SCHEDULE_SELLABLE \
+					and not frappe.db.exists("Package Offer", {
+						"cruise_schedule": name, "status_editorial": "Active"}):
+				skipped.append({"name": name, "reason": _(
+					"sellable status requires an active Package Offer "
+					"linked to this schedule")})
+				continue
+			frappe.db.set_value("Trip Cruise Schedule", name, {field: value},
+								update_modified=False)
+			updated.append(name)
+		except Exception as e:
+			failed.append({"name": name, "reason": str(e)[:120]})
+
+	return {"updated": updated, "skipped": skipped, "failed": failed,
+			"doctype": "Trip Cruise Schedule", "fieldname": field,
+			"value": value}
+
+
+@frappe.whitelist()
+def bulk_delete_schedules(schedules: "list | str" = None) -> dict:
+	"""Bulk padam senarai Trip Cruise Schedule (halaman Cruise Schedule) —
+	butang trash sebelah Bulk Edit. Tour Manager / System Manager sahaja.
+	Setiap schedule diproses berasingan (savepoint — padam gagal tidak
+	meninggalkan separuh padam) dengan guard sama dgn delete_cruise_schedule
+	(_schedule_delete_block_reason: rekod wujud, tiada rujukan reservasi/
+	tarikh/offer/rooming) — guard gagal dilaporkan sebagai skipped
+	(+ sebab). Dilaporkan: deleted / skipped / failed."""
+	_require_delete()
+	names = _parse_bulk_schedule_names(schedules)
+	if not names:
+		frappe.throw(_("No schedules selected"))
+
+	deleted, skipped, failed = [], [], []
+	for name in names:
+		reason = _schedule_delete_block_reason(name)
+		if reason:
+			skipped.append({"name": name, "reason": reason})
+			continue
+		# Savepoint per rekod — nama savepoint mesti identifier SQL sah
+		# (nama schedule mengandungi noktah/dsbg. — sanitasi penuh).
+		sp = "bulk_del_cs_" + "".join(c if c.isalnum() else "_" for c in name)
+		frappe.db.savepoint(sp)
+		try:
+			frappe.delete_doc("Trip Cruise Schedule", name)
+			deleted.append(name)
+		except Exception as e:
+			frappe.db.rollback(save_point=sp)
+			failed.append({"name": name, "reason": str(e)[:120]})
+
+	frappe.logger("travel_booking").info({
+		"action": "bulk_delete_schedules", "deleted": deleted,
+		"skipped": skipped, "failed": failed})
+	return {"deleted": deleted, "skipped": skipped, "failed": failed}

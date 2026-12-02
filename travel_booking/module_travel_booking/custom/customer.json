@@ -1,0 +1,23 @@
+{
+ "custom_fields": [
+  {
+   "allow_copy": 0,
+   "depends_on": null,
+   "description": "PIC dalaman (Sales Person) pemilik akaun customer ini — di-stamp automatik daripada booking pertama yang beratribusi (first-writer-wins); boleh diubah manual oleh admin. Rujuk travel_booking atribusi salesperson (SO.sales_team).",
+   "fieldname": "custom_sales_person",
+   "fieldtype": "Link",
+   "hidden": 0,
+   "in_standard_filter": 1,
+   "label": "Internal PIC (Sales Person)",
+   "options": "Sales Person",
+   "read_only": 0,
+   "dt": "Customer",
+   "insert_after": "territory"
+  }
+ ],
+ "custom_perms": [],
+ "doctype": "Customer",
+ "links": [],
+ "property_setters": [],
+ "sync_on_migrate": 1
+}

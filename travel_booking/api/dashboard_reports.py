@@ -53,13 +53,15 @@ def get_kpi_data(from_date: str = None, to_date: str = None) -> dict:
 		if not to_date:
 			to_date = str(today)
 
-		# Total Revenue from Payment Entries
+		# Total Revenue from Payment Entries — jumlah allocated per rujukan
+		# SO (child table `tabPayment Entry Reference`; parent PE TIADA kolum
+		# reference_name — join lama `pe.reference_name` sentiasa kosong).
 		revenue_data = frappe.db.sql("""
-			SELECT COALESCE(SUM(pe.paid_amount), 0) as total
+			SELECT COALESCE(SUM(per.allocated_amount), 0) as total
 			FROM `tabPayment Entry` pe
-			INNER JOIN `tabSales Order` so ON so.name = pe.reference_name 
-				AND pe.reference_doctype = 'Sales Order'
-			WHERE pe.docstatus = 1 
+			INNER JOIN `tabPayment Entry Reference` per
+				ON per.parent = pe.name AND per.reference_doctype = 'Sales Order'
+			WHERE pe.docstatus = 1
 				AND pe.payment_type = 'Receive'
 				AND DATE(pe.creation) BETWEEN %s AND %s
 		""", (from_date, to_date), as_dict=True)
@@ -71,11 +73,11 @@ def get_kpi_data(from_date: str = None, to_date: str = None) -> dict:
 		prev_to = from_date
 		
 		prev_revenue_data = frappe.db.sql("""
-			SELECT COALESCE(SUM(pe.paid_amount), 0) as total
+			SELECT COALESCE(SUM(per.allocated_amount), 0) as total
 			FROM `tabPayment Entry` pe
-			INNER JOIN `tabSales Order` so ON so.name = pe.reference_name 
-				AND pe.reference_doctype = 'Sales Order'
-			WHERE pe.docstatus = 1 
+			INNER JOIN `tabPayment Entry Reference` per
+				ON per.parent = pe.name AND per.reference_doctype = 'Sales Order'
+			WHERE pe.docstatus = 1
 				AND pe.payment_type = 'Receive'
 				AND DATE(pe.creation) BETWEEN %s AND %s
 		""", (prev_from, prev_to), as_dict=True)
@@ -313,15 +315,15 @@ def get_monthly_revenue(from_date: str = None, to_date: str = None) -> list:
 		to_date = to_date or str(today)
 
 		monthly = frappe.db.sql("""
-			SELECT DATE_FORMAT(creation, '%%Y-%%m') as month, 
-				COALESCE(SUM(paid_amount), 0) as revenue
+			SELECT DATE_FORMAT(pe.creation, '%%Y-%%m') as month,
+				COALESCE(SUM(per.allocated_amount), 0) as revenue
 			FROM `tabPayment Entry` pe
-			INNER JOIN `tabSales Order` so ON so.name = pe.reference_name 
-				AND pe.reference_doctype = 'Sales Order'
-			WHERE pe.docstatus = 1 
+			INNER JOIN `tabPayment Entry Reference` per
+				ON per.parent = pe.name AND per.reference_doctype = 'Sales Order'
+			WHERE pe.docstatus = 1
 				AND pe.payment_type = 'Receive'
-				AND creation BETWEEN %s AND %s
-			GROUP BY DATE_FORMAT(creation, '%%Y-%%m')
+				AND pe.creation BETWEEN %s AND %s
+			GROUP BY DATE_FORMAT(pe.creation, '%%Y-%%m')
 			ORDER BY month ASC
 		""", (from_date, to_date), as_dict=True)
 
@@ -335,7 +337,11 @@ def get_monthly_revenue(from_date: str = None, to_date: str = None) -> list:
 @frappe.whitelist()
 def get_revenue_by_source(from_date: str = None, to_date: str = None) -> list:
 	"""
-	Get revenue by payment source/type.
+	Get revenue by payment source — aggregator SEBENAR (bukan mock):
+	Received Payment Entry di-group ikut checkout_method Booking yang
+	dibiayai (Online Payment / Manual Transfer / ...), melalui rujukan
+	SO pada child table `tabPayment Entry Reference` → registri
+	Booking.sales_orders. PE tanpa link booking masuk bucket 'Unlinked'.
 	"""
 	_require_dashboard_access()
 	try:
@@ -343,17 +349,89 @@ def get_revenue_by_source(from_date: str = None, to_date: str = None) -> list:
 		from_date = from_date or str(today - timedelta(days=30))
 		to_date = to_date or str(today)
 
-		sources = [
-			{'source': 'Stripe Online', 'amount': 25000},
-			{'source': 'Bank Transfer', 'amount': 15000},
-			{'source': 'Pay Later', 'amount': 8000},
-			{'source': 'Other', 'amount': 2000},
-		]
+		sources = frappe.db.sql("""
+			SELECT COALESCE(NULLIF(b.checkout_method, ''), 'Unlinked') as source,
+				COALESCE(SUM(per.allocated_amount), 0) as amount,
+				COUNT(DISTINCT b.name) as bookings
+			FROM `tabPayment Entry` pe
+			INNER JOIN `tabPayment Entry Reference` per
+				ON per.parent = pe.name AND per.reference_doctype = 'Sales Order'
+			LEFT JOIN `tabBooking Sales Order` bso
+				ON bso.sales_order = per.reference_name AND bso.parenttype = 'Booking'
+			LEFT JOIN `tabBooking` b ON b.name = bso.parent
+			WHERE pe.docstatus = 1
+				AND pe.payment_type = 'Receive'
+				AND pe.posting_date BETWEEN %s AND %s
+			GROUP BY source
+			ORDER BY amount DESC
+		""", (from_date, to_date), as_dict=True)
 
 		return sources
 
 	except Exception as e:
 		frappe.log_error(frappe.get_traceback(), 'Dashboard: Source Error')
+		return []
+
+
+@frappe.whitelist()
+def get_sales_person_performance(from_date: str = None, to_date: str = None) -> list:
+	"""
+	Prestasi per Sales Person — sumber: SO.sales_team (ERPNext standard).
+	attributed_amount = bahagian allocated per salesperson (team yang sama
+	menjual bersama dikongsi ikut nisbah allocated_percentage, selari
+	laporan ERPNext 'Sales Person-wise Transaction Summary').
+	bookings/sales_orders = kiraan DISTINCT dokumen yang menyentuh
+	salesperson tu dalam tempoh. customers_owned = Customer yang di-pegang
+	(Customer.custom_sales_person — PIC dalaman, rujuk atribusi
+	_confirm_booking_impl).
+	"""
+	_require_dashboard_access()
+	try:
+		today = frappe.utils.getdate()
+		from_date = from_date or str(today - timedelta(days=90))
+		to_date = to_date or str(today)
+
+		rows = frappe.db.sql("""
+			SELECT
+				sp.name AS sales_person,
+				sp.sales_person_name,
+				COUNT(DISTINCT so.name) AS sales_orders,
+				COUNT(DISTINCT b.name) AS bookings,
+				COALESCE(SUM(
+					CASE WHEN so.name IS NOT NULL THEN st.allocated_amount
+					     ELSE 0 END
+				), 0) AS attributed_amount
+			FROM `tabSales Person` sp
+			LEFT JOIN `tabSales Team` st
+				ON st.sales_person = sp.name AND st.parenttype = 'Sales Order'
+			LEFT JOIN `tabSales Order` so
+				ON so.name = st.parent AND so.docstatus = 1
+				AND so.transaction_date BETWEEN %s AND %s
+			LEFT JOIN `tabBooking Sales Order` bso
+				ON bso.sales_order = so.name AND bso.parenttype = 'Booking'
+			LEFT JOIN `tabBooking` b ON b.name = bso.parent
+			WHERE sp.enabled = 1 AND sp.is_group = 0
+			GROUP BY sp.name, sp.sales_person_name
+			ORDER BY attributed_amount DESC
+		""", (from_date, to_date), as_dict=True)
+
+		# Customer di-pegang (PIC dalaman) — feature-detect field custom
+		# (custom/customer.json) supaya endpoint tidak gagal sebelum migrate.
+		owned = {}
+		if frappe.get_meta("Customer").has_field("custom_sales_person"):
+			owned = {r.pic: r.cnt for r in frappe.db.sql("""
+				SELECT custom_sales_person AS pic, COUNT(*) AS cnt
+				FROM `tabCustomer`
+				WHERE custom_sales_person IS NOT NULL AND custom_sales_person != ''
+				GROUP BY custom_sales_person
+			""", as_dict=True)}
+		for r in rows:
+			r["customers_owned"] = owned.get(r.sales_person, 0)
+
+		return rows
+
+	except Exception as e:
+		frappe.log_error(frappe.get_traceback(), 'Dashboard: Sales Person Error')
 		return []
 
 

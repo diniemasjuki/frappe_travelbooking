@@ -30,6 +30,7 @@ from travel_booking.api.so_helpers import (
     _link_booking_sales_order,
     _resolve_so_currency_and_rate,
     _create_manual_payment_entry,
+    sales_team_rows_for_booking,
 )
 from travel_booking.utils.upload_normalize import _decode_and_normalize_upload
 
@@ -874,6 +875,11 @@ def _create_addon_order(booking, validated_lines, payment_method="Online Payment
         })
         order.insert(ignore_permissions=True)
 
+        # Atribusi salesperson diwarisi dari SO utama booking (atau derive
+        # dari booked_by staf) — order tambahan mesti membawa salesperson
+        # yang sama supaya prestasi jualan tidak hilang pada addon &
+        # invois-nya (rujuk sales_team_rows_for_booking).
+        _addon_sales_team = sales_team_rows_for_booking(booking.name)
         so = frappe.get_doc({
             "doctype":               "Sales Order",
             "customer":              booking.customer,
@@ -890,6 +896,7 @@ def _create_addon_order(booking, validated_lines, payment_method="Online Payment
             "conversion_rate":       conversion_rate,
             "disable_rounded_total": 1,
             "sales_partner":         addon_sales_partner,
+            **({"sales_team": _addon_sales_team} if _addon_sales_team else {}),
         })
         so.insert(ignore_permissions=True)
         so.flags.ignore_permissions = True

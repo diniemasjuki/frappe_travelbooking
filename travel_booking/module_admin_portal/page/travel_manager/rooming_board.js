@@ -104,6 +104,7 @@
 				<button type="button" class="btn btn-secondary btn-sm mba-rb-open" data-arrange-rooming="1">
 					${__('Rooming Board')}</button>
 			</div>
+			${it.batch ? pairing_card_html(key) : ''}
 			<div class="mba-rooms-slot"></div>
 			${showing_footer(rm, __('rooms'), 'rm')}`);
 

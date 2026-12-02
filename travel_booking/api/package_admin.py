@@ -71,13 +71,29 @@ def delete_trip_archive(trip: str) -> dict:
 	if not (_MANAGER_ONLY & set(frappe.get_roles())):
 		frappe.throw(_("Only Tour Manager / System Manager can delete a trip."),
 					frappe.PermissionError)
-	if not frappe.db.exists("Trip", trip):
-		frappe.throw(_("Trip {0} not found.").format(trip), frappe.DoesNotExistError)
 
-	# ── Guard 1: booking aktif (semua saluran rujukan) ──
-	# [Nov 2026 — PURGE Travel Package] cabuan guard legacy
-	# b.travel_package dibuang — booking kini rujuk trip_date (legacy
-	# TGD) / package_offer sahaja.
+	reason = _trip_delete_block_reason(trip)
+	if reason:
+		frappe.throw(reason)
+
+	deleted = _delete_trip_chain(trip)
+	frappe.db.commit()
+
+	frappe.logger("travel_booking").info({
+		"action": "delete_trip_archive", "trip": trip, **deleted})
+	return {"status": "ok", "trip": trip, "deleted": deleted}
+
+
+def _trip_delete_block_reason(trip: str) -> str | None:
+	"""Sebab Trip TIDAK boleh dipadam (None = selamat dipadam) — guard
+	kongsi delete_trip_archive (throw) & bulk_delete_trips (skip + sebab):
+	rekod wujud, tiada booking aktif merujuk trip & tiada offer dengan
+	jualan live."""
+	if not frappe.db.exists("Trip", trip):
+		return _("Trip {0} not found.").format(trip)
+
+	# Guard 1: booking aktif (semua saluran rujukan) — [Nov 2026 — PURGE
+	# Travel Package] booking rujuk trip_date (legacy TGD) / package_offer.
 	booked = frappe.db.sql("""
 		SELECT DISTINCT b.name FROM `tabBooking` b
 		WHERE b.status NOT IN ('Cancelled', 'Abandoned')
@@ -91,12 +107,12 @@ def delete_trip_archive(trip: str) -> dict:
 		LIMIT 1
 	""", {"trip": trip})
 	if booked:
-		frappe.throw(_(
+		return _(
 			"Trip {0} cannot be deleted: booking {1} is still active. "
-			"Cancel the bookings first.").format(trip, booked[0][0]))
+			"Cancel the bookings first.").format(trip, booked[0][0])
 
-	# ── Guard 2: offer dengan jualan ──
-	# [Nov 2026] jualan dikira live daripada Booking (bukan kaunter offer).
+	# Guard 2: offer dengan jualan — [Nov 2026] jualan dikira live
+	# daripada Booking (bukan kaunter offer).
 	sold = frappe.db.sql("""
 		SELECT o.name FROM `tabPackage Offer` o
 		JOIN `tabTravel Date` td ON td.name = o.travel_date
@@ -107,11 +123,17 @@ def delete_trip_archive(trip: str) -> dict:
 		LIMIT 1
 	""", {"trip": trip})
 	if sold:
-		frappe.throw(_(
+		return _(
 			"Trip {0} cannot be deleted: offer {1} has sold pax. "
-			"Resolve the sales first.").format(trip, sold[0][0]))
+			"Resolve the sales first.").format(trip, sold[0][0])
+	return None
 
-	# ── Kira apa yang akan dipadam (untuk mesej + log) ──
+
+def _delete_trip_chain(trip: str) -> dict:
+	"""Padam trip + seluruh rantaian produknya (offers → travel dates →
+	flight arrangements → Trip itu sendiri) & pulangkan kiraan — kongsi
+	delete_trip_archive & bulk_delete_trips. PEMANGGIL yang commit /
+	rollback (bulk guna savepoint per rekod)."""
 	td_names = frappe.get_all("Travel Date", filters={"trip": trip}, pluck="name")
 	offer_names = []
 	if td_names:
@@ -121,28 +143,20 @@ def delete_trip_archive(trip: str) -> dict:
 		filters={"trip": trip}, pluck="name")
 
 	deleted = {"travel_dates": 0, "offers": 0, "flight_arrangements": 0}
-	try:
-		for name in offer_names:
-			frappe.delete_doc("Package Offer", name,
-							  ignore_permissions=True, force=True)
-			deleted["offers"] += 1
-		for name in td_names:
-			frappe.delete_doc("Travel Date", name,
-							  ignore_permissions=True, force=True)
-			deleted["travel_dates"] += 1
-		for name in fa_names:
-			frappe.delete_doc("Flight Arrangement", name,
-							  ignore_permissions=True, force=True)
-			deleted["flight_arrangements"] += 1
-		frappe.delete_doc("Trip", trip, ignore_permissions=True, force=True)
-		frappe.db.commit()
-	except Exception:
-		frappe.db.rollback()
-		raise
-
-	frappe.logger("travel_booking").info({
-		"action": "delete_trip_archive", "trip": trip, **deleted})
-	return {"status": "ok", "trip": trip, "deleted": deleted}
+	for name in offer_names:
+		frappe.delete_doc("Package Offer", name,
+						  ignore_permissions=True, force=True)
+		deleted["offers"] += 1
+	for name in td_names:
+		frappe.delete_doc("Travel Date", name,
+						  ignore_permissions=True, force=True)
+		deleted["travel_dates"] += 1
+	for name in fa_names:
+		frappe.delete_doc("Flight Arrangement", name,
+						  ignore_permissions=True, force=True)
+		deleted["flight_arrangements"] += 1
+	frappe.delete_doc("Trip", trip, ignore_permissions=True, force=True)
+	return deleted
 
 
 def _date_delete_block_reason(date: str) -> str | None:
@@ -1689,6 +1703,126 @@ def bulk_delete_dates(dates: "list | str" = None) -> dict:
 		"offers_deleted": offers_deleted, "skipped": skipped,
 		"failed": failed})
 	return {"deleted": deleted, "offers_deleted": offers_deleted,
+			"skipped": skipped, "failed": failed}
+
+
+# ══════════════════════════════════════════════
+# TRIP LIST — bulk (halaman Trip, Dec 2026)
+# ══════════════════════════════════════════════
+
+# Medan yang boleh di-bulk edit pada senarai Trip — mirror
+# DATE_BULK_EDIT_FIELDS. trip_name/organizer SENGAJA tidak ditawarkan:
+# identiti trip diubah melalui wizard/halaman trip; senarai hanya medan
+# pentadbiran (status editorial + flag web).
+TRIP_BULK_EDIT_FIELDS = {"status", "published", "featured_trip"}
+
+
+def _validate_bulk_trip_value(field: str, value: str) -> str:
+	"""Semak nilai bulk mengikut medan — mirror _validate_bulk_date_value:
+	status disemak ikut opsyen doctype Trip & di-gate Tour Manager
+	(_gate_status_change — SEKALI utk seluruh batch); flag Check
+	(published/featured_trip) mesti "0"/"1"."""
+	if field == "status":
+		if value not in ("Pending Review", "Active", "Completed", "Cancelled"):
+			frappe.throw(_("Invalid trip status."))
+		_gate_status_change(value)
+	elif field in ("published", "featured_trip"):
+		if value not in ("0", "1"):
+			frappe.throw(_("Value for {0} must be 0 or 1.").format(field))
+	return value
+
+
+@frappe.whitelist()
+def bulk_update_trips(trips: "list | str" = None, field: str = "",
+					  value: str = "") -> dict:
+	"""Bulk kemaskini medan pilihan user pada senarai Trip (halaman Trip,
+	Travel Manager) — mirror bulk_update_dates.
+
+	`field` mesti key dalam TRIP_BULK_EDIT_FIELDS. Setiap trip diproses
+	berasingan — kegagalan satu TIDAK menghentikan yang lain; rekod tidak
+	wujud dilangkau; nilai kosong DITOLAK. Nilai disimpan melalui
+	frappe.db.set_value dengan update_modified=False (status/flag tidak
+	memerlukan validate penuh). Pulangkan ringkasan updated / skipped /
+	failed (+ sebab) utk kemaskini cache klien."""
+	_require_product_admin()
+	if (field or "").strip() not in TRIP_BULK_EDIT_FIELDS:
+		frappe.throw(_("Invalid field: {0}").format(field))
+	field = field.strip()
+	value = "" if value is None else str(value).strip()
+	if not value:
+		frappe.throw(_("Please enter a value to apply"))
+	_validate_bulk_trip_value(field, value)
+	names = _parse_bulk_names(trips)
+	if not names:
+		frappe.throw(_("No trips selected"))
+
+	is_check = field in ("published", "featured_trip")
+	new_value = cint(value) if is_check else value
+
+	updated, skipped, failed = [], [], []
+	for name in names:
+		if not frappe.db.exists("Trip", name):
+			skipped.append({"name": name, "reason": "no Trip record"})
+			continue
+		try:
+			current = frappe.db.get_value("Trip", name, field)
+			same = (int(current or 0) == new_value if is_check
+					else str(current or "") == value)
+			if same:
+				updated.append(name)  # nilai sudah sama — tiada penulisan
+				continue
+			frappe.db.set_value("Trip", name, {field: new_value},
+								update_modified=False)
+			updated.append(name)
+		except Exception as e:
+			failed.append({"name": name, "reason": str(e)[:120]})
+
+	return {"updated": updated, "skipped": skipped, "failed": failed,
+			"doctype": "Trip", "fieldname": field, "value": new_value}
+
+
+@frappe.whitelist()
+def bulk_delete_trips(trips: "list | str" = None) -> dict:
+	"""Bulk padam senarai Trip + seluruh rantaian produk masing-masing
+	(halaman Trip) — butang trash sebelah Bulk Edit. Tour Manager /
+	System Manager sahaja. Setiap trip diproses berasingan (savepoint —
+	padam gagal tidak meninggalkan separuh padam) dengan guard sama dgn
+	delete_trip_archive (_trip_delete_block_reason: rekod wujud, tiada
+	booking aktif & tiada offer dengan jualan live) — guard gagal
+	dilaporkan sebagai skipped (+ sebab). Dilaporkan: deleted / skipped /
+	failed (+ jumlah travel date/offer/flight arrangement terpadam)."""
+	_require_product_admin()
+	if not (_MANAGER_ONLY & set(frappe.get_roles())):
+		frappe.throw(_("Only Tour Manager / System Manager can delete a trip."),
+					frappe.PermissionError)
+	names = _parse_bulk_names(trips)
+	if not names:
+		frappe.throw(_("No trips selected"))
+
+	deleted, skipped, failed = [], [], []
+	totals = {"travel_dates": 0, "offers": 0, "flight_arrangements": 0}
+	for name in names:
+		reason = _trip_delete_block_reason(name)
+		if reason:
+			skipped.append({"name": name, "reason": reason})
+			continue
+		# Savepoint per rekod — nama savepoint mesti identifier SQL sah
+		# (nama trip mengandungi noktah/dsbg. — sanitasi penuh).
+		sp = "bulk_del_trip_" + "".join(c if c.isalnum() else "_" for c in name)
+		frappe.db.savepoint(sp)
+		try:
+			counts = _delete_trip_chain(name)
+			deleted.append(name)
+			for k in totals:
+				totals[k] += counts[k]
+		except Exception as e:
+			frappe.db.rollback(save_point=sp)
+			failed.append({"name": name, "reason": str(e)[:120]})
+
+	frappe.logger("travel_booking").info({
+		"action": "bulk_delete_trips", "deleted": deleted,
+		"totals": totals, "skipped": skipped, "failed": failed})
+	return {"deleted": deleted, "totals": totals,
 			"skipped": skipped, "failed": failed}
 
 

@@ -208,22 +208,26 @@
 			const infoCard = card(12, `📦 PACKAGE INFO
 				<button class="btn btn-default btn-xs ml-auto" id="tm-pk-edit-info"
 					title="Edit nama pakej, currency & status">✏️ Edit</button>`, `
-				<div class="row align-items-center">
+					<div class="row align-items-center">
 					<div class="col min-w-0">
+						<!-- pl-0: elak pad kolum berganda dalam .col — tajuk
+						     lurus dengan grid info di bawahnya (v10). -->
 						${field('', `
 							<h3 class="text-uppercase break-words mb-0" style="line-height:1.3"
 								title="${esc(o.package_name || pkgName)}">${esc(o.package_name || pkgName)}</h3>
 							<div class="small font-weight-bold text-muted" style="line-height:1.3">
 								${pkTripLine}
 								<span class="d-block">${pkDatesLine}</span>
-							</div>`, 'col-12')}
+							</div>`, 'col-12 pl-0')}
 						${infoGrid('tm-pk-info-grid', `
 							${field('Package ID', `<span class="text-monospace"><strong>${esc(offerName)}</strong></span>`, 'col-12 col-lg-4')}
 							${field('Editorial Status', badge(o.status_editorial, DEP_COLOR[o.status_editorial] || C.gray), 'col-12 col-lg-4')}
 							${field('Operational Status', badge(o.status_operational, OPE_COLOR[o.status_operational] || C.gray), 'col-12 col-lg-4')}
 						`)}
 					</div>
-					<div class="col-auto d-flex flex-column align-items-center justify-content-center text-center px-4">
+					<!-- Telefon (v10): lajur mata wang turun ke baris sendiri (col-12)
+					     supaya tajuk pakej tidak tertekan; ≥md kekal col-auto. -->
+					<div class="col-12 col-md-auto d-flex flex-column align-items-center justify-content-center text-center px-4">
 						${field('Currency', `
 							<div class="tm-cur-flag d-flex flex-column align-items-center">${flagImg}
 								<strong class="mt-1">${esc(o.currency || '-')}</strong></div>`,
@@ -462,7 +466,7 @@
 								: ''}></td>
 						<td><strong>${esc(r.category_code)}</strong>
 							<span class="text-muted text-small">${esc(r.category_name || '')}</span>
-							${taken ? ' <span class="badge badge-secondary text-small">dalam Add. Elements</span>' : ''}</td>
+							${taken ? ' <span class="es-badge text-small" data-theme="gray">dalam Add. Elements</span>' : ''}</td>
 						<td class="text-right">${r.price_adult}</td>
 						<td class="text-right">${r.price_adult_single || '—'}</td>
 						<td class="text-right">${r.price_upperberth || '—'}</td>
@@ -473,6 +477,7 @@
 					</tr>`;
 				}).join('');
 				d.$body.html(`
+					<div class="table-responsive">
 					<table class="table table-sm mb-0">
 						<thead><tr><th><input type="checkbox" id="tm-imp-all-sched"
 								title="Pilih semua baris schedule"></th><th>Category</th>
@@ -481,7 +486,7 @@
 							<th class="text-right">Toddler</th><th class="text-right">Infant</th>
 							<th>Cur</th></tr></thead>
 						<tbody>${impRowsHtml}</tbody>
-					</table>
+					</table></div>
 					<div class="d-flex flex-wrap align-items-center gap-2 mt-2">
 						<input class="form-control form-control-sm" id="tm-pk-markup"
 							type="number" min="0" max="100" step="0.1" style="width:110px"
@@ -585,7 +590,7 @@
 					<td>${esc(c.age_option || 'General')}</td>
 					<td>${esc(c.selection_mode || '-')}</td>
 					<td>${c.mandatory
-						? '<span class="text-danger font-weight-bold">Required</span>'
+						? '<span class="text-ink-red-6 font-weight-bold">Required</span>'
 						: '<span class="text-extra-muted">Optional</span>'}</td>
 					<td>${c.qty || 1}</td>
 					<td>${c.price_adjust_type !== 'none'

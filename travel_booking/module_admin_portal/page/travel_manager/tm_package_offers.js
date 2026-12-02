@@ -83,24 +83,29 @@
 
 		// Strip ringkasan (counts) — dirender semula selepas setiap mutasi
 		// supaya kekal seiring dgn poRows tanpa fetch semula.
+		// Strip ringkasan (counts) — kotak .tblk-summary (summaryStrip kongsi,
+		// v10). Dirender semula pada setiap render senarai oleh tmDataTable,
+		// jadi kekal seiring dengan poRows tanpa fetch semula.
 		const poSummaryHtml = () => {
 			const shown = poRows.length;
 			const truncated = poTotal > shown;
 			const bySt = (s) => poRows.filter(
 				(r) => (r.status_editorial || 'Draft') === s).length;
 			const soldTotal = poRows.reduce((n, r) => n + (r.sold_pax || 0), 0);
-			return `
-				<span class="text-nowrap"><strong class="text-body">${shown}</strong> offer${truncated ? ` daripada <strong>${poTotal}</strong>` : ''}</span>
-				<span class="text-nowrap" style="color:${C.green}"><strong>${bySt('Active')}</strong> active</span>
-				<span class="text-nowrap" style="color:${C.gray}"><strong>${bySt('Draft')}</strong> draft</span>
-				<span class="text-nowrap" style="color:${C.red}"><strong>${bySt('Cancelled')}</strong> cancelled</span>
-				<span class="text-nowrap"><strong>${soldTotal}</strong> pax sold</span>
-				${truncated ? `<span class="text-nowrap" style="color:${C.orange}">⚠ paparan terhad ${shown} (cap 1000) — gunakan carian</span>` : ''}`;
+			return summaryStrip([
+				{ label: 'Offer', value: truncated ? `${shown} / ${poTotal}` : shown },
+				{ label: 'Active', value: bySt('Active'), tone: C.green },
+				{ label: 'Draf', value: bySt('Draft'), tone: C.gray },
+				{ label: 'Dibatalkan', value: bySt('Cancelled'), tone: C.red },
+				{ label: 'Pax dijual', value: soldTotal },
+				...(truncated ? [{ value: `⚠ Paparan terhad ${shown} (cap 1000) — gunakan carian`,
+					tone: C.orange }] : []),
+			]);
 		};
-		// Kemas kini strip ringkasan + kiraan tajuk kad selepas mutasi.
+		// Kemas kini pill kiraan tajuk selepas mutasi. (Strip ringkasan
+		// dijana semula oleh renderPoTable — sentiasa dipanggil bersama.)
 		const poRefreshMeta = () => {
-			$body.find('#tm-off-summary').html(poSummaryHtml());
-			$body.find('#tm-off-count').text(poRows.length);
+			$body.find('#tm-off-count').text(countPillText(poRows.length, poTotal));
 		};
 
 		// Render semula jadual — tmDataTable.rerender jana semula
@@ -123,13 +128,14 @@
 			$body.find('#tm-off-selall').prop({ checked: all, indeterminate: some && !all });
 		};
 
-		// Kemas kini label/keadaan butang bulk (toolbar atas).
+		// Kemas kini label/keadaan butang bulk (toolbar — kiri, corak senarai
+		// rujukan: "Bulk Edit (n)" + ikon tong sampah sahaja).
 		const poUpdateButtons = () => {
 			const n = poSel.size;
 			$body.find('#tm-off-bulk-edit').prop('disabled', !n)
 				.text(n ? `✏️ Bulk Edit (${n})` : '✏️ Bulk Edit');
 			$body.find('#tm-off-bulk-del').prop('disabled', !n)
-				.text(n ? `🗑 Delete (${n})` : '🗑 Delete');
+				.text(n ? `🗑 ${n}` : '🗑');
 		};
 
 		// Label butang Collapse/Expand all — ikut keadaan poCollapsed
@@ -230,7 +236,7 @@
 		});
 		// Re-sync header checkbox selepas re-render dalaman tmDataTable
 		// (carian/penapis/sort/pagination — event bubble ke $body).
-		$body.on('click input change', '.tm-dt-page, .tm-dt-sortable, .tm-dt-size, .tm-dt-search, .tm-dt-mf, .tm-dt-filter',
+		$body.on('click input change', '.tblk-pager .page-link[data-page], th.tblk-sort[data-key], .tblk-size, .tblk-search, .tblk-mf, .tblk-filter',
 			() => setTimeout(poSyncSelAll, 0));
 		// Trip → direktori trip; nama offer → halaman admin offer.
 		$body.on('click', '.tm-off-trip', function (e) {
@@ -310,35 +316,39 @@
 			const shown = poRows.length;
 			poTotal = parseInt(data?.total, 10) || shown;
 
-			$body.html(`
-				<div class="d-flex flex-wrap gap-2 align-items-center text-muted mb-3">
-					<div class="d-flex gap-2 overflow-auto py-1" id="tm-off-summary"
-						aria-label="Ringkasan offers">${poSummaryHtml()}</div>
-					<div class="d-flex gap-2 ml-auto">
-						${shown ? `<button type="button"
-							class="btn btn-outline-secondary btn-sm"
-							id="tm-off-collapse-all">⤡ Collapse all</button>` : ''}
-						${poCanWrite ? `<button type="button"
-							class="btn btn-primary btn-sm" id="tm-off-bulk-edit"
-							disabled>✏️ Bulk Edit</button>` : ''}
-						${poCanDelete ? `<button type="button"
-							class="btn btn-outline-danger btn-sm" id="tm-off-bulk-del"
-							disabled>🗑 Delete</button>` : ''}
-					</div>
-				</div>
-				${card(12, `📦 PACKAGE OFFERS <span class="text-muted">(<span id="tm-off-count">${shown}</span>${poTotal > shown ? ` / ${poTotal}` : ''})</span>`, `
-					<div id="tm-offers-dt"></div>`)}
-			`);
+			// v10: susun atur SENARAI RUJUKAN (senarai booking) — tajuk + pill
+			// kiraan → strip ringkasan → toolbar (bulk/collapse di kiri, corak
+			// toolbar rujukan) → kad telefon / jadual desktop → pager; tiada
+			// kad pembungkus.
+			$body.html(`<div id="tm-offers-dt"></div>`);
 
 			// Jadual interaktif kongsi: carian + penapis (status, currency,
-			// jenis trip, trip, travel date) + sortable + pagination dalam
-			// card-footer (footer: true). Baris DIKUMPUL ikut trip —
-			// header kumpulan disisipkan tmDataTable (EXT groupOf).
+			// jenis trip, trip, travel date) + sortable + pagination. Baris
+			// DIKUMPUL ikut trip — header kumpulan disisipkan tmDataTable
+			// (EXT groupOf). Kad telefon: kad generik — checkbox pilih di
+			// kanan atas kad, kepala kumpulan = .tblk-group-head (butang
+			// lipat kekal berfungsi, handler delegated).
 			poDt = tmDataTable('#tm-offers-dt', poRows, {
-				footer: true,
+				title: '📦 Package Offers',
+				countId: 'tm-off-count',
+				persistKey: 'tm-off-cols',
+				summary: poSummaryHtml,
+				// Butang atas — diletakkan di KIRI toolbar (bulk), corak
+				// Bulk Edit/Delete senarai rujukan.
+				toolbarLeft: `
+					${shown ? `<button type="button"
+						class="btn btn-default btn-xs" id="tm-off-collapse-all">⤡ Collapse all</button>` : ''}
+					${poCanWrite || poCanDelete ? `
+					<div class="btn-group" role="group" aria-label="Bulk actions">
+						${poCanWrite ? `<button type="button"
+							class="btn btn-default btn-xs" id="tm-off-bulk-edit"
+							disabled>✏️ Bulk Edit</button>` : ''}
+						${poCanDelete ? `<button type="button"
+							class="btn btn-default btn-xs" id="tm-off-bulk-del" disabled
+							title="Padam offer dipilih">🗑</button>` : ''}
+					</div>` : ''}`,
 				pageSize: 10,
 				pageSizeOptions: [10, 25, 50, 100],
-				pageSizesLabel: 'Per page',
 				headers: [
 					// EXT {raw} — HTML mentah (checkbox select-all header).
 					{ raw: `<input type="checkbox" id="tm-off-selall"
@@ -384,6 +394,7 @@
 			poUpdateButtons();
 			poUpdateCollapseBtn();
 			poSyncSelAll();
+			poRefreshMeta();
 
 			// ── Penapis TRIP: input autocomplete 100% lebar (arahan
 			// pemilik, Nov 2026) — select trip sedia ada DISEMBUNYIKAN
@@ -391,7 +402,7 @@
 			// change → st.mf tmDataTable), input hanya kulit UI yang
 			// lebih baik: senarai cadangan penuh lebar (nama trip + ID +
 			// badge Cruise + bil. offer), navigasi keyboard, butang ✕. ──
-			const $tripSel = $body.find('#tm-offers-dt .tm-dt-mf[data-key="trip"]');
+			const $tripSel = $body.find('#tm-offers-dt .tblk-mf[data-key="trip"]');
 			$tripSel.addClass('d-none');
 			// Satu opsyen per kumpulan trip — susun ikut label; kiraan
 			// offer per kumpulan diira sekali.
@@ -424,7 +435,9 @@
 					<div class="dropdown-menu tm-off-trip-list w-100"
 						role="listbox" aria-label="Trip options"></div>
 				</div>`);
-			$body.find('#tm-offers-dt .tm-dt-toolbar').append($tripWrap);
+			// v10: diletakkan terus di bawah baris penapis (sebelum baris
+			// bulk/kiraan) supaya semua penapis berkelompok.
+			$body.find('#tm-offers-dt .tblk-toolbar .tblk-toolbar-row').before($tripWrap);
 			const $tripInput = $tripWrap.find('.tm-off-trip-input');
 			const $tripList = $tripWrap.find('.tm-off-trip-list');
 			const $tripClear = $tripWrap.find('.tm-off-trip-clear');

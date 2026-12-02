@@ -10,7 +10,15 @@
 //  .card-footer untuk panel, .breadcrumb untuk tm-bc, .nav-tabs/.tab-pane
 //  untuk tab pakej, .table-sm untuk jadual, dan utiliti Bootstrap/
 //  Tailwind-named (d-flex/gap-*/text-muted/text-ink-*) untuk layout. CSS
-//  page tinggal untuk app bar/menu telefon/shell/odds sahaja.
+//  page tinggal untuk app bar/menu telefon/shell/odds sahaja;
+//  v10 UI KIT BERTEMA (Nov 2026): standard = Bootstrap 4.6.2 yang dibawa
+//  Frappe v17 (BUKAN Bootstrap 5) + token Frappe Espresso — lihat kepala
+//  travel_manager.css. Semua senarai/direktori mengikut susun atur
+//  SENARAI BOOKING (rujukan): tajuk+pill → strip ringkasan → toolbar →
+//  kad (<992px) / jadual (≥992px) → pager (tmDataTable, tm_shared.js).
+//  Mod gelap: Frappe hanya temaikan sebahagian komponen Bootstrap, jadi
+//  shell menoggle kelas skop body.tm-page (ikut route) — dark bridge §0
+//  dalam CSS hanya berkuat kuasa pada page ini & dialognya.
 //  Helper kongsi: loading() secTitle() field() infoGrid().)
 //
 //   APP BAR (top, sticks on scroll)          CONTENT
@@ -111,16 +119,21 @@
 // frappe.model.utils.render_include (concatenation — scope IIFE
 // page kekal sama; corak manage_booking_app). Fail ini = SHELL:
 // pendaftaran page, app bar, navigasi, state, router.
-//   tm_shared.js          — helper & komponen UI kongsi
+//   tm_shared.js          — helper & komponen UI kongsi (badge .es-badge,
+//                           card/tmTable, tmDataTable = SENARAI GENERIK
+//                           susun atur rujukan, summaryStrip, kad info trip)
 //   tm_trip_list.js       — senarai trip (L1)
 //   tm_cruise_schedule.js — senarai + detail cruise schedule
 //   tm_trip_addon.js      — senarai + detail trip addon (pakej harga)
-//   tm_booking_mgmt.js    — booking individu + status flow
 //   tm_booking_list.js    — senarai FLAT semua booking (route 'booking')
+//                           ← RUJUKAN susun atur semua senarai page ini
 //   tm_booking.js         — Booking Group: L1 senarai group/batch + L2
-//                           detail (controller BookingManagement)
+//                           detail (controller BookingManagement; di dalamnya
+//                           di-include traveller_list.js, rooms_list.js,
+//                           rooming_board.js, tm_booking_view.js)
 //   tm_booking_view.js    — PAGE BOOKING ORDER (L3) — komponen bebas,
 //                           dibuka dalam direktori mana-mana pemanggil
+//   tm_booking_wizard.js  — wizard booking baharu (booking-group/new)
 //   tm_traveller_dir.js   — direktori profil traveller (route 'traveller')
 //   tm_addon_booking.js   — senarai flat Booking Addon (route
 //                           'addon-booking')
@@ -132,6 +145,7 @@
 //   tm_trip_website.js    — CMS kandungan website trip
 //   tm_new_trip_wizard.js — wizard trip baharu
 //   tm_customer.js        — direktori + detail customer (Nov 2026)
+//   (tm_booking_mgmt.js   — DEPREKAT: view lama, TIDAK di-include)
 
 frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({
@@ -149,8 +163,14 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 		frappe.ui.toolbar.toggle_full_width();
 	});
 
-	// App bar (top header) — replaces the default .page-head content;
-	// Frappe's page-head is sticky, so this bar stays glued on scroll.
+	// Skop kit UI — body.tm-page (§0 travel_manager.css). Ditoggle semula
+	// pada setiap perubahan route (lihat frappe.router.on di bawah) supaya
+	// hanya page ini + dialog yang dibuka daripadanya terlibat.
+	document.body.classList.add('tm-page');
+
+	// App bar (top header) — replaces the default .page-head content.
+	// TIDAK sticky (v10.1 — arahan pemilik): header menatal keluar bersama
+	// kandungan (CSS §1 set position:static pada .page-head page ini).
 	wrapper.querySelector('.page-head').innerHTML = `
 		<div class="tm-appbar-container">
 			<header class="tm-appbar">
@@ -186,7 +206,7 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 	// Content lives in .layout-main-section (the custom-page mount convention
 	// — same as manage-booking-app), no longer inside .page-head.
 	$(wrapper).find('.layout-main-section').html(`
-		<nav><ol class="breadcrumb tm-bc mb-0 bg-white"></ol></nav>
+		<nav><ol class="breadcrumb tm-bc mb-0"></ol></nav>
 		<div class="tm-body"></div>
 	`);
 
@@ -278,6 +298,12 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 			{ key: 'customer', route: 'customer', icon: '👤',
 				label: 'Customer',
 				desc: 'All customers — contacts, balances, bookings, B2B' },
+			// Prestasi jualan per Sales Person — attribution daripada
+			// SO.sales_team (auto untuk booking saluran Staff) + PIC
+			// dalaman Customer (custom_sales_person).
+			{ key: 'sales-persons', route: 'sales-persons', icon: '📈',
+				label: 'Sales Persons',
+				desc: 'Prestasi per salesperson — bookings, revenue share, PIC' },
 		];
 		// Cari item nav (induk ATAU anak) ikut key — klik handler kongsi.
 		const navByKey = (key) => {
@@ -614,22 +640,41 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 				else load_customers();
 				return;
 			}
+			// SALES PERSONS — prestasi per salesperson (attribution
+			// SO.sales_team + PIC dalaman Customer). Kata kunci
+			// 'sales-persons'; tiada sub-segment (laporan tunggal).
+			const iSp = i('sales-persons');
+			if (iSp !== -1) {
+				state.view = 'sales-persons';
+				state.trip = null;
+				state.date = null;
+				render_nav();
+				load_sales_performance();
+				return;
+			}
 			// TRAVELLER — direktori SEMUA profil traveller (doctype
 			// Traveller; sub-menu Booking, Nov 2026): datatable
 			// carian server-side (nama/IC/pasport/emel/telefon), penapis
 			// status/kewarganegaraan/kategori umur, agregat booking.
+			// v10.1: segmen selepas 'traveller' = NAMA traveller → PAGE
+			// SUNTINGAN profil (traveller/<NAME> — arahan pemilik).
 			const iTvd = i('traveller');
 			if (iTvd !== -1) {
 				state.view = 'traveller';
 				state.trip = null;
 				state.date = null;
 				render_nav();
+				const trav = route[iTvd + 1] || null;
+				// v10.1 (arahan pemilik): breadcrumb TRAVEL MANAGER › TRAVELLER
+				// — bukan melalui Booking.
 				breadcrumb([
 					{ label: 'Travel Manager', route: ['travel-manager'] },
-					{ label: 'Booking', route: ['travel-manager', 'booking'] },
-					{ label: 'Traveller' },
+					...(trav
+						? [{ label: 'Traveller', route: ['travel-manager', 'traveller'] }, { label: trav }]
+						: [{ label: 'Traveller' }]),
 				]);
-				load_traveller_dir();
+				if (trav) load_traveller_profile(trav);
+				else load_traveller_dir();
 				return;
 			}
 			// ADDON BOOKING — senarai FLAT semua Booking Addon merentas trip
@@ -820,6 +865,9 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 		// ══ SEKSYEN: TRIP SALES ══
 		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_trip_sales.js" %}
 
+		// ══ SEKSYEN: SALES PERFORMANCE (prestasi per Sales Person) ══
+		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_sales_performance.js" %}
+
 		// ══ SEKSYEN: TRIP WEBSITE ══
 		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_trip_website.js" %}
 
@@ -837,7 +885,11 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 	// boleh di route[0] ATAU route[1] (shell segment module di depan URL).
 	frappe.router.on('change', function () {
 		const route = frappe.get_route() || [];
-		if (route.includes('travel-manager')) {
+		// Kelas skop kit (body.tm-page) aktif HANYA bila page ini ialah
+		// route semasa — page Desk lain tidak terjejas oleh dark bridge.
+		const on_page = route.includes('travel-manager');
+		document.body.classList.toggle('tm-page', on_page);
+		if (on_page) {
 			window.TravelManager.handle_route();
 		}
 	});

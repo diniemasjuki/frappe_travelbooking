@@ -165,8 +165,18 @@ const cur_sub_line = (a, cur, field) => {
 	const PE_STATUS_META = { 0: { label: 'Pending', color: 'orange' }, 1: { label: 'Verified', color: 'green' }, 2: { label: 'Cancelled', color: 'red' } };
 	const DOC_STATUS_OK = ['Verified'];
 
-	const badge = (label, color) =>
-		label ? `<span class="mba-badge mba-badge--${color || 'gray'}">${esc(label)}</span>` : '';
+	// Badge status — komponen STOK Frappe .es-badge (v10): tona → data-theme,
+	// bertema light & dark secara automatik — sama dengan badge senarai
+	// booking (booking_list.js) & semua direktori travel-manager. Tona yang
+	// disokong .es-badge: gray (lalai), blue, green, amber/orange/yellow, red,
+	// cyan, violet, purple, pink, light-blue, darkgrey.
+	const BADGE_THEMES = ['gray', 'grey', 'blue', 'green', 'amber', 'red', 'orange', 'yellow',
+		'cyan', 'violet', 'purple', 'pink', 'light-blue', 'darkgrey'];
+	const badge = (label, color) => {
+		if (!label) return '';
+		const tone = BADGE_THEMES.includes(color) ? color : 'gray';
+		return `<span class="es-badge" data-theme="${tone}">${esc(label)}</span>`;
+	};
 
 	const docstatus_badge = (docstatus) => {
 		const m = DOCSTATUS_META[docstatus];
@@ -289,7 +299,8 @@ const cur_sub_line = (a, cur, field) => {
 	const ROW_LIMITS = [10, 25, 50, 100, 0];
 	const DEFAULT_LIMIT = 10;
 
-	// Tab L2 (detail group/batch)
+	// Tab L2 (detail group/batch) — Crew hanya untuk item BATCH (slot krew
+	// berpaut batch; single group tiada slot batch).
 	const TABS = [
 		{ id: 'overview', label: __('Overview') },
 		{ id: 'booking', label: __('Bookings') },
@@ -297,7 +308,12 @@ const cur_sub_line = (a, cur, field) => {
 		{ id: 'rooming', label: __('Rooms') },
 		{ id: 'flights', label: __('Flights') },
 		{ id: 'addons', label: __('Addons') },
+		{ id: 'crew', label: __('Crew'), batchOnly: true },
 	];
+
+	function detail_tabs(it) {
+		return it?.batch ? TABS : TABS.filter((t) => !t.batchOnly);
+	}
 	// Tab L3 (booking info)
 	const BKG_TABS = [
 		{ id: 'ov', label: __('Overview') },
@@ -319,6 +335,7 @@ const cur_sub_line = (a, cur, field) => {
 		archived: false,       // paparan arkib penuh (permintaan user)
 		monthDomain: [],       // bulan (YYYY-MM) unik group termuat — domain slider
 		sort: { key: '', dir: 1 },  // susunan jadual L1 ('' = susunan server)
+		hide_cols: [],         // FIX STANDARD: kolum L1 tersorok (dropdown Columns)
 		groups: [],
 		items: [],
 		currency: 'MYR',
@@ -368,6 +385,44 @@ const cur_sub_line = (a, cur, field) => {
 					// exc_type/_server_messages — papar alert jelas.
 					const msg = err?.message?.error_message
 						|| (Array.isArray(err?.messages) && err.messages[0])
+						|| (typeof err?.message === 'string' && err.message)
+						|| __('Error');
+					frappe.show_alert({ message: msg, indicator: 'red' }, 6);
+					reject(err);
+				});
+		});
+
+	/* ---------- API helper (batch_manager module — Dis 2026) ---------- */
+	const bapi = (method, args = {}) =>
+		new Promise((resolve, reject) => {
+			frappe.call({
+				method: 'travel_booking.api.batch_manager.' + method,
+				args,
+				freeze: false,
+			})
+				.then((r) => resolve(r?.message ?? null))
+				.catch((err) => {
+					console.error('BatchManager API Error:', method, err);
+					const msg = err?.message?.error_message
+						|| (typeof err?.message === 'string' && err.message)
+						|| __('Error');
+					frappe.show_alert({ message: msg, indicator: 'red' }, 6);
+					reject(err);
+				});
+		});
+
+	/* ---------- API helper (resources_management — crew slots) ---------- */
+	const res_api = (method, args = {}) =>
+		new Promise((resolve, reject) => {
+			frappe.call({
+				method: 'travel_booking.resources_management.api.resources_api.' + method,
+				args,
+				freeze: false,
+			})
+				.then((r) => resolve(r?.message ?? null))
+				.catch((err) => {
+					console.error('Resources API Error:', method, err);
+					const msg = err?.message?.error_message
 						|| (typeof err?.message === 'string' && err.message)
 						|| __('Error');
 					frappe.show_alert({ message: msg, indicator: 'red' }, 6);
@@ -564,8 +619,12 @@ const cur_sub_line = (a, cur, field) => {
 		const found = find_item(key);
 		if (found) return found;
 
+		// [Dis 2026] batch = docname Travel Batch (BT-…); kompatibiliti
+		// link lama: padanan batch_name (label teks zaman group_batch)
+		// juga diterima (case-insensitive).
 		const pick = (groups) => (kind === 'batch'
-			? groups.filter((g) => (g.group_batch || '').trim() === id)
+			? groups.filter((g) => (g.batch || '') === id
+				|| (g.batch_name || '').trim().toUpperCase() === String(id).toUpperCase())
 			: groups.filter((g) => g.name === id));
 		try {
 			// Deep-link — muat TANPA pengecualian arkib supaya group
@@ -654,6 +713,17 @@ const cur_sub_line = (a, cur, field) => {
 		$body.html(`
 			<div class="mba-app">
 				<div id="mba-list-wrap">
+					<!-- v10.1 (arahan pemilik): TAJUK SEKSYEN senarai — sama
+					     dengan semua direktori page ini; butang aksi DALAM
+					     tajuk (btn-default). -->
+					<div class="tblk-section-title">🗂️ ${__('Booking Group')}
+						<span class="ml-auto d-flex flex-wrap align-items-center gap-2">
+							<button type="button" class="btn btn-default btn-sm mba-new-booking"
+								title="${__('Cipta booking baru bagi pihak pelanggan (wizard desk)')}">
+								+ ${__('Booking Baru')}
+							</button>
+						</span>
+					</div>
 					<div class="mba-toolbar">
 						<div class="mba-search-row">
 							<div class="mba-search-box">
@@ -666,10 +736,25 @@ const cur_sub_line = (a, cur, field) => {
 							<button type="button" class="btn btn-default btn-sm mba-filter-btn" id="mba-filter-btn">
 								${__('Filters')} <span class="mba-filter-count" id="mba-filter-count"></span>
 							</button>
-							<button type="button" class="btn btn-primary btn-sm mba-new-booking ml-auto"
-								title="${__('Cipta booking baru bagi pihak pelanggan (wizard desk)')}">
-								+ ${__('Booking Baru')}
-							</button>
+							<!-- FIX STANDARD (v10.1): kolum boleh pilih — dropdown
+							     STOK Bootstrap (data-toggle). -->
+							<div class="dropdown tblk-cols">
+								<button type="button" class="btn btn-default btn-sm" data-toggle="dropdown"
+									aria-haspopup="true" aria-expanded="false"
+									title="${__('Choose display columns')}">
+									${frappe.utils.icon('columns-3', 'sm')} ${frappe.utils.icon('chevron-down', 'sm')}
+								</button>
+								<div class="dropdown-menu tblk-cols-menu">
+									${[['group', __('Trip Group / Batch')], ['depart', __('Departure')],
+										['resv', __('Reservations')], ['revenue', __('Revenue')],
+										['collection', __('Collection')]].map(([k, label]) => `
+									<label class="dropdown-item">
+										<input type="checkbox" class="tblk-colcb" data-key="${k}"
+											${(S.hide_cols || []).includes(k) ? '' : 'checked'}>
+										<span>${label}</span>
+									</label>`).join('')}
+								</div>
+							</div>
 						</div>
 						<div class="mba-chip-row" id="mba-view-chips">
 							<button type="button" class="mba-chip active" data-view="all">${__('All')}</button>
@@ -725,7 +810,9 @@ const cur_sub_line = (a, cur, field) => {
 					</div>
 					<div class="mba-summary-row">
 						<div id="mba-summary" class="mba-summary"></div>
-						<button class="btn btn-primary btn-xs" id="mba-assign-batch" disabled>${__('Assign Group Batch')}</button>
+						<!-- v10.1: aksi pukal — btn-default (konsisten Bulk Edit
+						     senarai rujukan). -->
+						<button class="btn btn-default btn-xs" id="mba-assign-batch" disabled>${__('Assign Group Batch')}</button>
 					</div>
 					<div id="mba-list"></div>
 				</div>
@@ -905,6 +992,19 @@ const cur_sub_line = (a, cur, field) => {
 			render_items();
 		});
 
+		// FIX STANDARD (v10.1): kolum boleh pilih — checkbox dropdown kolum
+		// (delegasi pada wrapper senarai; markup dirender semula setiap
+		// render_items).
+		$w.find('#mba-list-wrap').on('change', '.tblk-colcb', function () {
+			const key = $(this).data('key');
+			if (!key) return;
+			const set = new Set(S.hide_cols || []);
+			if (this.checked) set.delete(key);
+			else set.add(key);
+			S.hide_cols = [...set];
+			render_items();
+		});
+
 		$w.find('#mba-list').on('change', '.mba-sel-group', function () {
 			const it = find_item($(this).closest('.mba-group').data('item'));
 			if (!it) return;
@@ -980,7 +1080,7 @@ const cur_sub_line = (a, cur, field) => {
 			S.tl.gran = this.value;
 			const key = $(this).closest('.mba-group').data('item');
 			const d = S.cache[key]?.dashboard;
-			const $chart = $(this).closest('.mba-panel').find('[data-chart="rev-tl"]');
+			const $chart = $(this).closest('.mba-tl-sec').find('[data-chart="rev-tl"]');
 			if (d && $chart.length) render_tl_chart($chart, d.revenue_timeline || {});
 		});
 
@@ -1559,7 +1659,9 @@ const cur_sub_line = (a, cur, field) => {
 		render_items();
 	}
 
-	/* ----- Umpukan batch: group yang share group_batch jadi satu item ----- */
+	/* ----- Umpukan batch: group yang share Travel Batch (TGD.batch link)
+	   jadi satu item. [Dis 2026] ganti label teks group_batch — no. batch
+	   (BT-YYYY-####) + batch_name datang daripada get_trip_groups. ----- */
 
 	function build_items(groups) {
 		let list = groups;
@@ -1593,15 +1695,18 @@ const cur_sub_line = (a, cur, field) => {
 		const items = [];
 		const byBatch = {};
 		list.forEach((g) => {
-			const batch = (g.group_batch || '').trim();
+			const batch = (g.batch || '').trim();
 			if (batch) {
 				if (!byBatch[batch]) {
-					byBatch[batch] = { key: 'batch:' + batch, batch: batch, members: [], agg: null };
+					byBatch[batch] = {
+						key: 'batch:' + batch, batch: batch,
+						batch_name: (g.batch_name || '').trim(), members: [], agg: null,
+					};
 					items.push(byBatch[batch]);
 				}
 				byBatch[batch].members.push(g);
 			} else {
-				items.push({ key: 'grp:' + g.name, batch: '', members: [g], agg: null });
+				items.push({ key: 'grp:' + g.name, batch: '', batch_name: '', members: [g], agg: null });
 			}
 		});
 
@@ -1862,7 +1967,10 @@ function footer_agg(items) {
 		$list.html(`
 			<div class="mba-cards">${S.items.map(render_group_card).join('')}</div>
 			<div class="mba-table-wrap">
-				<table class="mba-table mba-groups-table">
+				<table class="mba-table mba-groups-table${S.hide_cols.length
+					? ' ' + ['group', 'depart', 'resv', 'revenue', 'collection']
+						.map((k, i) => (S.hide_cols || []).includes(k) ? ` tm-hidec-${i + 2}` : '').join('')
+					: ''}">
 					<thead><tr>
 						<th class="mba-col-sel"><input type="checkbox" id="mba-sel-all" title="${__('Select all groups')}"/></th>
 						<th class="mba-sortable" data-sort="group" title="${__('Sort by group / batch name')}">${__('Trip Group / Batch')}<span class="mba-sort-ind"></span></th>
@@ -1951,124 +2059,144 @@ function footer_agg(items) {
 
 	function open_batch_dialog() {
 		if (!S.batchSel.size) return;
-		const existing = [...new Set(S.groups
-			.map((g) => (g.group_batch || '').trim())
-			.filter(Boolean))];
-		const suggested = 'BATCH-' + frappe.datetime.get_today().replaceAll('-', '');
 
-		const apply = async (batch) => {
+		const finish = (batch) => {
+			frappe.show_alert({
+				message: batch
+					? __('{0} trip group(s) assigned to batch {1}', [S.batchSel.size, batch])
+					: __('{0} trip group(s) removed from their batch', [S.batchSel.size]),
+				indicator: 'green',
+			}, 5);
+			d.hide();
+			S.batchSel.clear();
+			update_batch_button();
+			S.cache = {};
+			load(true);
+		};
+
+		const apply = async (args) => {
 			try {
-				await api('assign_group_batch', {
-					trip_groups: [...S.batchSel],
-					group_batch: batch,
-				});
-				frappe.show_alert({
-					message: batch
-						? __('{0} trip group(s) assigned to batch {1}', [S.batchSel.size, batch])
-						: __('{0} trip group(s) removed from their batch', [S.batchSel.size]),
-					indicator: 'green',
-				}, 5);
-				d.hide();
-				S.batchSel.clear();
-				update_batch_button();
-				load(true);
+				if (args.create) {
+					const out = await bapi('create_batch', {
+						batch_name: args.batch_name || '',
+						batch_mode: args.batch_mode || 'Admin Grouping',
+						trip_groups: [...S.batchSel],
+					});
+					finish(out?.name || '');
+				} else {
+					const out = await bapi('assign_batch', {
+						trip_groups: [...S.batchSel],
+						batch: args.batch || '',
+					});
+					finish(out?.batch || '');
+				}
 			} catch (e) {
-				// api() sudah papar alert error
+				// bapi() sudah papar alert error
 			}
 		};
 
 		const d = new frappe.ui.Dialog({
-			title: __('Assign Group Batch'),
+			title: __('Assign Travel Batch'),
 			fields: [
 				{
-					fieldname: 'group_batch', fieldtype: 'Data',
-					label: __('Group Batch Name'), default: suggested,
-					description: existing.length
-						? __('Existing batches (reusing a name merges into that batch)') + ': ' + frappe.utils.escape_html(existing.join(', '))
-						: __('A new batch name will group the selected trip group dates into one row.'),
+					fieldname: 'mode', fieldtype: 'Select', default: 'Existing batch',
+					label: __('Batch'),
+					options: __('Existing batch') + '\n' + __('New batch'),
+					description: __('Group the selected trip group dates into one numbered batch (BT-YYYY-####).'),
+				},
+				{
+					fieldname: 'batch', fieldtype: 'Link', options: 'Travel Batch',
+					label: __('Existing Batch'),
+					depends_on: 'eval:doc.mode===' + JSON.stringify(__('Existing batch')),
+				},
+				{
+					fieldname: 'batch_name', fieldtype: 'Data',
+					label: __('New Batch Name'),
+					depends_on: 'eval:doc.mode===' + JSON.stringify(__('New batch')),
+					description: __('Optional label, e.g. "Aroya Raya Merdeka". The batch number is generated automatically.'),
+				},
+				{
+					fieldname: 'batch_mode', fieldtype: 'Select', default: 'Admin Grouping',
+					label: __('Batch Mode'),
+					depends_on: 'eval:doc.mode===' + JSON.stringify(__('New batch')),
+					options: 'Merged Departure\nAdmin Grouping',
+					description: __('Merged Departure — one physical trip; Admin Grouping — separate dates managed jointly.'),
 				},
 			],
 			primary_action_label: __('Assign'),
 			primary_action: (values) => {
-				const name = (values.group_batch || '').trim().toUpperCase();
-				if (!name) {
-					frappe.show_alert({
-						message: __('Batch name is blank — clear the selection or enter a batch name.'),
-						indicator: 'orange',
-					}, 6);
-					return;
+				if (values.mode === __('Existing batch')) {
+					if (!values.batch) {
+						frappe.show_alert({
+							message: __('Choose a batch or switch to "New batch".'),
+							indicator: 'orange',
+						}, 6);
+						return;
+					}
+					return apply({ batch: values.batch });
 				}
-				return apply(name);
+				return apply({
+					create: true,
+					batch_name: (values.batch_name || '').trim()
+						|| 'BATCH-' + frappe.datetime.get_today().replaceAll('-', ''),
+					batch_mode: values.batch_mode,
+				});
 			},
-			secondary_action_label: __('Unset Batch Name'),
-			secondary_action: () => apply(''),
+			secondary_action_label: __('Remove from Batch'),
+			secondary_action: () => apply({}),
 		});
 		d.show();
-		d.get_field('group_batch').$input.on('change', function () {
-			this.value = (this.value || '').toUpperCase();
-		});
 	}
 
-	// Rename batch — kemas kini group_batch SEMUA group anggota ke nama
-	// baharu melalui assign_group_batch (nama yang bertembung dengan batch
-	// sedia ada bermakna gabung ke batch itu). Berjaya → cache dikosongkan
-	// dan route melompat ke URL batch baharu.
+	// Rename batch — kemas kini batch_name rekod Travel Batch melalui
+	// update_batch (no. batch kekal). Berjaya → cache dikosongkan, senarai
+	// dimuat semula; URL batch (docname) tidak berubah.
 	function rename_batch_dialog(key) {
 		const it = find_item(key);
 		if (!it || !it.batch || !it.members.length) return;
-		const members = it.members.map((m) => m.name);
-		const existing = [...new Set(S.groups
-			.map((g) => (g.group_batch || '').trim())
-			.filter(Boolean))].filter((b) => b !== it.batch);
 
 		const apply = async (name) => {
 			d.get_primary_btn().prop('disabled', true);
 			try {
-				await api('assign_group_batch', { trip_groups: members, group_batch: name });
+				await bapi('update_batch', { batch: it.batch, batch_name: name });
 				frappe.show_alert({
-					message: __('Batch renamed to {0} ({1} group(s))', [name, members.length]),
+					message: __('Batch renamed to {0} ({1} group(s))', [name || it.batch, it.members.length]),
 					indicator: 'green',
 				}, 5);
 				d.hide();
 				S.cache = {};
 				S.batchSel.clear();
 				update_batch_button();
-				frappe.set_route('travel-manager', 'booking-group', 'batch', name);
+				load(true);
 			} catch (e) {
-				// api() sudah papar alert error — benarkan cuba semula
+				// bapi() sudah papar alert error — benarkan cuba semula
 				d.get_primary_btn().prop('disabled', false);
 			}
 		};
 
 		const d = new frappe.ui.Dialog({
-			title: __('Rename Group Batch'),
+			title: __('Rename Travel Batch'),
 			fields: [
 				{
-					fieldname: 'group_batch', fieldtype: 'Data',
-					label: __('New Group Batch Name'), default: it.batch,
-					description: existing.length
-						? __('Reusing an existing batch name merges these groups into that batch') + ': ' + frappe.utils.escape_html(existing.join(', '))
-						: __('All {0} member group(s) will carry this batch name.', [members.length]),
+					fieldname: 'batch_name', fieldtype: 'Data',
+					label: __('Batch Name'), default: it.batch_name || '',
+					description: __('Batch number {0} is fixed — only the label changes.', [it.batch]),
 				},
 			],
 			primary_action_label: __('Rename'),
 			primary_action: (values) => {
-				const name = (values.group_batch || '').trim().toUpperCase();
-				if (!name) {
-					frappe.show_alert({
-						message: __('Batch name cannot be blank — use "Unset Batch Name" on the list page to dissolve a batch.'),
-						indicator: 'orange',
-					}, 6);
-					return;
-				}
-				if (name === it.batch) { d.hide(); return; }
+				const name = (values.batch_name || '').trim();
+				if (name === (it.batch_name || '')) { d.hide(); return; }
 				return apply(name);
 			},
 		});
 		d.show();
-		d.get_field('group_batch').$input.on('change', function () {
-			this.value = (this.value || '').toUpperCase();
-		});
+	}
+
+	// Tajuk item batch: no. batch + label ("BT-2026-0001 · Raya Merdeka").
+	function batch_title(it) {
+		if (!it.batch) return '';
+		return it.batch_name ? `${it.batch} · ${it.batch_name}` : it.batch;
 	}
 
 	// Kad group (telefon) — main nama+badge, sub1 nama group, sub2 trip,
@@ -2076,7 +2204,7 @@ function footer_agg(items) {
 	// docs, collection %).
 	function render_group_card(it) {
 		const a = it.agg;
-		const titleLine = it.batch ? esc(it.batch) : esc(it.members[0].name);
+		const titleLine = it.batch ? esc(batch_title(it)) : esc(it.members[0].name);
 		const batchBadge = it.batch ? badge(it.members.length + ' ' + __('groups'), 'violet') : '';
 		const status = it.members.length === 1 ? it.members[0].status : null;
 		const sub1 = group_names_sub(it);
@@ -2129,7 +2257,7 @@ function footer_agg(items) {
 	//      sub2 kutipan company SG (currency SGD).
 	function render_group_row(it) {
 		const a = it.agg;
-		const titleLine = it.batch ? esc(it.batch) : esc(it.members[0].name);
+		const titleLine = it.batch ? esc(batch_title(it)) : esc(it.members[0].name);
 		const batchBadge = it.batch ? badge(it.members.length + ' ' + __('groups'), 'violet') : '';
 
 		const sub1 = group_names_sub(it);
@@ -2280,11 +2408,16 @@ function footer_agg(items) {
 
 	function render_detail(it) {
 		S.state[it.key] = S.state[it.key] || default_state();
+		// Guard: tab crew hanya wujud untuk item batch — state lapuk
+		// (cth item digunakan semula selepas batch dibubarkan) dibalikkan.
+		if (S.state[it.key].tab === 'crew' && !it.batch) {
+			S.state[it.key].tab = 'overview';
+		}
 		$('#mba-detail').html(`
 			<div class="mba-group mba-detail ${it.batch ? 'mba-group--batch' : ''}" data-item="${esc(it.key)}">
 				${render_detail_header(it)}
 				${render_tab_bar(it)}
-				<div class="mba-tab-panes">${TABS.map((t) => `
+				<div class="mba-tab-panes">${detail_tabs(it).map((t) => `
 					<div class="mba-tab-pane ${S.state[it.key].tab === t.id ? 'active' : ''}" data-pane="${t.id}">
 						${S.state[it.key].tab === t.id ? `<div class="mba-loading">${__('Loading...')}</div>` : ''}
 					</div>`).join('')}
@@ -2297,7 +2430,7 @@ function footer_agg(items) {
 		const single = !it.batch && it.members.length === 1;
 		const g0 = it.members[0];
 
-		const titleLine = it.batch ? it.batch : g0.name;
+		const titleLine = it.batch ? esc(batch_title(it)) : esc(g0.name);
 		const subLine = single && g0.trip_group_name && g0.trip_group_name !== g0.name
 			? esc(g0.trip_group_name) : '';
 
@@ -2380,7 +2513,7 @@ function footer_agg(items) {
 	function render_tab_bar(it) {
 		const st = S.state[it.key];
 		const counts = tab_counts(it.key, it);
-		return `<div class="mba-tabs">${TABS.map((t) => `
+		return `<div class="mba-tabs">${detail_tabs(it).map((t) => `
 			<button class="mba-tab ${st.tab === t.id ? 'active' : ''}" data-tab="${t.id}">${t.label}
 				${counts[t.id] != null ? `<span class="mba-count-pill">${counts[t.id]}</span>` : ''}
 			</button>`).join('')}</div>`;
@@ -2395,6 +2528,7 @@ function footer_agg(items) {
 			rooming: c.rooming?.count ?? it.agg.rooms,
 			flights: c.flights?.count ?? null,
 			addons: c.addons?.count ?? null,
+			crew: it.batch ? (c.batchdetail?.crew?.slots?.length ?? null) : null,
 		};
 	}
 
@@ -2403,7 +2537,7 @@ function footer_agg(items) {
 		if (!it) return;
 		const counts = tab_counts(key, it);
 		const $g = item_el(key);
-		TABS.forEach((t) => {
+		detail_tabs(it).forEach((t) => {
 			if (counts[t.id] == null) return;
 			$g.find(`.mba-tab[data-tab="${t.id}"] .mba-count-pill`).text(counts[t.id]);
 		});
@@ -2514,18 +2648,34 @@ function footer_agg(items) {
 		}
 
 		if (tab === 'rooming') {
-			if (!force && S.cache[key]?.rooming) {
+			// Item batch — muat juga SYOR PADANAN BILIK merentas ahli batch
+			// (solo Open Sharing sama sailing/kategori/gender). Bukan batch
+			// (single group) → tiada kad padanan.
+			const needPair = !!it.batch && (force || !S.cache[key]?.pairing);
+			if (!force && S.cache[key]?.rooming && !needPair) {
 				if (is_active()) render_rooming_tab(key);
 				return;
 			}
-			if ($pane.length) $pane.html(`<div class="mba-loading">${__('Loading rooming...')}</div>`);
-			const rm = await api('get_group_rooming', {
-				trip_groups: groups,
-				search: st.rm.search || null,
-				privacy: st.rm.privacy || null,
-				limit: st.rm.limit,
-			});
-			S.cache[key] = { ...(S.cache[key] || {}), rooming: rm };
+			if ($pane.length && !S.cache[key]?.rooming) {
+				$pane.html(`<div class="mba-loading">${__('Loading rooming...')}</div>`);
+			}
+			if (force || !S.cache[key]?.rooming) {
+				const rm = await api('get_group_rooming', {
+					trip_groups: groups,
+					search: st.rm.search || null,
+					privacy: st.rm.privacy || null,
+					limit: st.rm.limit,
+				});
+				S.cache[key] = { ...(S.cache[key] || {}), rooming: rm };
+			}
+			if (needPair) {
+				try {
+					const pr = await bapi('get_batch_pairing', { batch: it.batch });
+					S.cache[key] = { ...(S.cache[key] || {}), pairing: pr };
+				} catch (e) {
+					S.cache[key] = { ...(S.cache[key] || {}), pairing: { groups: [] } };
+				}
+			}
 			if (is_active()) { render_rooming_tab(key); update_tab_counts(key); }
 			return;
 		}
@@ -2563,7 +2713,238 @@ function footer_agg(items) {
 			if (is_active()) { render_addons_tab(key); update_tab_counts(key); }
 			return;
 		}
+
+		if (tab === 'crew') {
+			// Tab Crew (item batch sahaja) — slot krew Travel Batch dari
+			// modul resources_management (Crew Slot.batch / trip_group_date
+			// ahli), dimuatkan lazily.
+			if (!it.batch) return;
+			if (!force && S.cache[key]?.batchdetail) {
+				if (is_active()) render_crew_tab(key);
+				return;
+			}
+			if ($pane.length) $pane.html(`<div class="mba-loading">${__('Loading crew...')}</div>`);
+			const d = await bapi('get_batch_detail', { batch: it.batch });
+			S.cache[key] = { ...(S.cache[key] || {}), batchdetail: d };
+			if (is_active()) { render_crew_tab(key); update_tab_counts(key); }
+			return;
+		}
 	}
+
+	/* ========== TAB CREW + KAD PADANAN BILIK (batch) ===================
+	   [Dis 2026] ciri batch: penetapan krew (Crew Slot resources_management
+	   berpaut Travel Batch) + syor padanan roommate merentas ahli batch.
+	   Aplikasi padanan melalui apply_roommate_match sedia ada (kewangan
+	   terkawal: kadar twin semasa, kredit dilaporkan tanpa auto-refund). */
+
+	const CREW_ROLES = ['Tour Leader', 'Driver', 'Guide', 'Staff', 'Other'];
+	const CREW_ALLOC_STATUS_COLORS = {
+		Assigned: 'orange', Confirmed: 'green', Declined: 'red', Replaced: 'gray',
+		Cancelled: 'gray',
+	};
+	const SLOT_STATUS_COLORS = {
+		Planned: 'orange', Confirmed: 'green', Cancelled: 'red', Completed: 'blue',
+	};
+
+	function render_crew_tab(key) {
+		const d = S.cache[key]?.batchdetail;
+		const it = find_item(key);
+		if (!d || !it) return;
+		const slots = d.crew?.slots || [];
+
+		const slotCards = slots.length ? slots.map((s) => `
+			<div class="card mba-crew-slot" data-slot="${esc(s.name)}">
+				<div class="card-header d-flex justify-content-between align-items-center">
+					<span class="fw-semibold">${esc(s.name)}</span>
+					<span>${badge(s.status, SLOT_STATUS_COLORS[s.status] || 'gray')}
+						<span class="text-muted ml-2">${esc(fmtDate(s.start_date))} → ${esc(fmtDate(s.end_date))}</span></span>
+				</div>
+				<div class="card-body py-2">
+					<div class="mba-crew-meta text-muted">
+						${esc(__('Crew'))} ${esc(String(s.current_crew))}/${esc(String(s.max_crew))}
+						${s.batch ? ` · ${badge(__('Batch slot'), 'violet')}` : ` · <span title="${esc(__('Anchored to member group'))}">${esc(s.trip_group_date || '')}</span>`}
+					</div>
+					<div class="mba-crew-allocs">
+						${(s.allocations || []).map((a) => `
+							<div class="mba-crew-alloc" data-crew="${esc(a.crew)}">
+								<span class="mba-crew-name">${esc(a.crew_name || a.crew)}</span>
+								<span class="mba-crew-role">${esc(a.role_in_slot || '')}</span>
+								${badge(a.allocation_status, CREW_ALLOC_STATUS_COLORS[a.allocation_status] || 'gray')}
+								<button type="button" class="btn btn-default btn-xs mba-crew-remove"
+									title="${esc(__('Remove crew from slot'))}">✕</button>
+								${a.remarks ? `<div class="mba-crew-remarks text-muted">${esc(a.remarks)}</div>` : ''}
+							</div>`).join('') || `<div class="text-muted">${__('No crew assigned yet.')}</div>`}
+					</div>
+					<button type="button" class="btn btn-secondary btn-xs mba-crew-add mt-2">+ ${__('Add Crew')}</button>
+				</div>
+			</div>`).join('')
+			: `<div class="mba-empty py-4"><p>${__('No crew slots for this batch yet — create one to assign guides and crew.')}</p></div>`;
+
+		pane_el(key, 'crew').html(`
+			<div class="mba-tab-toolbar">
+				<button type="button" class="btn btn-primary btn-sm mba-crew-new-slot">+ ${__('New Crew Slot')}</button>
+				<span class="text-muted ml-2">${__('Slots anchored to this batch or its member groups; conflicts are validated on save.')}</span>
+			</div>
+			<div class="mba-crew-slots">${slotCards}</div>`);
+	}
+
+	function crew_reload(key) {
+		S.cache[key] = { ...(S.cache[key] || {}), batchdetail: null };
+		load_tab(key, 'crew', true);
+	}
+
+	function crew_slot_dialog(key, mode, slotName) {
+		const it = find_item(key);
+		if (!it || !it.batch) return;
+		const isNew = mode === 'new';
+
+		const d = new frappe.ui.Dialog({
+			title: isNew ? __('New Crew Slot') : __('Add Crew to {0}', [slotName]),
+			fields: [
+				...(isNew ? [
+					{ fieldname: 'crew', fieldtype: 'Link', options: 'Crew', label: __('Crew'), reqd: 1 },
+					{ fieldname: 'role_in_slot', fieldtype: 'Select', label: __('Role'), options: CREW_ROLES.join('\n') },
+					{ fieldname: 'max_crew', fieldtype: 'Int', label: __('Max Crew'), default: 4, description: __('Total crew capacity for this slot (you can add more crew later).') },
+				] : [
+					{ fieldname: 'crew', fieldtype: 'Link', options: 'Crew', label: __('Crew'), reqd: 1 },
+					{ fieldname: 'role_in_slot', fieldtype: 'Select', label: __('Role'), options: CREW_ROLES.join('\n') },
+				]),
+				{ fieldname: 'notes', fieldtype: 'Small Text', label: __('Notes') },
+			],
+			primary_action_label: isNew ? __('Create Slot') : __('Add Crew'),
+			primary_action: async (values) => {
+				if (!values.crew) return;
+				d.get_primary_btn().prop('disabled', true);
+				try {
+					if (isNew) {
+						// Tarikh slot mewarisi julat batch (controller) — hantar
+						// julat item sebagai cadangan awal.
+						await res_api('create_slot', {
+							start_date: it.agg.depart || frappe.datetime.get_today(),
+							end_date: it.agg.ret || frappe.datetime.get_today(),
+							crew_id: values.crew,
+							role_in_slot: values.role_in_slot || null,
+							max_crew: String(values.max_crew || 4),
+							notes: values.notes || `Travel Batch ${it.batch}`,
+							batch: it.batch,
+						});
+						frappe.show_alert({ message: __('Crew slot created for batch {0}', [it.batch]), indicator: 'green' }, 5);
+					} else {
+						await res_api('add_crew_to_slot', {
+							slot_name: slotName,
+							crew_id: values.crew,
+							role_in_slot: values.role_in_slot || null,
+						});
+						frappe.show_alert({ message: __('Crew added to {0}', [slotName]), indicator: 'green' }, 5);
+					}
+					d.hide();
+					crew_reload(key);
+				} catch (e) {
+					d.get_primary_btn().prop('disabled', false);
+				}
+			},
+		});
+		d.show();
+	}
+
+	// Delegated events — crew tab (L2 batch). document-level (corak
+	// rooming_board.js): $d hanya wujud dalam scope fungsi render.
+	$(document).on('click', '.mba-crew-new-slot', function () {
+		const key = $(this).closest('.mba-group').data('item');
+		crew_slot_dialog(key, 'new', null);
+	});
+	$(document).on('click', '.mba-crew-add', function () {
+		const $g = $(this).closest('.mba-group');
+		const key = $g.data('item');
+		const slot = $(this).closest('.mba-crew-slot').data('slot');
+		crew_slot_dialog(key, 'add', slot);
+	});
+	$(document).on('click', '.mba-crew-remove', function () {
+		const $g = $(this).closest('.mba-group');
+		const key = $g.data('item');
+		const slot = $(this).closest('.mba-crew-slot').data('slot');
+		const crew = $(this).closest('.mba-crew-alloc').data('crew');
+		frappe.confirm(__('Remove {0} from slot {1}?', [crew, slot]), async () => {
+			try {
+				await res_api('remove_crew_from_slot', { slot_name: slot, crew_id: crew });
+				frappe.show_alert({ message: __('Crew removed'), indicator: 'green' }, 4);
+				crew_reload(key);
+			} catch (e) { /* res_api papar alert */ }
+		});
+	});
+
+	/* ---------- Kad syor padanan bilik (batch) — tab Rooms ---------- */
+
+	function pairing_card_html(key) {
+		const pr = S.cache[key]?.pairing;
+		if (!pr) return '';
+		const groups = pr.groups || [];
+		if (!groups.length) return '';
+
+		const side = (s) => `<span class="mba-pair-side">
+			<b>${esc(s.traveller_name || s.booking_number)}</b>
+			<span class="text-muted">${esc(s.booking_number)} · ${esc(s.tgd)}</span>
+		</span>`;
+
+		const blocks = groups.map((g) => {
+			const scopeLabel = g.cruise_schedule
+				? `${__('Sailing')} ${g.cruise_schedule}`
+				: g.scope.replace(/^trip:/, __('Trip') + ' ');
+			return `
+			<div class="mba-pair-group">
+				<div class="mba-pair-group-head">
+					<b>${esc(scopeLabel)}</b> · ${esc(g.room_category)} · ${esc(g.gender || '—')}
+					<span class="text-muted">(${g.singles.length} ${__('singles')})</span>
+				</div>
+				${g.suggested_pairs.map((p, i) => `
+					<div class="mba-pair-row" data-a="${esc(p.a.booking)}" data-b="${esc(p.b.booking)}">
+						${side(p.a)}<span class="mba-pair-x">⟷</span>${side(p.b)}
+						<button type="button" class="btn btn-secondary btn-xs mba-pair-apply">${__('Apply Match')}</button>
+					</div>`).join('')}
+				${g.unpaired.length ? `
+					<div class="mba-pair-unpaired text-muted">
+						${__('Unpaired')}: ${g.unpaired.map((u) => esc(u.traveller_name || u.booking_number)).join(', ')}
+					</div>` : ''}
+			</div>`;
+		}).join('');
+
+		return `
+			<div class="card mba-pair-card">
+				<div class="card-header d-flex justify-content-between align-items-center">
+					<span class="fw-semibold">${__('Room Pairing Recommendations')}</span>
+					<span class="text-muted">${pr.total_singles} ${__('singles')} · ${pr.total_pairs} ${__('suggested pairs')}</span>
+				</div>
+				<div class="card-body py-2">${blocks}</div>
+			</div>`;
+	}
+
+	// Delegated — Apply Match: sebab wajib (audit) → apply_roommate_match
+	// (kadar twin + kredit dikendalikan server; tiada auto-refund).
+	$(document).on('click', '.mba-pair-apply', function () {
+		const $row = $(this).closest('.mba-pair-row');
+		const key = $(this).closest('.mba-group').data('item');
+		const a = $row.data('a');
+		const b = $row.data('b');
+		frappe.prompt(
+			{ fieldname: 'reason', fieldtype: 'Data', label: __('Reason for this match'), reqd: 1 },
+			async ({ reason }) => {
+				try {
+					const out = await api_edit('apply_roommate_match', {
+						booking: a, partner_booking: b, reason,
+					});
+					frappe.show_alert({
+						message: __('Roommates matched — room shared, twin rates applied.'),
+						indicator: 'green',
+					}, 6);
+					// Bilik/padanan berubah — kosongkan cache rooming+pairing.
+					S.cache[key] = { ...(S.cache[key] || {}), rooming: null, pairing: null };
+					load_tab(key, 'rooming', true);
+				} catch (e) { /* api_edit papar alert */ }
+			},
+			__('Apply Roommate Match'),
+			__('Apply'),
+		);
+	});
 
 	/* ---------- helper render kecil ---------- */
 
@@ -2759,7 +3140,7 @@ function footer_agg(items) {
 		// Analytics — tiga panel berasingan, setiap satu <details> boleh
 		// lipat. Panel kosong tak dipaparkan.
 		const anPanel = (title, bodyHtml) => (bodyHtml
-			? `<details class="mba-analytics" ${isDesktop() ? 'open' : ''}>
+			? `<details class="card mba-analytics" ${isDesktop() ? 'open' : ''}>
 				<summary>${esc(title)}</summary>
 				<div class="mba-an-grid">${bodyHtml}</div></details>` : '');
 
@@ -2788,13 +3169,16 @@ function footer_agg(items) {
 		].join('');
 
 		const $pane = pane_el(key, 'overview');
+		// v10.1 (arahan pemilik): panel Timeline → KARTU stok (.card) —
+		// details native kekal sebagai collapse; gaya kecil & muted
+		// dikekalkan (CSS .mba-tl-sec).
 		$pane.html(`
 			<div class="mba-kpi-grid">${kpiHtml}</div>
 			${secLine ? `<div class="mba-sec-line">${secLine}</div>` : ''}
-			<details class="mba-panel mba-tl-sec" ${isDesktop() ? 'open' : ''}>
-				<summary class="mba-panel-head">${__('Revenue Timeline')}
-					<span class="mba-panel-tools">
-						<span class="mba-panel-sub">${__('Bar = sales · Line = cumulative, current rates')} · ≈ ${esc(tl.currency || S.currency)}${tl.rates_complete === false ? ' +' : ''}</span>
+			<details class="card mba-tl-sec" ${isDesktop() ? 'open' : ''}>
+				<summary class="card-header">${__('Revenue Timeline')}
+					<span class="mba-tl-tools">
+						<span class="mba-tl-sub">${__('Bar = sales · Line = cumulative, current rates')} · ≈ ${esc(tl.currency || S.currency)}${tl.rates_complete === false ? ' +' : ''}</span>
 						<select class="mba-tl-select" name="tl_gran" title="${__('Time scale of the chart — full range from first to last booking order')}">
 							<option value="day" ${S.tl.gran === 'day' ? 'selected' : ''}>${__('Daily')}</option>
 							<option value="week" ${S.tl.gran === 'week' ? 'selected' : ''}>${__('Weekly')}</option>
@@ -2802,7 +3186,7 @@ function footer_agg(items) {
 						</select>
 					</span>
 				</summary>
-				<div class="mba-panel-body mba-chart" data-chart="rev-tl"></div>
+				<div class="card-body mba-chart" data-chart="rev-tl"></div>
 			</details>
 			${analytics}`);
 
@@ -3113,7 +3497,7 @@ function footer_agg(items) {
 			</div>`;
 
 		pane_el(key, 'flights').html(`
-			<div class="mba-section-title">${__('Flights')}
+			<div class="tblk-section-title">${__('Flights')}
 				<span class="mba-count-pill">${fl.count ?? 0}</span></div>
 			<div class="mba-tab-toolbar">
 				${TravelBookingSearchBox.html({
@@ -3197,7 +3581,7 @@ function footer_agg(items) {
 			.map((o) => `<option value="${esc(o)}" ${st.ad.payment === o ? 'selected' : ''}>${esc(o || 'All Payments')}</option>`).join('');
 
 		pane_el(key, 'addons').html(`
-			<div class="mba-section-title">${__('Booking Addons')}
+			<div class="tblk-section-title">${__('Booking Addons')}
 				<span class="mba-count-pill">${ad.count ?? 0}</span></div>
 			<div class="mba-tab-toolbar">
 				${TravelBookingSearchBox.html({
@@ -3228,5 +3612,10 @@ function footer_agg(items) {
 	// Booking Group (dipanggil shell; lihat BOOKING VIEW di travel_manager.js).
 	// open_booking(name, ctx) — pintu masuk UMUM page booking order untuk
 	// mana-mana seksyen (kekal dalam direktori pemanggil).
-	return { embed, booking_group_dir_ctx, open_booking: show_booking };
+	// v10.1 (arahan pemilik): MODAL TRAVELLER difaktorkan — page
+	// traveller (tm_traveller_dir.js) guna modal yang sama untuk output
+	// konsisten. show_traveller_dialog(t, ctx) — t = baris traveller
+	// (bentuk medan keluarga Booking), ctx = {list, index}.
+	return { embed, booking_group_dir_ctx, open_booking: show_booking,
+		show_traveller_dialog };
 })();

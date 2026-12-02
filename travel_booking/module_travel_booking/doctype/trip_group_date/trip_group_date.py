@@ -20,6 +20,7 @@ class TripGroupDate(Document):
 	if TYPE_CHECKING:
 		from frappe.types import DF
 
+		batch: DF.Link | None
 		cruise_code: DF.Data | None
 		cruise_days: DF.Int
 		cruise_nights: DF.Int

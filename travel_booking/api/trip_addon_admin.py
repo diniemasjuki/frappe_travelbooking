@@ -409,6 +409,32 @@ def delete_addon_package(package: str) -> dict:
 	return {"deleted": package}
 
 
+def _addon_delete_block_reason(addon: str) -> str | None:
+	"""Sebab Trip Addon TIDAK boleh dipadam (None = selamat dipadam) —
+	guard kongsi delete_trip_addon (throw) & bulk_delete_addons (skip +
+	sebab): rekod wujud, tiada Trip Addon Package lagi & tiada Booking
+	Addon Item yang merujuknya."""
+	if not addon or not frappe.db.exists("Trip Addon", addon):
+		return _("Trip Addon {0} not found").format(addon)
+
+	packages = frappe.get_all(
+		"Trip Addon Package", filters={"addon": addon}, pluck="name")
+	if packages:
+		return _("Cannot delete addon {0} — it still has {1} package(s): {2}. "
+			"Delete the packages first.").format(
+			addon, len(packages),
+			", ".join(packages[:5]) + ("…" if len(packages) > 5 else ""))
+
+	items = frappe.db.count(
+		"Booking Addon Item",
+		{"addon": addon},
+	)
+	if items:
+		return _("Cannot delete addon {0} — still referenced by {1} booking addon "
+			"item(s).").format(addon, items)
+	return None
+
+
 @frappe.whitelist()
 def delete_trip_addon(addon: str) -> dict:
 	"""Padam Trip Addon SELEPAS semakan dependensi.
@@ -418,30 +444,130 @@ def delete_trip_addon(addon: str) -> dict:
 	"""
 	_require_delete()
 
-	if not addon or not frappe.db.exists("Trip Addon", addon):
-		frappe.throw(_("Trip Addon {0} not found").format(addon), frappe.DoesNotExistError)
-
-	packages = frappe.get_all(
-		"Trip Addon Package", filters={"addon": addon}, pluck="name")
-	if packages:
-		frappe.throw(
-			_("Cannot delete addon {0} — it still has {1} package(s): {2}. "
-				"Delete the packages first.").format(
-				addon, len(packages),
-				", ".join(packages[:5]) + ("…" if len(packages) > 5 else "")),
-			title=_("Addon In Use"),
-		)
-
-	items = frappe.db.count(
-		"Booking Addon Item",
-		{"addon": addon},
-	)
-	if items:
-		frappe.throw(
-			_("Cannot delete addon {0} — still referenced by {1} booking addon "
-				"item(s).").format(addon, items),
-			title=_("Addon In Use"),
-		)
+	reason = _addon_delete_block_reason(addon)
+	if reason:
+		frappe.throw(reason, title=_("Addon In Use"))
 
 	frappe.delete_doc("Trip Addon", addon)
 	return {"deleted": addon}
+
+
+# ══════════════════════════════════════════════
+# SENARAI TRIP ADDON — bulk (halaman Trip Addon, Dec 2026)
+# ══════════════════════════════════════════════
+
+# Medan yang boleh di-bulk edit pada senarai Trip Addon — mirror
+# TRIP_BULK_EDIT_FIELDS (package_admin). addon_title/description SENGAJA
+# tidak ditawarkan: identiti produk diubah melalui dialog ✏️ per baris.
+ADDON_BULK_EDIT_FIELDS = {"addon_type", "addon_organizer", "disable"}
+
+
+def _parse_bulk_addon_names(names: "list | str") -> list:
+	"""Terima list atau JSON string — dedupe kekalkan susunan (mirror
+	_parse_bulk_names package_admin)."""
+	if isinstance(names, str):
+		try:
+			names = json.loads(names)
+		except ValueError:
+			frappe.throw(_("Invalid addons payload"))
+	return list(dict.fromkeys(n for n in (names or []) if n))
+
+
+def _validate_bulk_addon_value(field: str, value: str) -> str:
+	"""Semak nilai bulk mengikut medan — addon_type & organizer mesti sah;
+	flag Check (disable) mesti "0"/"1"."""
+	if field == "addon_type":
+		if value not in ("Activity", "Upgrade", "Transfer", "Other"):
+			frappe.throw(_("Invalid addon type."))
+	elif field == "addon_organizer":
+		if value and not frappe.db.exists("Trip Organizer", value):
+			frappe.throw(_("Unknown Trip Organizer {0}.").format(value))
+	elif field == "disable":
+		if value not in ("0", "1"):
+			frappe.throw(_("Value for disable must be 0 or 1."))
+	return value
+
+
+@frappe.whitelist()
+def bulk_update_addons(addons: "list | str" = None, field: str = "",
+					   value: str = "") -> dict:
+	"""Bulk kemaskini medan pilihan user pada senarai Trip Addon (halaman
+	Trip Addon) — mirror bulk_update_trips (package_admin).
+
+	`field` mesti key dalam ADDON_BULK_EDIT_FIELDS. Setiap addon diproses
+	berasingan — kegagalan satu TIDAK menghentikan yang lain; rekod tidak
+	wujud dilangkau; nilai kosong DITOLAK. Nilai disimpan melalui
+	frappe.db.set_value dengan update_modified=False. Pulangkan ringkasan
+	updated / skipped / failed (+ sebab) utk kemaskini cache klien."""
+	_require_write()
+	if (field or "").strip() not in ADDON_BULK_EDIT_FIELDS:
+		frappe.throw(_("Invalid field: {0}").format(field))
+	field = field.strip()
+	value = "" if value is None else str(value).strip()
+	if not value:
+		frappe.throw(_("Please enter a value to apply"))
+	_validate_bulk_addon_value(field, value)
+	names = _parse_bulk_addon_names(addons)
+	if not names:
+		frappe.throw(_("No addons selected"))
+
+	is_check = field == "disable"
+	new_value = int(value) if is_check else value
+
+	updated, skipped, failed = [], [], []
+	for name in names:
+		if not frappe.db.exists("Trip Addon", name):
+			skipped.append({"name": name, "reason": "no Trip Addon record"})
+			continue
+		try:
+			current = frappe.db.get_value("Trip Addon", name, field)
+			same = (int(current or 0) == new_value if is_check
+					else str(current or "") == value)
+			if same:
+				updated.append(name)  # nilai sudah sama — tiada penulisan
+				continue
+			frappe.db.set_value("Trip Addon", name, {field: new_value},
+								update_modified=False)
+			updated.append(name)
+		except Exception as e:
+			failed.append({"name": name, "reason": str(e)[:120]})
+
+	return {"updated": updated, "skipped": skipped, "failed": failed,
+			"doctype": "Trip Addon", "fieldname": field, "value": new_value}
+
+
+@frappe.whitelist()
+def bulk_delete_addons(addons: "list | str" = None) -> dict:
+	"""Bulk padam senarai Trip Addon (halaman Trip Addon) — butang trash
+	sebelah Bulk Edit. Tour Manager / System Manager sahaja. Setiap addon
+	diproses berasingan (savepoint — padam gagal tidak meninggalkan
+	separuh padam) dengan guard sama dgn delete_trip_addon
+	(_addon_delete_block_reason: rekod wujud, tiada pakej & tiada item
+	jualan) — guard gagal dilaporkan sebagai skipped (+ sebab). Dilaporkan:
+	deleted / skipped / failed."""
+	_require_delete()
+	names = _parse_bulk_addon_names(addons)
+	if not names:
+		frappe.throw(_("No addons selected"))
+
+	deleted, skipped, failed = [], [], []
+	for name in names:
+		reason = _addon_delete_block_reason(name)
+		if reason:
+			skipped.append({"name": name, "reason": reason})
+			continue
+		# Savepoint per rekod — nama savepoint mesti identifier SQL sah
+		# (nama addon mengandungi noktah/dsbg. — sanitasi penuh).
+		sp = "bulk_del_ta_" + "".join(c if c.isalnum() else "_" for c in name)
+		frappe.db.savepoint(sp)
+		try:
+			frappe.delete_doc("Trip Addon", name)
+			deleted.append(name)
+		except Exception as e:
+			frappe.db.rollback(save_point=sp)
+			failed.append({"name": name, "reason": str(e)[:120]})
+
+	frappe.logger("travel_booking").info({
+		"action": "bulk_delete_addons", "deleted": deleted,
+		"skipped": skipped, "failed": failed})
+	return {"deleted": deleted, "skipped": skipped, "failed": failed}
