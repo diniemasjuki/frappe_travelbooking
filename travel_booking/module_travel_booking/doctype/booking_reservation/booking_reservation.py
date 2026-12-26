@@ -111,6 +111,7 @@ class BookingReservation(Document):
 		departure_point: DF.ReadOnly | None
 		document_status: DF.ReadOnly | None
 		end_customer: DF.ReadOnly | None
+		eticket: DF.Attach | None
 		flight: DF.Link | None
 		flight_announcement: DF.Literal["No Action", "Flight Confirmation", "Flight Retime", "Flight eTicket"]
 		flight_departure_airport: DF.Link | None
@@ -132,6 +133,7 @@ class BookingReservation(Document):
 		passport_link_token: DF.Data | None
 		passport_to_expire_on_trip: DF.Check
 		pax_type: DF.Data | None
+		pnr_no: DF.Data | None
 		referral_code_used: DF.ReadOnly | None
 		room_category: DF.Link | None
 		room_id: DF.Data | None

@@ -6,17 +6,17 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "batch_section",
+  "batch",
+  "row_index",
+  "column_break_zrow",
+  "cruise_schedule",
+  "traveller_link",
   "room_arrangement_section",
   "voyage_no",
-  "ship",
-  "column_break_pfpk",
-  "sail_date_from",
-  "sail_date_to",
-  "package_type",
-  "column_break_mpoq",
   "stateroom_category",
+  "column_break_mpoq",
   "stateroom_no",
-  "column_break_yryc",
   "delegrate_no",
   "guest_no",
   "reservation_contact",
@@ -45,43 +45,174 @@
   "localized_last_name",
   "column_break_qgsy",
   "sms_can_contact",
-  "section_break_korz",
-  "cruise_schedule",
-  "traveller_link"
+  "legacy_section",
+  "ship",
+  "package_type",
+  "column_break_zleg",
+  "sail_date_from",
+  "sail_date_to",
+  "system_section",
+  "raw_values",
+  "pristine_values"
  ],
  "fields": [
+  {
+   "fieldname": "batch_section",
+   "fieldtype": "Section Break",
+   "label": "Manifest Batch"
+  },
+  {
+   "fieldname": "batch",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Batch",
+   "options": "Aroya Manifest Batch"
+  },
+  {
+   "fieldname": "row_index",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Row Index (Original)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_zrow",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "cruise_schedule",
+   "fieldtype": "Link",
+   "label": "Cruise Schedule",
+   "options": "Trip Cruise Schedule"
+  },
+  {
+   "fieldname": "traveller_link",
+   "fieldtype": "Link",
+   "label": "Booking Reservation",
+   "options": "Booking Reservation"
+  },
   {
    "fieldname": "room_arrangement_section",
    "fieldtype": "Section Break",
    "label": "Room Arrangement"
   },
   {
+   "default": "1",
+   "fieldname": "voyage_no",
+   "fieldtype": "Data",
+   "label": "Voyage #",
+   "set_only_once": 1
+  },
+  {
    "fieldname": "stateroom_category",
    "fieldtype": "Data",
+   "in_list_view": 1,
    "label": "Stateroom Category",
-   "set_only_once": 1
-  },
-  {
-   "fieldname": "stateroom_no",
-   "fieldtype": "Data",
-   "label": "Stateroom No",
-   "set_only_once": 1
-  },
-  {
-   "fieldname": "delegrate_no",
-   "fieldtype": "Data",
-   "label": "Delegrate No",
-   "set_only_once": 1
-  },
-  {
-   "fieldname": "guest_no",
-   "fieldtype": "Data",
-   "label": "Guest No",
    "set_only_once": 1
   },
   {
    "fieldname": "column_break_mpoq",
    "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "stateroom_no",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Stateroom #",
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "delegrate_no",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Delegate #",
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "guest_no",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Guest #",
+   "set_only_once": 1
+  },
+  {
+   "default": "FALSE",
+   "fieldname": "reservation_contact",
+   "fieldtype": "Data",
+   "label": "Reservation Contact"
+  },
+  {
+   "fieldname": "section_break_qzui",
+   "fieldtype": "Section Break",
+   "label": "Guest"
+  },
+  {
+   "fieldname": "last_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Last Name"
+  },
+  {
+   "fieldname": "first_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "First Name"
+  },
+  {
+   "fieldname": "column_break_hwdk",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "gender",
+   "fieldtype": "Data",
+   "label": "Gender"
+  },
+  {
+   "fieldname": "birthdate",
+   "fieldtype": "Date",
+   "label": "Birth Date"
+  },
+  {
+   "fieldname": "section_break_doxq",
+   "fieldtype": "Section Break",
+   "label": "Contact"
+  },
+  {
+   "fieldname": "residency",
+   "fieldtype": "Data",
+   "label": "Residency"
+  },
+  {
+   "fieldname": "email",
+   "fieldtype": "Data",
+   "label": "Email"
+  },
+  {
+   "fieldname": "column_break_glyb",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "FALSE",
+   "fieldname": "int_code",
+   "fieldtype": "Data",
+   "label": "Intl.Code"
+  },
+  {
+   "default": "FALSE",
+   "fieldname": "intcode_country",
+   "fieldtype": "Data",
+   "label": "Intl.Code Country"
+  },
+  {
+   "fieldname": "column_break_flip",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "FALSE",
+   "fieldname": "telephone",
+   "fieldtype": "Data",
+   "label": "Telephone"
   },
   {
    "fieldname": "misc_section",
@@ -100,6 +231,10 @@
    "label": "Country of Birth"
   },
   {
+   "fieldname": "column_break_cblp",
+   "fieldtype": "Column Break"
+  },
+  {
    "fieldname": "city",
    "fieldtype": "Data",
    "label": "City"
@@ -108,6 +243,10 @@
    "fieldname": "state",
    "fieldtype": "Data",
    "label": "State"
+  },
+  {
+   "fieldname": "column_break_bkdd",
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "localized_first_name",
@@ -120,56 +259,20 @@
    "label": "Localized Last Name"
   },
   {
+   "fieldname": "column_break_qgsy",
+   "fieldtype": "Column Break"
+  },
+  {
    "default": "FALSE",
    "fieldname": "sms_can_contact",
    "fieldtype": "Data",
    "label": "SMS Can Contact"
   },
   {
-   "fieldname": "section_break_doxq",
+   "collapsible": 1,
+   "fieldname": "legacy_section",
    "fieldtype": "Section Break",
-   "label": "Contact"
-  },
-  {
-   "fieldname": "residency",
-   "fieldtype": "Data",
-   "label": "Residency"
-  },
-  {
-   "fieldname": "email",
-   "fieldtype": "Data",
-   "label": "Email"
-  },
-  {
-   "default": "FALSE",
-   "fieldname": "reservation_contact",
-   "fieldtype": "Data",
-   "label": "Reservation Contact"
-  },
-  {
-   "default": "FALSE",
-   "fieldname": "int_code",
-   "fieldtype": "Data",
-   "label": "Int Code"
-  },
-  {
-   "default": "FALSE",
-   "fieldname": "intcode_country",
-   "fieldtype": "Data",
-   "label": "Int.Code Country"
-  },
-  {
-   "default": "FALSE",
-   "fieldname": "telephone",
-   "fieldtype": "Data",
-   "label": "Telephone"
-  },
-  {
-   "default": "1",
-   "fieldname": "voyage_no",
-   "fieldtype": "Data",
-   "label": "Voyage",
-   "set_only_once": 1
+   "label": "Legacy / Static"
   },
   {
    "default": "AC01",
@@ -177,6 +280,17 @@
    "fieldtype": "Data",
    "label": "Ship",
    "set_only_once": 1
+  },
+  {
+   "default": "AC01",
+   "fieldname": "package_type",
+   "fieldtype": "Data",
+   "label": "Package Type",
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "column_break_zleg",
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "sail_date_from",
@@ -189,88 +303,27 @@
    "label": "Sail Date To"
   },
   {
-   "default": "AC01",
-   "fieldname": "package_type",
-   "fieldtype": "Data",
-   "label": "Package Type",
-   "set_only_once": 1
+   "collapsible": 1,
+   "fieldname": "system_section",
+   "fieldtype": "Section Break",
+   "label": "System"
   },
   {
-   "fieldname": "section_break_qzui",
-   "fieldtype": "Section Break"
+   "fieldname": "raw_values",
+   "fieldtype": "Long Text",
+   "label": "Raw Manifest Values",
+   "read_only": 1
   },
   {
-   "fieldname": "last_name",
-   "fieldtype": "Data",
-   "label": "Last Name"
-  },
-  {
-   "fieldname": "first_name",
-   "fieldtype": "Data",
-   "label": "First Name"
-  },
-  {
-   "fieldname": "gender",
-   "fieldtype": "Data",
-   "label": "Gender"
-  },
-  {
-   "fieldname": "birthdate",
-   "fieldtype": "Date",
-   "label": "Birth Date"
-  },
-  {
-   "fieldname": "column_break_pfpk",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "column_break_yryc",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "column_break_hwdk",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "column_break_glyb",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "column_break_flip",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "column_break_cblp",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "column_break_bkdd",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "column_break_qgsy",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "section_break_korz",
-   "fieldtype": "Section Break"
-  },
-  {
-   "fieldname": "cruise_schedule",
-   "fieldtype": "Link",
-   "label": "Cruise Schedule",
-   "options": "Trip Cruise Schedule"
-  },
-  {
-   "fieldname": "traveller_link",
-   "fieldtype": "Link",
-   "label": "Traveller Reservation Link",
-   "options": "Booking Reservation"
+   "fieldname": "pristine_values",
+   "fieldtype": "Long Text",
+   "label": "Pristine Manifest Values",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
  "links": [],
- "modified": "2026-08-09 16:15:34.319626",
+ "modified": "2026-12-23 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Module Travel Booking",
  "name": "Rooming Aroya",

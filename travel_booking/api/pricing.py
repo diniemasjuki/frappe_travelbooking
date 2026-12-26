@@ -85,6 +85,10 @@ def get_payment_settings():
         "cashback_enabled":                 bool(getattr(settings, "manual_transfer_cashback_enabled", 0)),
         "cashback_percent":                 float(getattr(settings, "manual_transfer_cashback_percent", 0) or 0),
         "default_deposit_percent":          float(getattr(settings, "default_deposit_percent", 20) or 20),
+        # Capability flag — backend menyokong halaman Manual Checkout
+        # (resit dimuat naik di /manual-checkout, bukan inline di Step 3).
+        # Frontend lama tanpa flag ni terus guna borang inline legasi.
+        "manual_checkout":                  True,
         "support_email":                    getattr(settings, "support_email", "") or "",
         "support_phone":                    getattr(settings, "support_phone", "") or "",
         # Online payment (Stripe) availability — hides/disables the Online
@@ -138,7 +142,8 @@ def get_wizard_confirmation(booking_number: str, pr: str = None):
         booking = frappe.db.get_value("Booking", {"booking_number": booking_number},
             ["name", "booking_number", "status", "trip_package", "trip_date",
              "trip_name", "departure_date", "return_date",
-             "cruise_start", "cruise_end", "is_a_cruise_trip", "is_cruise_only"],
+             "cruise_start", "cruise_end", "is_a_cruise_trip", "is_cruise_only",
+             "checkout_method", "payment_due_amount"],
             as_dict=True)
     except Exception as e:
         frappe.throw(f"Booking not found: {e}")
@@ -222,6 +227,11 @@ def get_wizard_confirmation(booking_number: str, pr: str = None):
         "grand_total":     grand_total,
         "advance_paid":    advance_paid,
         "payment_status":  _compute_payment_status(advance_paid, grand_total),
+        # Kaedah checkout + amaun yang customer komit bayar masa booking —
+        # untuk skrin Confirm Step 4 selepas pulangan dari Manual Checkout
+        # (PE masih draf, jadi advance_paid/payment_status belum berubah).
+        "checkout_method": booking.checkout_method or "",
+        "payment_due_amount": float(booking.payment_due_amount or 0),
     }
 
 

@@ -60,6 +60,15 @@ DEFAULT_CURRENCY = "MYR"
 # Trip Package Price / addon rate, jadi price list di sini mekanikal.
 DEFAULT_SELLING_PRICE_LIST = "Standard Selling"
 
+# Amaun minimum bayaran pada SEMUA borang checkout (wizard Step 3, Manual
+# Checkout, portal). Peratus deposit lalai (Travel Settings >
+# default_deposit_percent) TIDAK lagi mengehadkan minimum bayaran — ia
+# cuma konsep paparan, bukan had. Online Payment diangkat lagi ke
+# online_payment_min_amount (min gateway) bila nilai itu lebih tinggi.
+# Selari dengan semakan berikutnya portal (min RM 1.00 selepas bayaran
+# pertama) — kini RM 1.00 untuk mana-mana bayaran Manual.
+MIN_PAYMENT_AMOUNT = 1.0
+
 
 # ── Pemalar boleh konfigurasi (dibaca dari Travel Settings) ─────────
 

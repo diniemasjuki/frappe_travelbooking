@@ -138,10 +138,6 @@ if ('serviceWorker' in navigator) {
                 <span>Total</span>
                 <strong id="bnwTotalsGrand">RM 0</strong>
               </div>
-              <div class="bnw-total-row bnw-total-row-muted">
-                <span id="bnwTotalsDepositLabel">Deposit (20%)</span>
-                <span id="bnwTotalsDeposit">RM 0</span>
-              </div>
             </div>
           </div>
         </div>
@@ -310,7 +306,9 @@ if ('serviceWorker' in navigator) {
         </div>{# /.bnw-bill-col #}
 
         {# RIGHT COLUMN: Payment Summary — struktur & format SAMA dengan kad
-           Step 1; info yang sama dibawa ke Step 3 & skrin pengesahan #}
+           Step 1; info yang sama dibawa ke Step 3 & skrin pengesahan.
+           (Maklumat deposit tidak dipaparkan — peratus deposit lalai tidak
+           lagi mengehadkan minimum bayaran.) #}
         <div class="bnw-summary-col">
           <div class="bnw-summary-card">
             <h4 class="bnw-summary-title">Payment Summary</h4>
@@ -326,10 +324,6 @@ if ('serviceWorker' in navigator) {
             <div class="bnw-grand-total">
               <span>Total</span>
               <strong id="bnwBookingGrandTotal">RM 0</strong>
-            </div>
-            <div class="bnw-total-row bnw-total-row-muted" style="margin-top:6px">
-              <span id="bnwBookingDepositLabel">Deposit (20%)</span>
-              <span id="bnwBookingDeposit">RM 0</span>
             </div>
           </div>
         </div>
@@ -368,7 +362,44 @@ if ('serviceWorker' in navigator) {
         {# LEFT COLUMN #}
         <div class="bnw-pay-col">
 
-          {# Payment Amount Card #}
+          {# Payment Method Card #}
+          <div class="bnw-card">
+            <h3 class="bnw-card-title">Payment Method</h3>
+            <div class="bnw-radio-group">
+              <label class="bnw-radio-option bnw-radio-selected" id="bnwLabelOnline">
+                <input type="radio" name="paymentMethod" value="Online Payment" checked onchange="onPaymentMethodChange(this)"/>
+                <div class="bnw-radio-content">
+                  <span class="bnw-radio-label"><i class="ti ti-credit-card"></i> Online Payment</span>
+                  <small class="bnw-radio-note">Pay online with Visa, Mastercard, etc.</small>
+                  <small class="bnw-radio-note" id="bnwOnlineMinNote" style="display:none"></small>
+                </div>
+              </label>
+              <label class="bnw-radio-option" id="bnwLabelManual">
+                {# Nilai radio kekal "Manual Transfer" — kunci dalaman yang
+                   dipakai backend/reports (Booking.checkout_method, cashback).
+                   Label pelanggan: "Manual Payment". #}
+                <input type="radio" name="paymentMethod" value="Manual Transfer" onchange="onPaymentMethodChange(this)"/>
+                <div class="bnw-radio-content">
+                  <span class="bnw-radio-label">
+                    <i class="ti ti-building-bank"></i> Manual Payment
+                    <span class="bnw-cashback-badge" id="bnwCashbackBadge">5% cashback</span>
+                  </span>
+                  <small class="bnw-radio-note" >Pay at your way, verification time might be longer (3-5 working days)</small>
+                  <small class="bnw-radio-note" id="bnwCashbackNote">Get 5% cashback when you pay via bank transfer</small>
+                </div>
+              </label>
+              <label class="bnw-radio-option" id="bnwLabelPayLater">
+                <input type="radio" name="paymentMethod" value="Pay Later" onchange="onPaymentMethodChange(this)"/>
+                <div class="bnw-radio-content">
+                  <span class="bnw-radio-label"><i class="ti ti-clock"></i> Held Booking</span>
+                  <small class="bnw-radio-note">Secure your booking now, pay anytime via your portal</small>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          {# Payment Amount Card — selepas Payment Method: customer pilih
+             kaedah bayaran dahulu, kemudian amaun (had min/max ikut kaedah). #}
           <div class="bnw-card" id="bnwPaymentAmountCard">
             <h3 class="bnw-card-title">Payment Amount</h3>
             <div class="bnw-pay-amount">
@@ -388,40 +419,15 @@ if ('serviceWorker' in navigator) {
             </div>
           </div>
 
-          {# Payment Method Card #}
-          <div class="bnw-card">
-            <h3 class="bnw-card-title">Payment Method</h3>
-            <div class="bnw-radio-group">
-              <label class="bnw-radio-option bnw-radio-selected" id="bnwLabelOnline">
-                <input type="radio" name="paymentMethod" value="Online Payment" checked onchange="onPaymentMethodChange(this)"/>
-                <div class="bnw-radio-content">
-                  <span class="bnw-radio-label"><i class="ti ti-credit-card"></i> Online Payment</span>
-                  <small class="bnw-radio-note">Pay online with Visa, Mastercard, etc.</small>
-                  <small class="bnw-radio-note" id="bnwOnlineMinNote" style="display:none"></small>
-                </div>
-              </label>
-              <label class="bnw-radio-option" id="bnwLabelManual">
-                <input type="radio" name="paymentMethod" value="Manual Transfer" onchange="onPaymentMethodChange(this)"/>
-                <div class="bnw-radio-content">
-                  <span class="bnw-radio-label">
-                    <i class="ti ti-building-bank"></i> Manual Transfer
-                    <span class="bnw-cashback-badge" id="bnwCashbackBadge">5% cashback</span>
-                  </span>
-                  <small class="bnw-radio-note" >Pay at your way, verification time might be longer (3-5 working days)</small>
-                  <small class="bnw-radio-note" id="bnwCashbackNote">Get 5% cashback when you pay via bank transfer</small>
-                </div>
-              </label>
-              <label class="bnw-radio-option" id="bnwLabelPayLater">
-                <input type="radio" name="paymentMethod" value="Pay Later" onchange="onPaymentMethodChange(this)"/>
-                <div class="bnw-radio-content">
-                  <span class="bnw-radio-label"><i class="ti ti-clock"></i> Held Booking</span>
-                  <small class="bnw-radio-note">Secure your booking now, pay anytime via your portal</small>
-                </div>
-              </label>
-            </div>
-          </div>
-
-          {# Manual Transfer Details #}
+          {# MANUAL CHECKOUT (aliran semasa): borang butiran bank + resit
+             TIDAK lagi inline di Step 3 — customer diteruskan ke halaman
+             /manual-checkout (konsep sama dengan checkout Stripe) selepas
+             tekan butang bayaran. Kad di bawah ialah FALLBACK LEGASI: ia
+             hanya dipaparkan bila backend belum menyokong halaman tu
+             (get_payment_settings().manual_checkout tiada — worker web
+             belum di-restart dengan kod baharu) ATAU tab customer dibuka
+             sebelum pelancaran. Buang kad + blok OCR legasi dalam
+             booknow.js selepas backend di-restart. #}
           <div class="bnw-card" id="bnwManualTransferCard" style="display:none">
             <h3 class="bnw-card-title"><i class="ti ti-building-bank"></i> Bank Transfer Details</h3>
             <div class="bnw-bank-details">
@@ -551,8 +557,8 @@ if ('serviceWorker' in navigator) {
         </div>{# /.bnw-pay-col #}
 
         {# RIGHT COLUMN: Payment Summary — kad yang sama dengan Step 1 & 2
-           (Total Guests + bilik/guest + Total + Deposit), dengan tambahan
-           baris diskaun & voucher/referral khas Step 3 #}
+           (Total Guests + bilik/guest + Total), dengan tambahan baris
+           diskaun & voucher/referral khas Step 3 #}
         <div class="bnw-summary-col">
           <div class="bnw-summary-card">
             <h4 class="bnw-summary-title">Payment Summary</h4>
@@ -621,10 +627,6 @@ if ('serviceWorker' in navigator) {
             <div class="bnw-grand-total">
               <span>Total</span>
               <strong id="bnwOrderGrandTotal">RM 0</strong>
-            </div>
-            <div class="bnw-total-row bnw-total-row-muted" style="margin-top:6px">
-              <span id="bnwOrderDepositLabel">Deposit (20%)</span>
-              <span id="bnwOrderDeposit">RM 0</span>
             </div>
 
           </div>{# /.bnw-summary-card #}

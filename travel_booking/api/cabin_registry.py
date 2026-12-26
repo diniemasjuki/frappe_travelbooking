@@ -101,10 +101,15 @@ def import_cabins_from_aroya(schedule):
 		) if r.pricing_for_class
 	]
 
-	# Baris manifest unik (stateroom_no + kategori)
+	# Baris manifest unik (stateroom_no + kategori). Bila schedule ada
+	# baris ber-batch (Booking Manifest), guna baris ber-batch SAHAJA —
+	# elak duplikasi dengan rekod manifest lama tanpa batch.
+	batch_rows = frappe.db.count("Rooming Aroya",
+		{"cruise_schedule": schedule, "batch": ["is", "set"]})
 	manifest_rows = frappe.db.get_all(
 		"Rooming Aroya",
-		filters={"cruise_schedule": schedule},
+		filters={"cruise_schedule": schedule, **(
+			{"batch": ["is", "set"]} if batch_rows else {})},
 		fields=["stateroom_no", "stateroom_category"],
 		group_by="stateroom_no, stateroom_category",
 	)

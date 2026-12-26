@@ -1,0 +1,243 @@
+{
+ "actions": [],
+ "autoname": "AMB-.YY.-.###",
+ "creation": "2026-12-23 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "batch_info_section",
+  "batch_title",
+  "status",
+  "column_break_jadh",
+  "cruise_schedule",
+  "aroya_group_no",
+  "sail_section",
+  "sail_date_from",
+  "sail_date_to",
+  "column_break_nxwm",
+  "voyage_no",
+  "ship",
+  "package_type",
+  "upload_section",
+  "original_filename",
+  "manifest_file",
+  "column_break_pqkv",
+  "total_rows",
+  "assigned_rows",
+  "metadata_section",
+  "header_row_index",
+  "sheet_name",
+  "column_break_zkqr",
+  "column_order",
+  "column_kinds",
+  "upload_defaults"
+ ],
+ "fields": [
+  {
+   "fieldname": "batch_info_section",
+   "fieldtype": "Section Break",
+   "label": "Batch"
+  },
+  {
+   "fieldname": "batch_title",
+   "fieldtype": "Data",
+   "label": "Batch Title"
+  },
+  {
+   "default": "In Progress",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "In Progress\nCompleted\nArchived"
+  },
+  {
+   "fieldname": "column_break_jadh",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "cruise_schedule",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Cruise Schedule",
+   "options": "Trip Cruise Schedule"
+  },
+  {
+   "fieldname": "aroya_group_no",
+   "fieldtype": "Data",
+   "label": "Aroya Group No",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "sail_section",
+   "fieldtype": "Section Break",
+   "label": "Voyage"
+  },
+  {
+   "fieldname": "sail_date_from",
+   "fieldtype": "Date",
+   "label": "Sail Date From",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sail_date_to",
+   "fieldtype": "Date",
+   "label": "Sail Date To",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_nxwm",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "voyage_no",
+   "fieldtype": "Data",
+   "label": "Voyage #",
+   "read_only": 1
+  },
+  {
+   "default": "AC01",
+   "fieldname": "ship",
+   "fieldtype": "Data",
+   "label": "Ship"
+  },
+  {
+   "default": "AC01",
+   "fieldname": "package_type",
+   "fieldtype": "Data",
+   "label": "Package Type"
+  },
+  {
+   "fieldname": "upload_section",
+   "fieldtype": "Section Break",
+   "label": "Upload"
+  },
+  {
+   "fieldname": "original_filename",
+   "fieldtype": "Data",
+   "label": "Original Filename",
+   "read_only": 1
+  },
+  {
+   "fieldname": "manifest_file",
+   "fieldtype": "Attach",
+   "label": "Manifest File"
+  },
+  {
+   "fieldname": "column_break_pqkv",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "total_rows",
+   "fieldtype": "Int",
+   "label": "Total Rows",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "assigned_rows",
+   "fieldtype": "Int",
+   "label": "Assigned Rows",
+   "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "metadata_section",
+   "fieldtype": "Section Break",
+   "label": "Upload Metadata"
+  },
+  {
+   "fieldname": "header_row_index",
+   "fieldtype": "Int",
+   "label": "Header Row Index",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sheet_name",
+   "fieldtype": "Data",
+   "label": "Sheet Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_zkqr",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "column_order",
+   "fieldtype": "Long Text",
+   "label": "Column Order",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_kinds",
+   "fieldtype": "Long Text",
+   "label": "Column Kinds",
+   "read_only": 1
+  },
+  {
+   "fieldname": "upload_defaults",
+   "fieldtype": "Long Text",
+   "label": "Upload Defaults",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-23 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Booking Manifest",
+ "name": "Aroya Manifest Batch",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Tour Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Tour Operator",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User",
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

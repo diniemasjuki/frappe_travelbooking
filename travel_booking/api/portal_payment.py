@@ -14,7 +14,13 @@ from travel_booking.api._helpers import (
     get_on_behalf_access_level,
     sanitize_portal_return_path,
 )
+from travel_booking.api import constants as _constants
 from travel_booking.api.constants import PRINT_FORMAT_RECEIPT
+
+# getattr + nilai lalai: modul ni boleh di-import oleh worker web yang masih
+# memegang `constants` VERSI LAMA di memori (sebelum restart) — import nama
+# terus gagal di worker tu dan semua endpoint modul ini dibalas 417.
+MIN_PAYMENT_AMOUNT = getattr(_constants, "MIN_PAYMENT_AMOUNT", 1.0)
 from travel_booking.utils.upload_normalize import _decode_and_normalize_upload
 
 
@@ -375,7 +381,9 @@ def create_payment_request(booking_number: str = None, amount: float = None,
                            sales_order: str = None, return_to: str = None):
     """Cipta Payment Request + Stripe PaymentIntent (checkout.html custom kita
     sendiri, Stripe Elements — BUKAN pr.get_payment_url() ERPNext standard).
-    Open amount: min = deposit 20% kalau belum bayar apa-apa, selepas itu bebas; max = baki.
+    Open amount: min = MIN_PAYMENT_AMOUNT (online: diangkat ke min gateway
+    dalam create_payment_intent); max = baki. Peratus deposit lalai Travel
+    Settings TIDAK lagi mengehadkan bayaran pertama.
 
     'return_to' (opsyenal): laluan portal untuk Stripe hantar customer
     BALIK selepas bayar (cth "/traveller/booking_billing?ref=RC-X"
@@ -440,21 +448,12 @@ def create_payment_request(booking_number: str = None, amount: float = None,
 
     req_amount = float(amount) if amount else outstanding
 
-    # Deposit minimum ikut Travel Settings (single-sourced dengan
-    # confirm_booking()) — bukan hardcode 20%, supaya konsisten kalau admin
-    # tukar peratus deposit lalai.
-    settings = frappe.get_cached_doc("Travel Settings")
-    default_deposit_percent = float(settings.default_deposit_percent or 20)
-
-    min_amount = round(grand_total * (default_deposit_percent / 100), 2) if paid <= 0 else 1.0
+    # Amaun minimum — MIN_PAYMENT_AMOUNT untuk mana-mana bayaran (pertama
+    # mahupun berikutnya), selari wizard & Manual Checkout. Peratus deposit
+    # lalai Travel Settings TIDAK lagi mengehadkan bayaran pertama; min
+    # gateway online pula disahkan dalam create_payment_intent().
+    min_amount = MIN_PAYMENT_AMOUNT
     if req_amount < min_amount - 0.01:
-        if paid <= 0:
-            from travel_booking.api.booking import fmt_currency
-            frappe.throw(
-                "First payment must be at least the deposit of {:.0f}% ({}).".format(
-                    default_deposit_percent, fmt_currency(min_amount, so.currency)
-                )
-            )
         frappe.throw("Invalid amount.")
     if req_amount > outstanding + 0.01:
         from travel_booking.api.booking import fmt_currency

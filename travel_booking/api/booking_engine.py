@@ -66,7 +66,13 @@ from travel_booking.api.voucher import (
 )
 from travel_booking.api.terms import get_active_terms_record
 from travel_booking.api.cabin_sharing import _activate_share_traveller_reservation
+from travel_booking.api import constants as _constants
 from travel_booking.api.constants import TRAVEL_ITEM_CODE
+
+# getattr + nilai lalai: modul ni boleh di-import oleh worker web yang masih
+# memegang `constants` VERSI LAMA di memori (sebelum restart) — import nama
+# terus gagal di worker tu dan semua endpoint modul ini dibalas 417.
+MIN_PAYMENT_AMOUNT = getattr(_constants, "MIN_PAYMENT_AMOUNT", 1.0)
 
 
 # ══════════════════════════════════════════════
@@ -198,12 +204,17 @@ def confirm_booking(trip_group_date: str, selections: str, billing: str,
                 title="Terms Version Outdated",
             )
 
-    if payment_method == "Manual Transfer" and not bank_transfer_ref:
-        # Nombor rujukan transaksi DARI BANK CUSTOMER SENDIRI (bukan rujukan
-        # booking kami) — perlu untuk admin padankan bayaran ni dengan
-        # penyata bank semasa verify manual. Wajib diisi di frontend
-        # (booking.html/js), tapi disahkan semula di sini supaya panggilan
-        # terus ke API (skip frontend) tak boleh langkau keperluan ni.
+    # Nombor rujukan transaksi DARI BANK CUSTOMER SENDIRI (bukan rujukan
+    # booking kami) — perlu untuk admin padankan bayaran ni dengan
+    # penyata bank semasa verify manual.
+    #
+    # WAJIB hanya untuk aliran LEGASI: resit dihantar terus dari wizard
+    # (tab yang dibuka sebelum Manual Checkout page, atau fallback inline).
+    # Aliran semasa (Manual Checkout page) TIDAK hantar resit ke sini —
+    # resit + rujukan dihantar melalui
+    # manual_checkout.submit_manual_checkout(); confirm_booking ni hanya
+    # cipta booking & pulangkan URL halaman tu.
+    if payment_method == "Manual Transfer" and receipt and not bank_transfer_ref:
         frappe.throw("Please enter your bank transfer reference number.")
 
     # PENTING: gate OTP ni MESTI konsisten dengan send_otp()'s logic
@@ -477,6 +488,21 @@ def confirm_booking(trip_group_date: str, selections: str, billing: str,
             s["room_privacy"] = _privacy
         else:
             s["room_privacy"] = ""
+
+    # Setiap kategori yang dipilih MESTI ada harga dalam currency berkesan.
+    # Bila baris harga pakej bawa currency LAIN daripada currency pakej (tanpa
+    # baris native), pricing_map kosong dan pelanggan hanya nampak mesej kabur
+    # "Price not found for category: ..." (kes sebenar: baris MYR vs pakej
+    # SGD, checkout gagal berhari-hari sebelum punca currency dikesan).
+    _unpriced = [
+        s.get("room_category") for s in selections
+        if not eff_pricing_map.get(s.get("room_category"))
+    ]
+    if _unpriced:
+        frappe.throw(
+            _("Online booking for this package is not available in {0} at the moment. "
+              "Please contact us for assistance.").format(effective_currency or "the package currency"),
+        )
 
     so_items    = _build_so_items(selections, eff_pricing_map, trip_name, td.trip_group_name, is_cruise,
                                   trip_package=trip_package, trip_group_date=trip_group_date)
@@ -785,12 +811,15 @@ def confirm_booking(trip_group_date: str, selections: str, billing: str,
     # oleh _so_carries_order_discount() di so_helpers.)
     net_total = round(float(so.grand_total or 0), 2)
 
+        # ══════════════════════════════════════════════
+    # AMAUN BAYARAN — dari client, DIVALIDASI server-side
+    # Peratus deposit lalai (Travel Settings) TIDAK lagi mengehadkan
+    # minimum bayaran pada borang checkout. Had bawah kini:
+    #   Online : maksimum(MIN_PAYMENT_AMOUNT, online_payment_min_amount)
+    #   Manual : MIN_PAYMENT_AMOUNT
+    # Had atas : net payable (Manual: ditolak cashback, sepadan paparan
+    # wizard calcDiscountedTotal — amaun ialah TUNAI yang customer transfer).
     # ══════════════════════════════════════════════
-    # SECURITY FIX (v2): Deposit calc server-side sahaja
-    # amount_paid dari client DIABAIKAN — compute deposit dari settings
-    # ══════════════════════════════════════════════
-    default_deposit_percent = float(settings.default_deposit_percent or 20)
-    std_deposit    = round(net_total * (default_deposit_percent / 100), 2)
     online_min = float(getattr(settings, "online_payment_min_amount", 0) or 0)
 
     # Online Payment mustahil bila jumlah penuh trip sendiri < min gateway
@@ -804,30 +833,42 @@ def confirm_booking(trip_group_date: str, selections: str, billing: str,
             title="Below Online Payment Minimum"
         )
 
-    # Ignore client-supplied amount_paid — compute server-side based on payment_type
-    if payment_type == "Deposit":
-        deposit_amount = std_deposit
-        # Online Payment: Stripe ada min charge per currency — bila deposit
-        # biasa lebih rendah dari min gateway, angkat deposit ke min gateway
-        # (di-cap pada net payable) supaya caj Stripe mencukupi dan guard di
-        # create_payment_intent tak reject. Deposit biasa sentiasa menjadi
-        # asas (tak pernah kurang dari std_deposit).
-        if payment_method == "Online Payment" and online_min and deposit_amount < online_min:
-            deposit_amount = min(online_min, net_total)
+    cashback_full = round(net_total * (cashback_percent / 100), 2) if cashback_percent > 0 else 0
+    cash_max      = round(net_total - cashback_full, 2)
+    min_pay       = (max(MIN_PAYMENT_AMOUNT, online_min)
+                     if payment_method == "Online Payment" else MIN_PAYMENT_AMOUNT)
+
+    pay_later = payment_method == "Pay Later"
+    is_full_payment = False
+    try:
+        amount_paid = round(float(amount_paid), 2)
+    except (TypeError, ValueError):
+        amount_paid = None
+    if pay_later:
+        amount_paid = 0.0
     else:
-        deposit_amount = net_total  # Full Payment
+        # Tiada amaun (panggilan API terus / client lama) atau "Full
+        # Payment" eksplisit → bayar penuh.
+        if payment_type == "Full Payment" or amount_paid is None:
+            amount_paid = cash_max
+        if amount_paid > cash_max + 0.01:
+            frappe.throw(
+                _("Amount exceeds the outstanding balance ({0}).").format(
+                    frappe.utils.fmt_money(cash_max, currency=so.currency or "MYR")
+                ),
+                title="Invalid Payment Amount",
+            )
+        amount_paid = min(amount_paid, cash_max)
+        is_full_payment = abs(amount_paid - cash_max) <= 0.01
+        if not is_full_payment and amount_paid < min_pay - 0.001:
+            frappe.throw(
+                _("Minimum payment is {0}.").format(
+                    frappe.utils.fmt_money(min_pay, currency=so.currency or "MYR")
+                ),
+                title="Invalid Payment Amount",
+            )
 
-    # Validate: deposit mesti antara min_deposit dan net payable
-    if deposit_amount < std_deposit and abs(deposit_amount - net_total) > 0.01:
-        frappe.throw(
-            _("Minimum deposit is {0}% ({1}) of total ({2}).").format(
-                default_deposit_percent,
-                frappe.utils.fmt_money(std_deposit),
-                frappe.utils.fmt_money(net_total)
-            ),
-            title="Invalid Payment Amount"
-        )
-
+    # Bahagian GROSS SO yang dibetulkan oleh bayaran ni (cash + cashback).
     # CASHBACK Manual Transfer — deposit_amount ialah bahagian NET (SO dah
     # net). Cash sebenar yang customer transfer = deposit DITOLAK cashback;
     # bahagian cashback masuk Payment Entry sebagai DEDUCTION ke akaun
@@ -835,10 +876,30 @@ def confirm_booking(trip_group_date: str, selections: str, billing: str,
     # seimbang). Diskaun voucher/referral TIDAK dilibatkan pada PE langsung
     # — ia dah dibawa pada SO (additional discount), PE allocate cash
     # tulen sahaja.
-    cashback_pe_amount = 0
-    if cashback_percent > 0:
-        cashback_pe_amount = round(deposit_amount * (cashback_percent / 100), 2)
-    cash_due = round(deposit_amount - cashback_pe_amount, 2)
+    if pay_later:
+        cash_due = 0.0
+        cashback_pe_amount = 0.0
+    elif is_full_payment:
+        cash_due = cash_max
+        cashback_pe_amount = cashback_full
+    elif cashback_percent > 0:
+        # Bayaran separuh: amaun TUNAI exactly apa yang customer masukkan;
+        # gross disandarkan semula supaya deduction PE = cashback bahagian tu.
+        cash_due = amount_paid
+        cashback_pe_amount = round(
+            min(net_total, amount_paid / (1 - cashback_percent / 100)) - amount_paid, 2
+        )
+    else:
+        cash_due = amount_paid
+        cashback_pe_amount = 0.0
+    deposit_amount = round(cash_due + cashback_pe_amount, 2)
+    payment_type = "Full Payment" if is_full_payment else payment_type
+
+    # Snapshot "Payment Due (at Booking)": amaun yang perlu dibayar SEMASA
+    # booking dicipta. Pay Later — tiada bayaran sekarang, tapi seluruh
+    # baki masih tertunggak (tiada lagi peraturan deposit): simpan baki
+    # penuh supaya Desk/laporan tak papar nilai "deposit" yang menyesatkan.
+    payment_due_amount = round(cash_max if pay_later else cash_due, 2)
 
     # Semua booking mula sebagai "Pending" (belum bayar langsung). Bila
     # bayaran PERTAMA masuk (Partially Paid atau Paid), status auto-tukar
@@ -906,14 +967,16 @@ def confirm_booking(trip_group_date: str, selections: str, billing: str,
         "cust_state":           billing.get("state"),
         "cust_country":         billing.get("country"),
         # SNAPSHOT jumlah yang perlu dibayar SEMASA booking dicipta — nilai
-        # yang sama dipulangkan wizard ("amount_due"): deposit (atau full
-        # payment, atau cash selepas cashback untuk Manual Transfer).
+        # yang sama dipulangkan wizard ("amount_due"): amaun TUNAI yang
+        # customer komit bayar di Step 3 (full / separuh / selepas cashback
+        # untuk Manual Transfer). Ia juga amaun yang dipaparkan pada halaman
+        # Manual Checkout — di-cap ke baki semasa bila resit dihantar.
         # Property virtual Booking tak boleh derive nilai ni (payment_type
         # Deposit/Full tidak disimpan pada Booking), jadi ia disimpan sebagai
         # salinan sejarah masa checkout (corak sama cust_email/
         # pre_discount_total) — dipapar notifikasi Telegram "NEW TRIP
         # BOOKING" & memudahkan rujukan Desk/laporan.
-        "payment_due_amount":   round(cash_due or 0, 2),
+        "payment_due_amount":   payment_due_amount,
         # Modul booking-channel (fasa 1): rekod SIAPA/SALURAN mana booking
         # ni dibuat. booking_channel "Direct" untuk customer sendiri;
         # "Staff"/"Affiliate" bila checkbox on-behalf aktif DAN session
@@ -987,7 +1050,8 @@ def confirm_booking(trip_group_date: str, selections: str, billing: str,
         if used_voucher_name:
             frappe.db.set_value("Booking", booking.name, {"voucher": used_voucher_name})
 
-    # Online Payment → jana Stripe payment URL (bayar ikut payment_type: deposit/full)
+    # Online Payment → jana Stripe payment URL (bayar ikut amaun yang
+    # customer pilih: full / separuh).
     # PENTING: emel "Pending" TIDAK dihantar di sini untuk Online Payment.
     # Kalau bayaran berjaya serta-merta, webhook terus hantar emel "Accepted"
     # (lompat terus, elak customer dapat 2 emel berturut-turut untuk satu
@@ -1000,32 +1064,44 @@ def confirm_booking(trip_group_date: str, selections: str, billing: str,
     if payment_method == "Online Payment":
         # Caj Stripe atas NET payable (SO dah NET — diskaun voucher/referral
         # pada additional discount SO; PE ERPNext allocate cash net terus,
-        # tiada settlement entry diperlukan).
-        pay_amount = deposit_amount if payment_type == "Deposit" else net_total
+        # tiada settlement entry diperlukan). Online tiada cashback, jadi
+        # cash_due == amaun caj.
         payment_url, payment_error = _create_payment_url(
             customer_name = customer_name,
             so_name       = so.name,
-            amount        = pay_amount,
+            amount        = cash_due,
             booking_number = booking.booking_number,
         )
-    elif payment_method == "Manual Transfer" and receipt and cash_due > 0:
-        # PE manual: cash = deposit tolak cashback sahaja. SO dah NET
-        # (diskaun voucher/referral pada additional discount), jadi PE
-        # allocate bahagian NET deposit (cash + cashback) tanpa sebarang
-        # baris deduction diskaun. cash_due <= 0 (cashback meliputi
-        # keseluruhan deposit): tiada cash untuk ditransfer — PE di-SKIP.
-        _create_manual_payment_entry(
-            so_name       = so.name,
-            customer_name = customer_name,
-            amount        = cash_due,
-            receipt_data  = receipt,
-            label         = "receipt-" + booking.booking_number,
-            bank_transfer_ref = bank_transfer_ref,
-            payment_date  = bank_transfer_date,
-            note          = bank_transfer_note,
-            cashback_percent  = cashback_percent,
-            allocated_amount  = deposit_amount,
-        )
+    elif payment_method == "Manual Transfer":
+        if receipt:
+            # LEGASI: resit dihantar terus dari wizard (tab yang dibuka
+            # sebelum halaman Manual Checkout, atau fallback inline) — PE
+            # manual dicipta serta-merta macam dulu: cash = deposit tolak
+            # cashback sahaja. SO dah NET (diskaun voucher/referral pada
+            # additional discount), jadi PE allocate bahagian NET deposit
+            # (cash + cashback) tanpa sebarang baris deduction diskaun.
+            # cash_due <= 0 (cashback meliputi keseluruhan deposit): tiada
+            # cash untuk ditransfer — PE di-SKIP.
+            if cash_due > 0:
+                _create_manual_payment_entry(
+                    so_name       = so.name,
+                    customer_name = customer_name,
+                    amount        = cash_due,
+                    receipt_data  = receipt,
+                    label         = "receipt-" + booking.booking_number,
+                    bank_transfer_ref = bank_transfer_ref,
+                    payment_date  = bank_transfer_date,
+                    note          = bank_transfer_note,
+                    cashback_percent  = cashback_percent,
+                    allocated_amount  = deposit_amount,
+                )
+        else:
+            # ALIRAN SEMASA: resit dimuat naik pada halaman Manual Checkout
+            # (konsep sama dengan checkout Stripe) — pulangkan URL halaman
+            # tu sebagai payment_url; wizard redirect ke sana. PE draf +
+            # resit dicipta oleh manual_checkout.submit_manual_checkout().
+            from travel_booking.api.manual_checkout import checkout_url
+            payment_url = checkout_url(booking.booking_number)
     elif payment_method == "Pay Later":
         # Tiada bayaran cuba dibuat sekarang — SO + Booking dah cipta
         # (grand_total penuh, advance_paid=0) macam biasa di atas, cuma
@@ -1065,14 +1141,14 @@ def confirm_booking(trip_group_date: str, selections: str, billing: str,
             frappe.get_traceback(), "Telegram NEW TRIP BOOKING trigger failed"
         )
 
-    if payment_method in ("Manual Transfer", "Pay Later"):
-        # Manual Transfer — booking betul-betul "Pending" (menunggu admin
-        # verify resit). Pay Later — booking "Pending" sebab memang belum
-        # ada bayaran langsung. Kedua-dua kongsi mesej/template EMAIL yang
-        # sama ("Booking Pending") — keputusan sengaja, elak template
-        # baharu buat masa ni. (Wizard memaksa upload resit untuk Manual
-        # Transfer sebelum submit, tapi check ni tak bergantung pada
-        # 'receipt' supaya tetap selamat kalau dipanggil terus via API.)
+    if payment_method == "Pay Later" or (payment_method == "Manual Transfer" and receipt):
+        # Pay Later — booking "Pending" sebab memang belum ada bayaran
+        # langsung. Manual Transfer LEGASI (resit dihantar terus dari
+        # wizard) — booking "Pending" menunggu admin verify resit. Kedua-dua
+        # kongsi mesej/template EMAIL yang sama ("Booking Pending") —
+        # keputusan sengaja, elak template baharu buat masa ni.
+        # Manual Transfer aliran Manual Checkout page TIDAK di sini — emel
+        # dihantar oleh submit_manual_checkout() bila resit diterima.
         _send_status_email(booking.name, "Pending",
                            email_override=billing.get("email", ""))
 
@@ -1083,7 +1159,7 @@ def confirm_booking(trip_group_date: str, selections: str, billing: str,
         "sales_order":    so.name,
         "grand_total":    grand_total,
         "net_total":      net_total,
-        "amount_due":     cash_due,
+        "amount_due":     payment_due_amount,
         "reservations_created": res_created,
         "booking_status": booking.status,
         "payment_status": _compute_payment_status(0, grand_total),

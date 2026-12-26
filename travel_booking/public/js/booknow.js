@@ -111,6 +111,13 @@ const state = {
 // ─── PAYMENT SETTINGS (default, di-overwrite oleh API kalau ada) ──
 // Didefinisi AWAL supaya semua fungsi (getMinPay, updatePaymentUI, dsb)
 // boleh akses tanpa undefined error — rujuk issue #4.
+//
+// manual_checkout: capability flag dari backend — true bila backend
+// menyokong halaman /manual-checkout (resit dimuat naik di halaman tu,
+// konsep sama dengan checkout Stripe). False (worker kod lama / API gagal)
+// → backend LEGASI: borang resit INLINE di Step 3 + peraturan minimum lama
+// (deposit %) terus diguna, supaya aliran bayaran tak rosak selagi worker
+// web belum di-restart dengan kod baharu.
 var state_payment_settings = {
   bank_accounts: {
     MYR: {
@@ -122,9 +129,36 @@ var state_payment_settings = {
   cashback_enabled:          true,
   cashback_percent:          5,
   default_deposit_percent:   20,
+  manual_checkout:           false,
   online_payment_enabled:    true,
   online_payment_min_amount: 0,
 };
+
+// Amaun minimum bayaran di wizard — PERATUS DEPOSIT (Travel Settings >
+// default_deposit_percent) TIDAK lagi mengehadkan minimum. Online Payment
+// diangkat lagi ke online_payment_min_amount (min gateway) dalam
+// getOnlineMinPay(). Selari MIN_PAYMENT_AMOUNT backend (constants.py).
+var MIN_PAYMENT_AMOUNT = 1.0;
+
+// Backend LEGASI = worker yang masih jalankan kod lama (flag manual_checkout
+// tiada dalam get_payment_settings). Backend lama masih (a) mengenakan
+// deposit % sebagai minimum dan (b) MENGABAIKAN amaun yang customer taip —
+// jadi wizard kekalkan peraturan lama supaya apa yang customer nampak
+// padan dengan apa yang dicaj, sepanjang tempoh peralihan.
+function isLegacyBackend() {
+  return !state_payment_settings.manual_checkout;
+}
+
+// Mod legasi: resit Manual dimuat naik INLINE di Step 3.
+function isLegacyManualInline() {
+  return state_payment_method === "Manual Transfer" && isLegacyBackend();
+}
+
+// Label kaedah bayaran untuk paparan pelanggan — nilai dalaman "Manual
+// Transfer" kekal (dipakai backend/reports), nama di skrin "Manual Payment".
+function paymentMethodLabel(method) {
+  return method === "Manual Transfer" ? "Manual Payment" : (method || "Online Payment");
+}
 
 // Kapasiti PERINGKAT TRIP (Trip Group Date.max_participants). group_seats_left
 // = baki tempat (max_participants − SUM booked_pax booking lain, dari
@@ -824,6 +858,10 @@ function startNewBooking() {
 // Ini FULL browser navigation (bukan SPA) — sessionStorage wizard state
 // mungkin masih ada, tapi restoreWizard() clamp ke max Step 3, jadi kita
 // perlu handle case ni secara eksplisit SEBELUM restoreWizard() jalan.
+//
+// Pulangan dari halaman MANUAL CHECKOUT pula datang sebagai
+// /booknow?ref=<booking_number>&step=confirm&manual=1 — tanpa polling
+// (PE masih draf menunggu verify, tiada apa yang perlu ditunggu).
 function checkStripeReturn() {
   var params = new URLSearchParams(window.location.search);
   if (params.get("step") !== "confirm") return false;
@@ -831,7 +869,25 @@ function checkStripeReturn() {
   var bookingNumber   = params.get("ref");
   var prName          = params.get("pr");
   var paymentIntentId = params.get("payment_intent"); // Stripe auto-append selepas redirect
+  var isManualReturn  = params.get("manual") === "1";
+  // Amaun dari halaman Manual Checkout — paparan sahaja (fallback bila
+  // worker yang layani request ini masih jalankan modul pricing lama).
+  var manualAmt       = params.get("amt");
   if (!bookingNumber) return false;
+
+  if (isManualReturn) {
+    showLoading("Loading your booking...");
+    apiCall(
+      "travel_booking.api.booking.get_wizard_confirmation",
+      { booking_number: bookingNumber, pr: "" },
+      true // GET
+    ).then(function(result) {
+      renderStripeReturnConfirmation(bookingNumber, result, true, { manual: true, amount: manualAmt });
+    }).catch(function() {
+      renderStripeReturnConfirmation(bookingNumber, null, true, { manual: true, amount: manualAmt });
+    });
+    return true;
+  }
 
   showLoading("Confirming your payment...");
 
@@ -954,7 +1010,16 @@ function pollWizardConfirmation(bookingNumber, prName, attempt) {
 // kosong selepas full-page redirect (wizard state client-side hilang konteks).
 // Semua maklumat di sini datang dari backend (get_wizard_confirmation), bukan
 // dari state client yang tak boleh dipercayai selepas redirect luar.
-function renderStripeReturnConfirmation(bookingNumber, result, isSettled) {
+// opts.manual — pulangan dari halaman Manual Checkout: PE masih draf
+// (menunggu verify), jadi papar "Payment Submitted" + status pending
+// verification selain row Amount Paid (advance_paid masih 0).
+function renderStripeReturnConfirmation(bookingNumber, result, isSettled, opts) {
+  var isManualReturn = !!(opts && opts.manual);
+  // Amaun yang dihantar: dari backend (payment_due_amount). Fallback: parameter
+  // URL 'amt' bila backend belum pulangkan medan itu (worker versi lama).
+  var manualAmount = (result && result.payment_due_amount != null)
+    ? Number(result.payment_due_amount)
+    : ((opts && opts.amount != null && isFinite(Number(opts.amount))) ? Number(opts.amount) : null);
   hideLoading();
   document.getElementById("bnwConfirmRef").textContent = bookingNumber;
 
@@ -1103,11 +1168,26 @@ function renderStripeReturnConfirmation(bookingNumber, result, isSettled) {
         '<div class="bnw-confirm-row"><span>Payment Status</span><strong>' + result.payment_status + '</strong></div>';
     }
 
+    // Manual Checkout: amaun yang customer komit bayar (payment_due_amount)
+    // + PE draf yang dihantar — belum dikira sebagai bayaran sehingga admin
+    // verify & submit Payment Entry.
+    var manualRows = "";
+    if (isManualReturn) {
+      manualRows =
+        '<div class="bnw-confirm-row"><span>Payment Method</span><strong>' +
+        paymentMethodLabel("Manual Transfer") +
+        '</strong></div>' +
+        (manualAmount !== null
+          ? '<div class="bnw-confirm-row"><span>Payment Submitted</span><strong>' + fmt(manualAmount) + '</strong></div>'
+          : '') +
+        '<div class="bnw-confirm-row"><span>Payment Status</span><strong style="color:#92400E">Pending verification</strong></div>';
+    }
+
     document.getElementById("bnwConfirmDetails").innerHTML =
       '<div class="bnw-confirm-row"><span>Trip</span><strong>' + (result.trip_name || "") + '</strong></div>' +
       '<div class="bnw-confirm-row"><span>Departure Group</span><strong>' + (result.group_name || "") + '</strong></div>' +
       '<div class="bnw-confirm-row"><span>Total</span><strong>' + fmt(result.grand_total || 0) + '</strong></div>' +
-      amountPaidRow + balanceDueRow + paymentStatusRow +
+      (isManualReturn ? manualRows : (amountPaidRow + balanceDueRow + paymentStatusRow)) +
       '<div class="bnw-confirm-row"><span>Booking Ref</span><strong>' + bookingNumber + '</strong></div>';
   } else {
     // Result is null — API failed or returned error
@@ -1119,11 +1199,20 @@ function renderStripeReturnConfirmation(bookingNumber, result, isSettled) {
     if (bannerName4El) bannerName4El.textContent = "Booking Confirmed";
 
     document.getElementById("bnwConfirmDetails").innerHTML =
+      (isManualReturn && manualAmount !== null
+        ? '<div class="bnw-confirm-row"><span>Payment Submitted</span><strong>' + fmt(manualAmount) + '</strong></div>' +
+          '<div class="bnw-confirm-row"><span>Payment Status</span><strong style="color:#92400E">Pending verification</strong></div>'
+        : '') +
       '<div class="bnw-confirm-row"><span>Booking Ref</span><strong>' + bookingNumber + '</strong></div>' +
       '<div class="bnw-confirm-row" style="color:#666;"><span>Status</span><strong>Loading details...</strong></div>';
   }
 
-  if (isSettled === false) {
+  if (isManualReturn) {
+    // Resit dah dihantar — booking menunggu admin verify (PE draf).
+    document.getElementById("bnwConfirmEmail").innerHTML =
+      'A confirmation email has been sent with your booking details.<br>' +
+      'We\'ll notify you by email once your payment is verified — traveller details can be completed after that.';
+  } else if (isSettled === false) {
     document.getElementById("bnwConfirmEmail").innerHTML =
       'Your payment is being confirmed. This can take up to a minute — ' +
       'you will receive an email confirmation shortly. No need to pay again.';
@@ -2843,13 +2932,6 @@ function updateTotals() {
   var grandEl = document.getElementById("bnwTotalsGrand");
   if (grandEl) grandEl.textContent = fmt(amt);
 
-  var depEl = document.getElementById("bnwTotalsDeposit");
-  if (depEl) {
-    // Anggaran deposit Step 1 — formula sama dengan kad Step 2
-    // (depositEstimateFor) supaya nombor deposit konsisten antara langkah.
-    depEl.textContent = fmt(depositEstimateFor(amt));
-  }
-
   var nextBtn = document.getElementById("bnwStep1Next");
   if (nextBtn) nextBtn.disabled = pax === 0;
 
@@ -2986,20 +3068,6 @@ function renderSummaryHead(tripId, paxId, data) {
   }
   var paxEl = document.getElementById(paxId);
   if (paxEl) paxEl.textContent = data ? data.totalPax : 0;
-}
-
-// Anggaran deposit standard (pct daripada jumlah, dinaikkan ke min gateway
-// bila kaedah Online). Dipakai Step 1 & 2 supaya NOMBOR deposit sentiasa
-// sama; Step 3 pula guna getEffectiveMin yang tepat dengan kaedah bayaran
-// terpilih.
-function depositEstimateFor(amt) {
-  var stdDep = Math.round(amt * (state_payment_settings.default_deposit_percent / 100) * 100) / 100;
-  var onlineMin = parseFloat((state_payment_settings || {}).online_payment_min_amount) || 0;
-  // Rule 2: bila Online (kaedah default) & deposit (%) < min gateway,
-  // naikkan anggaran deposit ke min (di-cap pada total) supaya Step 1
-  // padan dengan floor minimum di Step 3 (getOnlineMinPay).
-  return (state_payment_method === "Online Payment" && onlineMin && stdDep < onlineMin)
-    ? Math.min(onlineMin, amt) : stdDep;
 }
 
 // Kad "Payment Summary" di Step 1 (Rooms & Passengers) — live-sync setiap
@@ -3813,7 +3881,7 @@ function buildOrderSummary() {
 
 // ── Payment Summary untuk Section 2 (Billing) ──
 // STRUKTUR & format yang SAMA dengan kad Step 1 — Total Guests, blok
-// bilik/guest, Total, anggaran Deposit. Info Step 1 dibawa penuh ke sini.
+// bilik/guest, Total. Info Step 1 dibawa penuh ke sini.
 function buildBookingSummary() {
   if (!document.getElementById("bnwBookingSummaryLines")) return;
 
@@ -3822,10 +3890,8 @@ function buildBookingSummary() {
   renderSummaryHead("bnwBookingSummaryTrip", "bnwBookingTotalGuests", data);
 
   // Total (gross — sebelum voucher/referral/cashback yang hanya dipilih
-  // di Step 3) + anggaran deposit, formula sama dengan Step 1.
+  // di Step 3).
   document.getElementById("bnwBookingGrandTotal").textContent = fmt(data.grand);
-  var depEl = document.getElementById("bnwBookingDeposit");
-  if (depEl) depEl.textContent = fmt(depositEstimateFor(data.grand));
 }
 
 // Kemaskini "Total" dalam Order Summary supaya konsisten dengan calcDiscountedTotal()
@@ -3841,12 +3907,6 @@ function refreshOrderSummaryTotal() {
   if (typeof ensureB2bPercent === "function") ensureB2bPercent();
   totalEl.textContent = fmt(calcDiscountedTotal());
   if (typeof applyB2bPercentToDisplay === "function") applyB2bPercentToDisplay();
-
-  // Deposit row Step 3 — getEffectiveMin supaya kad
-  // Payment Summary selaras dengan angka sebenar yang akan dibayar mengikut
-  // kaedah bayaran terpilih (Online diangkat ke min gateway, dll).
-  var depEl = document.getElementById("bnwOrderDeposit");
-  if (depEl) depEl.textContent = fmt(getEffectiveMin());
 
   // Cashback row — papar hanya bila Manual Transfer dipilih & cashback aktif
   // (B2B: tidak layak cashback — slot additional discount SO dipakai untuk
@@ -3890,6 +3950,9 @@ async function loadPaymentSettings() {
         cashback_enabled:        !!result.cashback_enabled,
         cashback_percent:        result.cashback_percent || 0,
         default_deposit_percent: result.default_deposit_percent || 20,
+        // Capability flag backend: halaman Manual Checkout disokong →
+        // resit diisi di halaman tu (bukan inline di Step 3).
+        manual_checkout:         result.manual_checkout === true,
         online_payment_enabled:  result.online_payment_enabled !== false,
         online_payment_min_amount: parseFloat(result.online_payment_min_amount) || 0,
       };
@@ -3911,6 +3974,7 @@ function renderPaymentSettingsUI() {
     cashback_enabled: true,
     cashback_percent: 5,
     default_deposit_percent: 20,
+    manual_checkout: false,
     online_payment_enabled: true,
     online_payment_min_amount: 0
   };
@@ -3977,16 +4041,6 @@ function renderPaymentSettingsUI() {
     if (note)  note.style.display = "none";
     if (labelManualEl) labelManualEl.classList.add("bnw-no-cashback");
   }
-
-  // Deposit % label — ganti "Deposit (20%)" hardcoded dengan nilai sebenar
-  // (label sama dipakai di kad Payment Summary Step 1, 2 & 3)
-  var depositLabelStep1 = document.getElementById("bnwTotalsDepositLabel");
-  var depositLabelStep2 = document.getElementById("bnwBookingDepositLabel");
-  var depositLabelSum3  = document.getElementById("bnwOrderDepositLabel");
-  var depositLabelText  = "Deposit (" + s.default_deposit_percent + "%)";
-  if (depositLabelStep1) depositLabelStep1.textContent = depositLabelText;
-  if (depositLabelStep2) depositLabelStep2.textContent = depositLabelText;
-  if (depositLabelSum3)  depositLabelSum3.textContent  = depositLabelText;
 
   // Refresh total/pay summary sekiranya method dah dipilih dan cashback berbeza dari fallback
   if (typeof updatePaymentUI === "function") updatePaymentUI();
@@ -4286,11 +4340,11 @@ function onPaymentMethodChange(radio) {
   // antara Online Payment (tanpa cashback) dan Manual Transfer (dengan
   // cashback) — tanpa remap ni, amaun "full" lama (cth RM 950 selepas
   // cashback) masih berada dalam range baru dan terus terpapar bila tukar
-  // balik ke Online (patut RM 1000); deposit bawah min baru pula terlompat
+  // balik ke Online (patut RM 1000); amaun bawah min baru pula terlompat
   // terus ke full oleh clamp dalam updatePaymentUI.
   var prevMin = getEffectiveMin(), prevMax = getMaxPay();
-  var wasDeposit = state_payment_amount > 0 && Math.abs(state_payment_amount - prevMin) < 0.001;
-  var wasFull    = state_payment_amount > 0 && Math.abs(state_payment_amount - prevMax) < 0.001;
+  var wasMin   = state_payment_amount > 0 && Math.abs(state_payment_amount - prevMin) < 0.001;
+  var wasFull  = state_payment_amount > 0 && Math.abs(state_payment_amount - prevMax) < 0.001;
 
   state_payment_method = radio.value;
   updatePaymentUI();
@@ -4298,20 +4352,26 @@ function onPaymentMethodChange(radio) {
   // Re-apply amaun ikut range method BARU. Amaun custom (yang pelanggan
   // taip sendiri) dibiarkan — updatePaymentUI dah clamp ke range sah.
   // Pay Later tiada amount (0) — jangan re-apply.
-  if ((wasDeposit || wasFull) && state_payment_method !== "Pay Later") {
-    setPayAmount(wasDeposit ? getEffectiveMin() : getMaxPay());
+  if ((wasMin || wasFull) && state_payment_method !== "Pay Later") {
+    setPayAmount(wasMin ? getEffectiveMin() : getMaxPay());
   }
 }
 
 function getDiscounted() { return calcDiscountedTotal(); }
-function getMinPay()    { return Math.round(getDiscounted() * (state_payment_settings.default_deposit_percent / 100) * 100) / 100; }
+// Amaun minimum (Manual / Pay Later): MIN_PAYMENT_AMOUNT tetap — peratus
+// deposit lalai TIDAK lagi mengehadkan minimum bayaran. Di-cap pada jumlah
+// penuh (trip yang sangat murah). Backend legasi: deposit % (peraturan lama).
+function getMinPay() {
+  if (isLegacyBackend()) {
+    return Math.round(getDiscounted() * (state_payment_settings.default_deposit_percent / 100) * 100) / 100;
+  }
+  return Math.min(getMaxPay(), MIN_PAYMENT_AMOUNT);
+}
 function getMaxPay()    { return Math.round(getDiscounted() * 100) / 100; }
 
-// Deposit floor untuk Online Payment — diangkat ke online_payment_min_amount
-// (min gateway, cth Stripe minimum per currency) bila deposit biasa
-// (default_deposit_percent%) lebih rendah, di-cap pada full total. Jadi bila
-// deposit < min gateway, customer masih boleh bayar online tapi deposit
-// DINAIKKAN ke min gateway (bukan disembunyikan). Online cuma disembunyikan
+// Lantai bayaran Online — diangkat ke online_payment_min_amount (min
+// gateway, cth Stripe minimum per currency) bila ia lebih tinggi dari
+// MIN_PAYMENT_AMOUNT, di-cap pada jumlah penuh. Online cuma disembunyikan
 // bila jumlah penuh trip sendiri < min gateway (lihat evaluateOnlinePayment).
 function getOnlineMinPay() {
   var base = getMinPay();
@@ -4321,8 +4381,8 @@ function getOnlineMinPay() {
   return Math.min(Math.max(base, onlineMin), full);
 }
 
-// Lantai deposit berkesan ikut kaedah pembayaran: Online guna getOnlineMinPay
-// (diangkat ke min gateway), lain-lain guna deposit biasa (getMinPay).
+// Lantai minimum berkesan ikut kaedah pembayaran: Online guna getOnlineMinPay
+// (diangkat ke min gateway), lain-lain guna MIN_PAYMENT_AMOUNT (getMinPay).
 function getEffectiveMin() {
   return (state_payment_method === "Online Payment") ? getOnlineMinPay() : getMinPay();
 }
@@ -4437,10 +4497,12 @@ function validatePay() {
   var ok  = true;
   if (state_payment_amount < min) {
     err.style.display = "block";
-    // Bila Online & deposit diangkat ke min gateway, label "(X% deposit)"
-    // tak tepat — guna label min gateway sebaliknya.
+    // Bila Online & minimum diangkat ke min gateway, label "(online
+    // payment minimum)" lebih tepat.
     var raised = state_payment_method === "Online Payment" && min > getMinPay() + 0.001;
-    err.textContent = "Minimum payment is " + fmt(min) + (raised ? " (online payment minimum)." : " (" + state_payment_settings.default_deposit_percent + "% deposit).");
+    var minNote = raised ? " (online payment minimum)."
+      : (isLegacyBackend() ? " (" + state_payment_settings.default_deposit_percent + "% deposit)." : ".");
+    err.textContent = "Minimum payment is " + fmt(min) + minNote;
     ok = false;
   } else if (state_payment_amount > max) {
     err.style.display = "block";
@@ -4527,10 +4589,16 @@ function updatePaymentUI() {
   if (labelPayLaterEl) labelPayLaterEl.classList.toggle("bnw-radio-selected", isPayLater);
 
   var isManual = state_payment_method === "Manual Transfer";
+  // Kad butiran bank + resit INLINE hanya untuk mod LEGASI (backend belum
+  // menyokong halaman Manual Checkout). Aliran semasa: tiada borang di
+  // Step 3 — butang bawa customer ke /manual-checkout.
   var manualCardEl = document.getElementById("bnwManualTransferCard");
-  if (manualCardEl) manualCardEl.style.display = isManual ? "block" : "none";
+  if (manualCardEl) manualCardEl.style.display = isLegacyManualInline() ? "block" : "none";
   var payNowLabelEl = document.getElementById("bnwPayNowLabel");
-  if (payNowLabelEl) payNowLabelEl.textContent = isPayLater ? "Confirm Booking" : (isManual ? "Submit Booking" : "Pay Now");
+  if (payNowLabelEl) {
+    payNowLabelEl.textContent = isPayLater ? "Confirm Booking"
+      : (isManual ? (isLegacyManualInline() ? "Submit Booking" : "Continue to Payment") : "Pay Now");
+  }
 
   validatePay();
   refreshPaySummary();
@@ -5052,19 +5120,66 @@ async function analyzeReceipt(file) {
 
 (document.getElementById("bnwStep3Back") || document.getElementById("step3Back")).addEventListener("click", function() { showStep(2); });
 
+// ── Redirect ke halaman bayaran berasingan (checkout Stripe / Manual
+// Checkout). Wizard state & snapshot confirmation disimpan dahulu supaya
+// customer yang tekan "Back" pulih ke Step 3 — booking_number kekal dalam
+// state supaya re-confirm tahu untuk cancel booking Pending yang lama
+// (elak duplicate) sebelum cipta booking baharu.
+function proceedToPaymentPage(result, paymentType) {
+  saveState();
+
+  // SAVE confirmation snapshot sebelum redirect — data ni hilang
+  // selepas full-page redirect ke Stripe, jadi kita simpan dalam
+  // sessionStorage supaya boleh restore bila user balik ke /booknow
+  try {
+    var _snapTgd = null;
+    if (trip_group_dateS && trip_group_dateS[state.trip_master]) {
+      _snapTgd = trip_group_dateS[state.trip_master].find(function(g) {
+        return g.name === state.trip_group_date;
+      }) || null;
+    }
+    var _confirmSnapshot = {
+      booking_number:  result.booking_number || "",
+      trip_master:     state.trip_master || "",
+      trip_name:       state.trip_name || "",
+      payment_type:    paymentType || "",
+      group_name:      state.group_name || "",
+      package_label:   state.package_label || (selectedPackage && selectedPackage.package_type) || "",
+      departure_date:  (_snapTgd && _snapTgd.departure_date) || "",
+      return_date:     (_snapTgd && _snapTgd.return_date) || "",
+      sailing_start:   (_snapTgd && _snapTgd.sailing_start) || "",
+      sailing_end:     (_snapTgd && _snapTgd.sailing_end) || "",
+      is_cruise_trip:  !!state.is_cruise_trip,
+      flight:          (selectedPackage && selectedPackage.flight) || "",
+      flight_label:    (selectedPackage && selectedPackage.flight_label) || "",
+      grand_total:     result.grand_total || 0,
+      advance_paid:    result.advance_paid || 0,
+      timestamp:       Date.now()
+    };
+    sessionStorage.setItem("bnw_confirm_snapshot", JSON.stringify(_confirmSnapshot));
+  } catch(_e) { /* silent fail — API will be used as fallback */ }
+
+  showLoading("Redirecting to " + (state_payment_method === "Manual Transfer" ? "manual payment" : "secure payment") + "...");
+  window.location.href = result.payment_url;
+}
+
 document.getElementById("bnwPayNowBtn").addEventListener("click", async function() {
   if (!validatePay()) {
     alert("Please enter a payment amount between " + fmt(getEffectiveMin()) + " and " + fmt(getMaxPay()) + ".");
     return;
   }
-  if (state_payment_method === "Manual Transfer" && !state_receipt_data) {
+  // Mod LEGASI sahaja: resit + rujukan bank diisi INLINE di Step 3. Aliran
+  // semasa (Manual Checkout page) — resit dihantar di halaman tu selepas
+  // redirect, jadi tiada medan wajib di sini.
+  var legacyManual = isLegacyManualInline();
+  if (legacyManual && !state_receipt_data) {
     alert("Please upload your payment receipt before submitting.");
     return;
   }
   var bankTransferRef = "";
   var bankTransferDate = "";
   var bankTransferNote = "";
-  if (state_payment_method === "Manual Transfer") {
+  if (legacyManual) {
     bankTransferRef = document.getElementById("bnwBankTransferRefInput").value.trim();
     if (!bankTransferRef) {
       alert("Please enter your bank transfer reference number before submitting.");
@@ -5092,7 +5207,7 @@ document.getElementById("bnwPayNowBtn").addEventListener("click", async function
                  // ubah kelakuan (deposit_amount = amount_paid bila
                  // amount_paid diberi eksplisit), cuma untuk kejelasan.
     : (state_payment_amount >= getMaxPay() - 0.001 ? "Full Payment" : "Deposit");
-  showLoading(state_payment_method === "Manual Transfer" ? "Submitting booking..." :
+  showLoading(legacyManual ? "Submitting booking..." :
               state_payment_method === "Pay Later" ? "Confirming your booking..." :
               "Creating your booking...");
   
@@ -5128,7 +5243,8 @@ document.getElementById("bnwPayNowBtn").addEventListener("click", async function
         payment_method: state_payment_method,
         voucher_code:   state_voucher_code,
         affiliate_code: state_affiliate_code,
-        receipt:        state_receipt_data || "",
+        // Resit + rujukan bank HANYA untuk mod legasi (borang inline).
+        receipt:        legacyManual ? (state_receipt_data || "") : "",
         bank_transfer_ref: bankTransferRef,
         // Tarikh transaksi bank (ISO) + nota transaksi — disimpan pada
         // Payment Entry (posting_date/reference_date + remarks).
@@ -5176,53 +5292,39 @@ document.getElementById("bnwPayNowBtn").addEventListener("click", async function
       }
     } catch (_gaErr) { /* analytics tak boleh ganggu aliran bayaran */ }
 
-    // Online Payment → redirect ke Stripe checkout.
+    // Online Payment → redirect ke Stripe checkout. Manual Payment (aliran
+    // semasa) → redirect ke halaman Manual Checkout (payment_url sama).
     // JANGAN clearWizardState() di sini — customer mungkin tekan "Back" di
-    // checkout untuk tukar kaedah bayaran. Wizard state tersimpan supaya
-    // restoreWizard() boleh pulihkan Step 3 (payment step). booking_number
-    // juga disimpan (via saveState) supaya re-confirm tahu untuk cancel
-    // booking lama (elak duplicate) sebelum cipta booking baharu.
-    if (result.payment_url) {
-      saveState();
-
-      // SAVE confirmation snapshot sebelum redirect — data ni hilang
-      // selepas full-page redirect ke Stripe, jadi kita simpan dalam
-      // sessionStorage supaya boleh restore bila user balik ke /booknow
-      try {
-        var _snapTgd = null;
-        if (trip_group_dateS && trip_group_dateS[state.trip_master]) {
-          _snapTgd = trip_group_dateS[state.trip_master].find(function(g) {
-            return g.name === state.trip_group_date;
-          }) || null;
-        }
-        var _confirmSnapshot = {
-          booking_number:  result.booking_number || "",
-          trip_master:     state.trip_master || "",
-          trip_name:       state.trip_name || "",
-          payment_type:    payment_type || "",
-          group_name:      state.group_name || "",
-          package_label:   state.package_label || (selectedPackage && selectedPackage.package_type) || "",
-          departure_date:  (_snapTgd && _snapTgd.departure_date) || "",
-          return_date:     (_snapTgd && _snapTgd.return_date) || "",
-          sailing_start:   (_snapTgd && _snapTgd.sailing_start) || "",
-          sailing_end:     (_snapTgd && _snapTgd.sailing_end) || "",
-          is_cruise_trip:  !!state.is_cruise_trip,
-          flight:          (selectedPackage && selectedPackage.flight) || "",
-          flight_label:    (selectedPackage && selectedPackage.flight_label) || "",
-          grand_total:     result.grand_total || 0,
-          advance_paid:    result.advance_paid || 0,
-          timestamp:       Date.now()
-        };
-        sessionStorage.setItem("bnw_confirm_snapshot", JSON.stringify(_confirmSnapshot));
-      } catch(_e) { /* silent fail — API will be used as fallback */ }
-
-      showLoading("Redirecting to secure payment...");
-      window.location.href = result.payment_url;
+    // halaman checkout untuk tukar kaedah bayaran. Wizard state tersimpan
+    // supaya restoreWizard() boleh pulihkan Step 3 (payment step).
+    // booking_number juga disimpan (via saveState) supaya re-confirm tahu
+    // untuk cancel booking lama (elak duplicate) sebelum cipta booking
+    // baharu.
+    if (result.payment_url && !isLegacyBackend() && state_payment_method !== "Pay Later"
+        && Math.abs((Number(result.amount_due) || 0) - state_payment_amount) > 0.01) {
+      // Amaun yang dikembalikan backend ≠ amaun yang customer taip → request
+      // ni dilayan worker LAMA (kod lama mengabaikan amaun custom dan caj
+      // deposit). Jumlah SEBENAR dipaparkan pada halaman bayaran sebelum
+      // customer confirm — beritahu dahulu, dan guna peraturan lama untuk
+      // sesi ni.
+      state_payment_settings.manual_checkout = false;
+      hideLoading();
+      bnwPopup("Payment amount updated",
+        "The amount for this payment is now <strong>" + fmt(result.amount_due) +
+        "</strong>. You will see the final amount on the secure payment page " +
+        "before you confirm.", "\u2139\uFE0F", function () {
+          proceedToPaymentPage(result, payment_type);
+        });
       return;
     }
 
-    // Untuk Manual Transfer / Pay Later / payment_setup_failed — booking
-    // adalah muktamad (tiada pulangan ke wizard), clear state.
+    if (result.payment_url) {
+      proceedToPaymentPage(result, payment_type);
+      return;
+    }
+    // Untuk Manual Transfer LEGASI (resit inline) / Pay Later /
+    // payment_setup_failed — booking adalah muktamad (tiada pulangan ke
+    // wizard), clear state.
     clearWizardState();
 
     // Payment setup failed — booking dicipta tapi URL bayaran gagal.
@@ -5239,6 +5341,25 @@ document.getElementById("bnwPayNowBtn").addEventListener("click", async function
     showConfirmation(result);
     showStep(4);
   } catch(e) {
+    if (!legacyManual && state_payment_method === "Manual Transfer"
+        && /bank transfer reference/i.test((e && e.message) || "")) {
+      // Worker LAMA menolak hantaran tanpa rujukan bank → backend ni belum
+      // menyokong halaman Manual Checkout. Tukar ke borang INLINE legasi &
+      // minta customer muat naik resit + isi rujukan di sini, kemudian hantar
+      // semula (aliran legasi berfungsi pada mana-mana worker).
+      var _typedAmt = state_payment_amount;
+      state_payment_settings.manual_checkout = false;
+      updatePaymentUI();
+      setPayAmount(_typedAmt);   // kekalkan amaun customer (di-clamp ke had lama)
+      hideLoading();
+      bnwPopup("One more step",
+        "Please upload your payment receipt and enter the bank transfer " +
+        "reference below, then submit again.", "\uD83D\uDCC4", function () {
+          var card = document.getElementById("bnwManualTransferCard");
+          if (card) card.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+      return;
+    }
     alert("Booking failed. Please try again.\n" + e.message);
   }
   hideLoading();
@@ -5388,8 +5509,8 @@ function showConfirmation(booking) {
       '<div class="bnw-confirm-row"><span>Cashback (' + booking.cashback_percent + '%)</span><strong>-' + fmt(booking.cashback_amount) + '</strong></div>';
   }
 
-  // Payment Method label untuk confirmation
-  var payMethodLabel = state_payment_method || "Online Payment";
+  // Payment Method label untuk confirmation ("Manual Transfer" → "Manual Payment")
+  var payMethodLabel = paymentMethodLabel(state_payment_method);
   var payAmountDisplay = state_payment_method === "Pay Later"
     ? "Pay later via portal"
     : fmt(state_payment_amount);

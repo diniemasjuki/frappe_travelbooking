@@ -13,6 +13,12 @@ import stripe
 from frappe import _
 
 from travel_booking.api._helpers import get_customer_email
+from travel_booking.api import constants as _constants
+
+# getattr + nilai lalai: modul ni boleh di-import oleh worker web yang masih
+# memegang `constants` VERSI LAMA di memori (sebelum restart) — import nama
+# terus gagal di worker tu dan semua endpoint modul ini dibalas 417.
+MIN_PAYMENT_AMOUNT = getattr(_constants, "MIN_PAYMENT_AMOUNT", 1.0)
 
 
 def _rate_limit(scope, max_requests, window_sec):
@@ -172,7 +178,7 @@ def create_payment_intent(sales_order: str, amount: float, source: str = "portal
 
     SECURITY FIX (v2): Amount kini divalidasi server-side:
       - Verify ownership: hanya customer pemilik SO boleh cipta payment intent
-      - Enforce minimum deposit (20% of grand_total dari Travel Settings)
+      - Enforce minimum payment (MIN_PAYMENT_AMOUNT + min gateway online)
       - Cap amount to outstanding balance (elak overpayment)
 
     'amount' = jumlah SEBENAR PaymentIntent Stripe (apa yang customer bayar
@@ -190,14 +196,6 @@ def create_payment_intent(sales_order: str, amount: float, source: str = "portal
                              ["customer", "currency", "grand_total", "advance_paid", "company"], as_dict=True)
     if not so:
         frappe.throw("Sales Order not found.")
-    # Snapshot diskaun order-level pada Booking — hanya dipakai untuk
-    # MODEL LAMA (SO GROSS, pra-refactor; rujuk _so_carries_order_discount()).
-    from travel_booking.api.so_helpers import (
-        _get_booking_discount_snapshot,
-        _so_carries_order_discount,
-    )
-    so_voucher_discount, so_referral_discount, _so_cashback_pct = \
-        _get_booking_discount_snapshot(sales_order)
 
     # Currency fallback axis (bukan hardcoded MYR) untuk SO rekod lama.
     from travel_booking.api.currency_axis import get_default_currency
@@ -240,50 +238,24 @@ def create_payment_intent(sales_order: str, amount: float, source: str = "portal
             frappe.throw("No balance to pay on this Sales Order.")
 
     # ══════════════════════════════════════════════
-    # SECURITY: Enforce minimum deposit — elak bayar RM0.01
+    # SECURITY: Amaun minimum — elak bayaran terlalu kecil
     # ══════════════════════════════════════════════
+    # Peratus deposit lalai (Travel Settings) TIDAK lagi mengehadkan
+    # minimum bayaran. Had bawah kini MIN_PAYMENT_AMOUNT, diangkat ke
+    # online_payment_min_amount bila nilai itu lebih tinggi.
+    #
+    # Online Payment minimum amount (Travel Settings): Stripe ada minimum
+    # charge per currency; bila jumlah caj di bawah nilai ni, reject supaya
+    # checkout tak gagal di hujung Stripe. 0 = dilumpuhkan.
     try:
-        settings = frappe.get_single("Travel Settings")
-        min_deposit_pct = float(getattr(settings, 'default_deposit_percent', None) or 20)
-        online_min = float(getattr(settings, "online_payment_min_amount", 0) or 0)
+        online_min = float(getattr(frappe.get_single("Travel Settings"), "online_payment_min_amount", 0) or 0)
     except Exception:
-        min_deposit_pct = 20  # fallback
         online_min = 0
-
-    effective_so_total = float(so.grand_total or 0)
-    # NET PAYABLE — MODEL SEMASA: SO dah NET (diskaun voucher/referral
-    # dibawa sebagai additional discount SO), jadi net payable = grand
-    # total terus. MODEL LAMA (rekod pra-refactor, SO GROSS): snapshot
-    # diskaun pada Booking ditolak di sini — diskaun diserap kemudian
-    # sebagai PE deduction/settlement. Min deposit & pengecualian
-    # full-payment diukur atas nilai NET ni.
-    if _so_carries_order_discount(sales_order):
-        net_payable = round(effective_so_total, 2)
-    else:
-        net_payable = round(effective_so_total - so_voucher_discount - so_referral_discount, 2)
-    min_deposit = round(net_payable * (min_deposit_pct / 100), 2)
-
-    # Jika amount kurang dari minimum deposit (dan bukan full payment), reject
-    if amount < min_deposit and abs(amount - net_payable) > 0.01:
-        frappe.throw(
-            _("Minimum payment is {0}% ({1}) of total order amount {2}. "
-              "Please contact support for special arrangements.").format(
-                min_deposit_pct,
-                frappe.utils.fmt_money(min_deposit, currency=so.currency or default_currency),
-                frappe.utils.fmt_money(net_payable, currency=so.currency or default_currency)
-            ),
-            title="Amount Below Minimum"
-        )
-
-    # ══════════════════════════════════════════════
-    # SECURITY: Online Payment minimum amount (Travel Settings).
-    # Stripe ada minimum charge per currency; bila jumlah caj di bawah nilai
-    # ni, reject supaya checkout tak gagal di hujung Stripe. 0 = dilumpuhkan.
-    # ══════════════════════════════════════════════
-    if online_min and amount < online_min:
+    min_amount = max(MIN_PAYMENT_AMOUNT, online_min)
+    if amount < min_amount - 0.001:
         frappe.throw(
             _("Online payment requires a minimum of {0}.").format(
-                frappe.utils.fmt_money(online_min, currency=so.currency or default_currency)
+                frappe.utils.fmt_money(min_amount, currency=so.currency or default_currency)
             ),
             title="Below Online Payment Minimum"
         )

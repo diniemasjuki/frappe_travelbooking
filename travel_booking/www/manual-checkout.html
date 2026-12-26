@@ -1,0 +1,203 @@
+{% extends "templates/base_travel.html" %}
+
+{% block title %}Manual Payment — {{ site_name or 'Rarecation' }}{% endblock %}
+
+{% block head_extra %}
+{# Borang guna kelas .bnw-* dari booknow.css (rupa sama dengan wizard);
+   cengkerang halaman (.co-*: header, kad, kotak amaun) pula dalam
+   manual_checkout.css — seiras dengan checkout Stripe. #}
+<link rel="stylesheet" href="/assets/travel_booking/css/booknow.css?v={{ asset_v('css/booknow.css') }}"/>
+<link rel="stylesheet" href="/assets/travel_booking/css/manual_checkout.css?v={{ asset_v('css/manual_checkout.css') }}"/>
+<style>
+  /* ── Hide site header/footer (wizard/payment page) ── */
+  .rc-public-nav, .rc-public-footer { display: none !important; }
+  body { background: #F7F5F0 !important; }
+  .rc-public-main { padding-top: 0 !important; }
+  /* Butang "Take Photo" (kamera terus) — hanya relevan di peranti sentuh. */
+  #bnwReceiptCamBtn { display: none; }
+  @media (hover: none) and (pointer: coarse) {
+    #bnwReceiptCamBtn { display: inline-flex; }
+  }
+</style>
+{% endblock %}
+
+{% block page_content %}
+{# ============================================================
+   MANUAL CHECKOUT — /manual-checkout?ref=<booking_number>&t=<token>
+   Halaman bukti bayaran MANUAL, konsep sama dengan checkout Stripe:
+   booking dah dicipta di Step 3 wizard → redirect ke sini → resit dihantar
+   → balik ke /booknow (Step 4 Confirm). Amaun TETAP dari booking — hasil
+   scan resit (OCR) TIDAK pernah menukar amaun, hanya popup kesedaran.
+   ============================================================ #}
+{# Service Worker Cleanup #}
+<script>
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations().then(function(regs) {
+    regs.forEach(function(reg) { reg.unregister(); });
+  });
+}
+</script>
+
+<div class="co-header">
+  <div class="co-header-brand">
+    <a href="/trips">
+      <img src="/assets/travel_booking/img/logo-horizontal.png" alt="Rarecation" style="max-height:36px;width:auto;"
+           onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
+      <span class="rc-logo-fallback" style="display:none;">rare<em>cation</em></span>
+    </a>
+  </div>
+</div>
+
+<main class="co-main">
+  <div class="co-wrap">
+
+    {% if state == 'ready' %}
+    {# ── BORANG: amaun, bank, mode of payment, resit ── #}
+    <div class="co-card">
+      <button type="button" id="co-back-btn" class="co-back">&larr; Back</button>
+
+      <div class="co-amount-section">
+        <div class="co-amount-label">Amount to Pay</div>
+        <div class="co-amount-value">{{ currency_symbol }} {{ "%.2f"|format(amount_to_pay) }}</div>
+        <div class="co-amount-converted">{{ trip_name }} &middot; Booking {{ booking_number }}</div>
+        <div class="mc-amount-fixed"><i class="ti ti-lock"></i> Amount is fixed for this booking</div>
+      </div>
+
+      {% if bank_name or bank_account_number %}
+      <h3 class="mc-title"><i class="ti ti-building-bank"></i> Bank Transfer Details</h3>
+      <div class="bnw-bank-details">
+        <div class="bnw-bank-row"><span>Bank</span><strong>{{ bank_name }}</strong></div>
+        <div class="bnw-bank-row"><span>Account Name</span><strong>{{ bank_account_name }}</strong></div>
+        <div class="bnw-bank-row"><span>Account No</span><strong>{{ bank_account_number }}</strong></div>
+      </div>
+      {% endif %}
+
+      <form id="mc-form" autocomplete="off" novalidate>
+        {# Mode of Payment — pilihan yang sepadan dengan Link field
+           Payment Entry.mode_of_payment (rekod doctype "Mode of Payment"
+           yang aktif). Disahkan semula server-side. #}
+        <div class="mc-field">
+          <label class="bnw-label" for="bnwModeOfPayment">Mode of Payment <span class="bnw-required">*</span></label>
+          <select class="bnw-input" id="bnwModeOfPayment" required>
+            <option value="">Select mode of payment</option>
+            {% for m in mode_of_payment_options %}
+            <option value="{{ m }}">{{ m }}</option>
+            {% endfor %}
+          </select>
+          <small class="mc-hint">Choose how you paid — it is recorded on your payment for our verification.</small>
+        </div>
+
+        <div class="mc-field">
+          <label class="bnw-label">Upload Payment Receipt <span class="bnw-required">*</span></label>
+          <div class="bnw-file-upload" id="bnwReceiptUploadArea">
+            <input type="file" id="bnwReceiptFile" accept="image/*,.pdf" style="display:none"/>
+            {# Kamera terus (peranti sentuh) — capture=environment buka kamera belakang. #}
+            <input type="file" id="bnwReceiptCamera" accept="image/*" capture="environment" style="display:none"/>
+            <div class="bnw-file-upload-inner" style="display:flex;flex-direction:column;align-items:center;gap:10px;">
+              <i class="ti ti-upload"></i>
+              <button type="button" id="bnwReceiptCamBtn" class="bnw-btn bnw-btn-ghost bnw-btn-sm">
+                <i class="ti ti-camera"></i> Take Photo
+              </button>
+              <button type="button" id="bnwReceiptPickBtn" class="bnw-btn bnw-btn-ghost bnw-btn-sm">
+                <i class="ti ti-upload"></i> Upload Receipt
+              </button>
+              <small>JPG, PNG or PDF — images auto-compressed, PDF max 5MB</small>
+            </div>
+          </div>
+          {# Preview resit selepas muat naik: imej sebagai thumbnail, PDF inline dalam iframe. #}
+          <div id="bnwReceiptPreview" style="display:none;margin-top:12px;padding:10px;border-radius:var(--bnw-radius-sm,8px);background:var(--bnw-cream,#F7F5F0);border:1px solid var(--bnw-border,#E8E5DF);">
+            <img id="bnwReceiptPreviewImg" src="" alt="Payment receipt preview"
+                 style="display:none;max-width:180px;max-height:180px;border-radius:6px;border:1px solid var(--bnw-border,#E8E5DF);background:#fff;object-fit:contain;"/>
+            <iframe id="bnwReceiptPreviewPdf" title="Payment receipt PDF preview"
+                    style="display:none;width:100%;height:240px;border:1px solid var(--bnw-border,#E8E5DF);border-radius:6px;background:#fff;"></iframe>
+            <div id="bnwReceiptFileName" style="display:none;margin-top:8px;font-size:12px;color:#2e7d32">
+              <i class="ti ti-check"></i> <span id="bnwReceiptFileNameText"></span>
+            </div>
+          </div>
+          {# Hasil bacaan resit (AI / OCR) — auto-isi Reference No & Transfer Date. #}
+          <div id="bnwReceiptOCR" style="display:none;margin-top:12px;">
+            <div id="bnwReceiptOCRStatus" style="font-size:12px;color:var(--bnw-text-muted,#6E6A5F);"></div>
+            <div id="bnwReceiptOCRResult" style="display:none;margin-top:8px;padding:12px 14px;border-radius:var(--bnw-radius-sm,8px);background:var(--bnw-cream,#F7F5F0);border:1px solid var(--bnw-border,#E8E5DF);font-size:12px;line-height:1.6;"></div>
+          </div>
+        </div>
+
+        <div class="mc-field">
+          <label class="bnw-label" for="bnwPaymentRefInput">Payment Reference No. <span class="bnw-required">*</span></label>
+          <input type="text" class="bnw-input" id="bnwPaymentRefInput" maxlength="140" placeholder="e.g. FPX1234567"/>
+          <small class="mc-hint">Transaction / receipt reference from your bank or payment channel — helps us match your payment.</small>
+        </div>
+
+        <div class="mc-field">
+          <label class="bnw-label" for="bnwPaymentDateInput">Payment Date <span class="bnw-optional">(optional)</span></label>
+          <input type="date" class="bnw-input" id="bnwPaymentDateInput"/>
+          <small class="mc-hint">Date of your payment — auto-filled from your receipt when detected.</small>
+        </div>
+
+        <div class="mc-field">
+          <label class="bnw-label" for="bnwPaymentNoteInput">Transaction Note / Memo <span class="bnw-optional">(optional)</span></label>
+          <textarea class="bnw-input" id="bnwPaymentNoteInput" rows="2" maxlength="500"
+                    placeholder="e.g. transferred from Maybank, paid a different amount..."></textarea>
+          <small class="mc-hint">Anything our team should know about this payment.</small>
+        </div>
+
+        <div class="co-error" id="mc-error"></div>
+        <button type="submit" id="mc-submit" class="co-submit" style="margin-top:18px;">
+          <i class="ti ti-send"></i> Submit Payment Proof
+        </button>
+      </form>
+
+      <div class="co-secure"><i class="ti ti-shield-check"></i> Your payment proof is reviewed by our team — verification may take 3-5 working days.</div>
+    </div>
+
+    {% elif state == 'submitted' %}
+    <div class="co-card">
+      <div class="co-state">
+        <div class="co-state-icon"><i class="ti ti-check"></i></div>
+        <div class="co-state-title">Payment Proof Submitted</div>
+        <div class="co-state-text">
+          We have received your payment proof for booking <strong>{{ booking_number }}</strong>.<br/>
+          Our team will verify it within 3-5 working days — you will receive an email once it is confirmed.
+        </div>
+        <a class="co-link" href="/traveller">View Booking</a>
+      </div>
+    </div>
+
+    {% elif state == 'closed' %}
+    <div class="co-card">
+      <div class="co-state">
+        <div class="co-state-icon co-state-icon--warn"><i class="ti ti-info-circle"></i></div>
+        <div class="co-state-title">Nothing to Pay Here</div>
+        <div class="co-state-text">
+          Booking <strong>{{ booking_number }}</strong> is no longer awaiting payment.
+          {%- if trip_name %}<br/>{{ trip_name }}{% endif %}
+        </div>
+        <a class="co-link" href="/traveller">View Booking</a>
+      </div>
+    </div>
+
+    {% else %}
+    <div class="co-card">
+      <div class="co-state">
+        <div class="co-state-icon co-state-icon--warn"><i class="ti ti-link"></i></div>
+        <div class="co-state-title">Invalid or Expired Link</div>
+        <div class="co-state-text">
+          This manual payment link is invalid or has expired.<br/>
+          Please return to your booking and try again, or log in to your portal to complete payment.
+        </div>
+        <a class="co-link" href="/traveller">Go to Portal</a>
+      </div>
+    </div>
+    {% endif %}
+
+  </div>
+</main>
+
+{% if state == 'ready' %}
+{# Page data dari Frappe — dibaca manual_checkout.js #}
+<script id="pageData" type="application/json">
+{{ {"booking_number": booking_number, "currency": currency, "currency_symbol": currency_symbol, "amount_to_pay": amount_to_pay, "csrf_token": csrf_token} | tojson }}
+</script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script src="/assets/travel_booking/js/manual_checkout.js?v={{ asset_v('js/manual_checkout.js') }}"></script>
+{% endif %}
+{% endblock %}

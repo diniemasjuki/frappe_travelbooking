@@ -120,6 +120,7 @@
   "section_break_brlm",
   "column_break_depl",
   "flight",
+  "pnr_no",
   "room_and_flight_section",
   "flight_ticket_type",
   "airline",
@@ -130,6 +131,7 @@
   "flight_destination_airport",
   "flight_return_date",
   "section_break_exjx",
+  "eticket",
   "flight_itinerary",
   "cabin_arrangement_tab",
   "section_break_uvat",
@@ -230,7 +232,6 @@
    "label": "Delegate No"
   },
   {
-   "depends_on": "eval:!doc.is_cruise_only",
    "fieldname": "column_break_depl",
    "fieldtype": "Column Break"
   },
@@ -1134,12 +1135,23 @@
   {
    "fieldname": "column_break_uoyb",
    "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "eticket",
+   "fieldtype": "Attach",
+   "label": "eTicket"
+  },
+  {
+   "fetch_from": "flight.pnr",
+   "fieldname": "pnr_no",
+   "fieldtype": "Data",
+   "label": "Booking No. PNR"
   }
  ],
  "grid_page_length": 50,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-10-29 07:21:48.826872",
+ "modified": "2026-12-23 02:07:38.873694",
  "modified_by": "Administrator",
  "module": "Module Travel Booking",
  "name": "Booking Reservation",

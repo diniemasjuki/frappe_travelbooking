@@ -998,7 +998,7 @@ def _safe_date(raw) -> str:
 
 def _create_manual_payment_entry(so_name, customer_name, amount, receipt_data="", label="receipt", bank_transfer_ref="",
                                  cashback_percent=0, allocated_amount=None,
-                                 payment_date="", note=""):
+                                 payment_date="", note="", mode_of_payment=""):
     """Manual transfer — cipta Payment Entry DRAFT + attach resit.
     Draft (docstatus 0) = menunggu admin verify & submit. Corak sama dgn portal.
 
@@ -1006,6 +1006,12 @@ def _create_manual_payment_entry(so_name, customer_name, amount, receipt_data=""
     internal sistem; dipapar ikut format Travel Website di portal).
     Kosong → hari ini. note: nota/memo customer tentang transaksi (pilihan)
     — ditulis ke awal PE.remarks supaya admin nampak dahulu.
+
+    mode_of_payment: pilihan customer pada halaman Manual Checkout —
+    NAMA rekod doctype "Mode of Payment" (Payment Entry.mode_of_payment
+    ialah Link ke doctype itu, jadi nilai MESTI sepadan dengan rekod
+    sebenar yang enabled; caller yang sahkan). Kosong → tidak diset
+    (tingkah laku lama — caller lain seperti addon/merch tidak hantar).
 
     CASHBACK (jika cashback_percent > 0): PE membawa deduction ke akaun
     Marketing Expenses company tersebut (rujuk _resolve_cashback_deduction).
@@ -1084,6 +1090,12 @@ def _create_manual_payment_entry(so_name, customer_name, amount, receipt_data=""
         pe.party_account   = party_account
         pe.paid_from       = party_account
         pe.paid_to         = paid_to
+        # Kaedah bayaran yang customer pilih (Manual Checkout). paid_to
+        # kekal dari Travel Settings > Multi Currency Account — akaun
+        # terimaan ikut currency SO, bukan default account mod (admin
+        # boleh laraskannya semasa verify PE draf ini).
+        if mode_of_payment:
+            pe.mode_of_payment = mode_of_payment
         pe.paid_amount     = cash
         pe.received_amount = cash
         pe.reference_no    = bank_transfer_ref or so_name
@@ -1100,6 +1112,11 @@ def _create_manual_payment_entry(so_name, customer_name, amount, receipt_data=""
         })
         if cashback_row:
             pe.append("deductions", cashback_row)
+        # custom_remarks=1 — ERPNext v17 PaymentEntry.set_remarks() akan
+        # TULIS SEMULA remarks daripada rujukan pada setiap validate() bila
+        # flag ini tidak diset, jadi nota customer + maklumat cashback/
+        # "Pending verification" akan hilang.
+        pe.custom_remarks = 1
         pe.remarks = "Manual transfer (booking) for " + so_name + \
         (". Ref: " + bank_transfer_ref if bank_transfer_ref else "")
         if note:

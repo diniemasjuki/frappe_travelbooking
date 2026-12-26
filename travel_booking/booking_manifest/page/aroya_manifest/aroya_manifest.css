@@ -1,0 +1,384 @@
+/* travel_booking/booking_manifest/page/aroya_manifest/aroya_manifest.css
+ *
+ * Page Manifest Aroya — dihias ikut konvensyen Frappe v17 + Bootstrap 5:
+ *  - design tokens Frappe (--surface-elevation, --ink-*, --gray-*, --radius,
+ *    --shadow) dengan fallback supaya selamat merentas tema hell/dark.
+ *  - skala spacing 4/8/12/16/24px (space-1..5) — tiada nilai rawak.
+ *  - sectioning: kad (frappe-card look) untuk batch & delegate, header
+ *    kad dengan padding 12/16, jadual di dalam kad.
+ * Prefix kelas: amf- (struktur dikekalkan untuk JS + ujian Playwright). */
+
+.amf-root {
+	/* skala local — rujuk token Frappe dengan fallback */
+	--amf-card-bg: var(--surface-elevation-2, var(--card-bg, #ffffff));
+	--amf-border: var(--card-border-color, var(--border-color, #e2e6e9));
+	--amf-muted: var(--text-muted, var(--gray-600, #6b6d70));
+	--amf-ink: var(--text-color, var(--gray-900, #1f2733));
+	--amf-primary: var(--brand-primary, var(--primary, #2490ef));
+	--amf-green-ink: var(--ink-green-7, #137246);
+	--amf-green-bg: var(--surface-green-2, #e6f5ec);
+	--amf-amber-ink: var(--ink-amber-7, #8a6100);
+	--amf-amber-bg: var(--surface-amber-2, #fff7e0);
+	--amf-red-ink: var(--ink-red-7, #a33a2a);
+	--amf-red-bg: var(--surface-red-2, #fff2f0);
+	--amf-blue-ink: var(--ink-blue-6, #205081);
+	--amf-blue-bg: var(--surface-blue-2, #eaf1fb);
+	--amf-gray-bg: var(--gray-100, #f1f2f4);
+	--amf-gray-ink: var(--gray-700, #54545c);
+	--amf-radius: var(--radius-lg, 8px);
+	--amf-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.05));
+	--amf-shadow-hover: var(--shadow-md, 0 2px 10px rgba(0, 0, 0, 0.08));
+	--amf-sp-1: 4px;
+	--amf-sp-2: 8px;
+	--amf-sp-3: 12px;
+	--amf-sp-4: 16px;
+	--amf-sp-5: 24px;
+
+	padding: var(--amf-sp-2) 0 var(--amf-sp-5);
+	color: var(--amf-ink);
+}
+
+.amf-loading {
+	padding: var(--amf-sp-5) var(--amf-sp-2);
+}
+
+.amf-empty {
+	padding: calc(var(--amf-sp-5) * 2) var(--amf-sp-4);
+	text-align: center;
+}
+
+/* ── Kad (container asas, frappe-card look) ── */
+.amf-batch-card,
+.amf-delegate {
+	background: var(--amf-card-bg);
+	border: 1px solid var(--amf-border);
+	border-radius: var(--amf-radius);
+	box-shadow: var(--amf-shadow);
+}
+
+/* ── Senarai batch ── */
+.amf-batch-card {
+	padding: var(--amf-sp-4);
+	margin-bottom: var(--amf-sp-3);
+	cursor: pointer;
+	transition: box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.amf-batch-card:hover {
+	box-shadow: var(--amf-shadow-hover);
+	border-color: var(--amf-primary);
+}
+
+.amf-batch-head {
+	display: flex;
+	justify-content: space-between;
+	align-items: flex-start;
+	gap: var(--amf-sp-3);
+}
+
+.amf-batch-title {
+	font-weight: 600;
+	font-size: var(--text-base, 14px);
+	line-height: 1.4;
+}
+
+.amf-batch-sub {
+	font-size: var(--text-sm, 12px);
+	margin-top: var(--amf-sp-1);
+}
+
+/* ── Chips (indikator status, gaya indicator Frappe) ── */
+.amf-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--amf-sp-1);
+	font-size: 11px;
+	font-weight: 600;
+	border-radius: 10px;
+	padding: 2px var(--amf-sp-2);
+	vertical-align: middle;
+	white-space: nowrap;
+	line-height: 1.5;
+}
+
+.amf-chip-progress {
+	background: var(--amf-amber-bg);
+	color: var(--amf-amber-ink);
+}
+
+.amf-chip-done {
+	background: var(--amf-green-bg);
+	color: var(--amf-green-ink);
+}
+
+.amf-chip-open {
+	background: var(--amf-gray-bg);
+	color: var(--amf-gray-ink);
+}
+
+.amf-chip-muted {
+	background: var(--amf-gray-bg);
+	color: var(--amf-muted);
+}
+
+.amf-chip-cat {
+	background: var(--amf-blue-bg);
+	color: var(--amf-blue-ink);
+	margin-left: var(--amf-sp-2);
+}
+
+/* ── Progress ── */
+.amf-progress {
+	height: 6px;
+	background: var(--amf-gray-bg);
+	border-radius: 4px;
+	overflow: hidden;
+	margin-top: var(--amf-sp-3);
+}
+
+.amf-progress-bar {
+	height: 100%;
+	background: var(--amf-primary);
+	border-radius: 4px;
+	transition: width 0.2s ease;
+}
+
+.amf-progress-label {
+	font-size: var(--text-sm, 12px);
+	margin-top: var(--amf-sp-1);
+}
+
+/* ── Butiran batch ── */
+.amf-back {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--amf-sp-1);
+	margin-bottom: var(--amf-sp-3);
+	color: var(--amf-muted);
+	cursor: pointer;
+	font-size: var(--text-sm, 13px);
+}
+
+.amf-back:hover {
+	color: var(--amf-primary);
+}
+
+.amf-back .icon {
+	stroke: currentColor;
+}
+
+.amf-detail-head {
+	display: flex;
+	justify-content: space-between;
+	align-items: flex-end;
+	gap: var(--amf-sp-4);
+	flex-wrap: wrap;
+	padding-bottom: var(--amf-sp-3);
+	margin-bottom: 0;
+}
+
+.amf-detail-head h4 {
+	margin: 0 0 2px;
+	font-weight: 600;
+}
+
+.amf-detail-progress {
+	min-width: 220px;
+}
+
+.amf-actions {
+	display: flex;
+	gap: var(--amf-sp-2);
+	margin: var(--amf-sp-3) 0 var(--amf-sp-4);
+	padding-bottom: var(--amf-sp-4);
+	border-bottom: 1px solid var(--amf-border);
+}
+
+/* ── Kad delegate (bilik) ── */
+.amf-delegate {
+	margin-bottom: var(--amf-sp-3);
+	overflow: hidden;
+}
+
+.amf-delegate-head {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: var(--amf-sp-3);
+	padding: var(--amf-sp-3) var(--amf-sp-4);
+	border-bottom: 1px solid var(--amf-border);
+	background: var(--amf-gray-bg);
+	flex-wrap: wrap;
+	border-radius: var(--amf-radius) var(--amf-radius) 0 0;
+}
+
+.amf-delegate-no {
+	font-weight: 700;
+}
+
+.amf-stateroom {
+	font-size: var(--text-sm, 12px);
+	margin-left: var(--amf-sp-2);
+}
+
+.amf-delegate-actions {
+	display: flex;
+	gap: var(--amf-sp-2);
+}
+
+/* ── Jadual baris tetamu ── */
+.amf-rows-table {
+	margin: 0;
+	font-size: var(--text-base, 13px);
+}
+
+.amf-rows-table thead th {
+	border-top: 0;
+	border-bottom: 1px solid var(--amf-border);
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+	color: var(--amf-muted);
+	font-weight: 600;
+	padding: var(--amf-sp-2) var(--amf-sp-4);
+	background: transparent;
+}
+
+.amf-rows-table td {
+	vertical-align: middle;
+	padding: var(--amf-sp-2) var(--amf-sp-4);
+	border-color: var(--amf-border);
+}
+
+.amf-rows-table tbody tr:last-child td {
+	border-bottom: 0;
+}
+
+.amf-rows-table tbody tr:hover td {
+	background: var(--control-bg-on-hover, var(--amf-gray-bg));
+}
+
+.amf-row-assigned td {
+	background: var(--amf-green-bg);
+}
+
+.amf-row-assigned td.amf-cell,
+.amf-row-assigned td:first-child {
+	color: inherit;
+}
+
+.amf-cell {
+	cursor: pointer;
+}
+
+.amf-cell:hover {
+	text-decoration: underline dotted;
+	color: var(--amf-primary);
+}
+
+.amf-res {
+	font-size: var(--text-sm, 12px);
+}
+
+/* ── Carian bilik (dialog assign) ── */
+.amf-search-wrap {
+	margin-bottom: var(--amf-sp-3);
+}
+
+.amf-search-results {
+	max-height: 46vh;
+	overflow: auto;
+	padding-right: var(--amf-sp-1);
+}
+
+.amf-room {
+	border: 1px solid var(--amf-border);
+	border-radius: var(--amf-radius);
+	padding: var(--amf-sp-3);
+	margin-bottom: var(--amf-sp-2);
+	background: var(--amf-card-bg);
+}
+
+.amf-room-head {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: var(--amf-sp-2);
+	flex-wrap: wrap;
+}
+
+.amf-guests {
+	list-style: none;
+	margin: var(--amf-sp-2) 0 0;
+	padding: 0;
+	font-size: var(--text-base, 13px);
+}
+
+.amf-guests li {
+	padding: var(--amf-sp-1) 0;
+	border-top: 1px dashed var(--amf-border);
+}
+
+.amf-guest-seq {
+	display: inline-block;
+	min-width: 30px;
+	color: var(--amf-muted);
+	font-weight: 600;
+}
+
+/* ── Auto-assign preview ── */
+.amf-plan-summary {
+	margin-bottom: var(--amf-sp-3);
+	font-size: var(--text-base, 13px);
+}
+
+.amf-plan-table {
+	font-size: var(--text-base, 13px);
+	margin-bottom: var(--amf-sp-3);
+}
+
+.amf-plan-table th {
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+	color: var(--amf-muted);
+}
+
+.amf-plan-table td {
+	vertical-align: top;
+}
+
+.amf-issues {
+	margin: var(--amf-sp-3) 0;
+}
+
+.amf-issue {
+	background: var(--amf-red-bg);
+	color: var(--amf-red-ink);
+	border-radius: 6px;
+	padding: var(--amf-sp-2) var(--amf-sp-3);
+	margin-bottom: var(--amf-sp-2);
+	font-size: var(--text-base, 13px);
+}
+
+.amf-issue::before {
+	content: "";
+	display: inline-block;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--amf-red-ink);
+	margin-right: var(--amf-sp-2);
+	vertical-align: 1px;
+}
+
+.amf-confirm-table {
+	font-size: var(--text-base, 13px);
+}
+
+/* ── Container utama page ── */
+/* Skop dengan :has(.amf-root) — CSS page kekal dimuatkan selepas navigasi
+   SPA; tanpa skop, peraturan ini akan terkena page desk yang lain. */
+.layout-main-section:has(.amf-root) {
+	padding: 20px;
+}

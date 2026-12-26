@@ -14,6 +14,7 @@ class RoomingAroya(Document):
 	if TYPE_CHECKING:
 		from frappe.types import DF
 
+		batch: DF.Link | None
 		birthdate: DF.Date | None
 		city: DF.Data | None
 		country_of_birth: DF.Data | None
@@ -32,6 +33,9 @@ class RoomingAroya(Document):
 		package_type: DF.Data | None
 		reservation_contact: DF.Data | None
 		residency: DF.Data | None
+		raw_values: DF.LongText | None
+		pristine_values: DF.LongText | None
+		row_index: DF.Int
 		sail_date_from: DF.Date | None
 		sail_date_to: DF.Date | None
 		ship: DF.Data | None
