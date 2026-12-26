@@ -269,8 +269,8 @@ def refresh_cabin_availability(schedule_name, room_category=None) -> dict:
 	PENTING sebab Trip Package Price juga child Trip Package (harga pakej),
 	jangan tersentuh baris parenttype lain. Update melalui
 	frappe.db.set_value (skip hooks, update_modified=False) supaya sync tak
-	mencetus kitaran save schedule semula — corak sama dengan
-	refresh_bookings() Trip Group Date.
+	mencetus kitaran save schedule semula. [Cutover F5] refresh Booked
+	Group Date dibuang — occupancy kini kiraan live hooks.
 
 	Availability boleh jadi NEGATIF bila reservasi melebihi allotment —
 	sengaja: isyarat overbooking yang admin patut nampak, bukan dibuang.

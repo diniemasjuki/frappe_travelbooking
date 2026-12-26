@@ -28,6 +28,8 @@ from travel_booking.utils.offer_factory import (
 
 
 def execute():
+	if not frappe.db.table_exists("Trip Group Date"):
+		return  # cutover F5 — jadual TGD sudah digugur
 	if frappe.db.count("Package Offer") > 0:
 		print("v40: Package Offer sudah ada data — skip (idempotent)")
 		return

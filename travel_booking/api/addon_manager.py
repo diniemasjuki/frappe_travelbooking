@@ -3,8 +3,8 @@
 # Portal endpoints untuk upsell addon/insurance selepas booking confirmed:
 #   - get_available_addons(booking_number) — katalog Addon Package yang
 #     layak untuk booking ni (scoped ikut Package Offer / Travel Date —
-#     RECONDITION Nov 2026, dahulu Trip Package / Trip Group Date), dengan
-#     status stok/cutoff untuk paparan portal.
+#     anchor tunggal cutover F5), dengan status stok/cutoff untuk paparan
+#     portal.
 #   - checkout_addons(booking_number, lines, ...) — cart checkout:
 #     re-price server-side, cipta SATU Sales Order addon (item "Trip Addon
 #     Package") + Booking Addon (header) + Booking Addon Item (baris).
@@ -30,7 +30,10 @@ from travel_booking.api.so_helpers import (
     _link_booking_sales_order,
     _resolve_so_currency_and_rate,
     _create_manual_payment_entry,
+    _terms_payload_for_booking,
+    _enqueue_proforma_for_so,
     sales_team_rows_for_booking,
+    sales_partner_for_booking,
 )
 from travel_booking.utils.upload_normalize import _decode_and_normalize_upload
 
@@ -41,15 +44,15 @@ from travel_booking.utils.upload_normalize import _decode_and_normalize_upload
 
 def _get_owned_booking(booking_number):
     """Sahkan booking_number wujud DAN milik customer yang sedang login.
-    Pulang dict {name, customer, package_offer, trip_package, trip_date,
+    Pulang dict {name, customer, package_offer, trip_package, travel_date,
     status, affiliate, booking_channel, end_customer}, atau throw
     PermissionError. Dipanggil di SETIAP endpoint dalam modul ni sebelum
     apa-apa operasi — jangan percaya booking_number dari client tanpa
     verify ownership.
 
-    package_offer = keterkaitan struktur baharu (RECONDITION Nov 2026);
-    trip_package/trip_date ialah medan warisan booking lama — kekal dibaca
-    untuk resolusi konteks (legacy mapping melalui provenance offer).
+    package_offer + travel_date = keterkaitan struktur baharu (anchor
+    tunggal cutover F5); trip_package ialah medan warisan booking lama —
+    kekal dibaca untuk paparan sahaja (tiada lookup doctype warisan lagi).
 
     ON-BEHALF: manager (booked_by) juga dibenarkan — addon/upsell
     melibatkan maklumat traveller, jadi perlukan tahap akses "Docs"
@@ -64,7 +67,7 @@ def _get_owned_booking(booking_number):
     _user, customer_name, managed = _portal_access()
     booking = frappe.db.get_value(
         "Booking", {"booking_number": booking_number},
-        ["name", "customer", "package_offer", "trip_package", "trip_date",
+        ["name", "customer", "package_offer", "trip_package", "travel_date",
          "status", "affiliate", "booking_channel", "end_customer"], as_dict=True
     )
     if not booking or not _booking_action_allowed(booking, customer_name, managed, "Docs"):
@@ -81,19 +84,16 @@ def _get_owned_booking(booking_number):
 @frappe.whitelist()
 def _booking_offer_context(booking: frappe._dict) -> tuple:
     """Terbitkan konteks offer booking: (package_offer, travel_date,
-    trip_name, departure_date) — RECONDITION Nov 2026.
+    trip_name, departure_date) — anchor tunggal cutover F5.
 
     Keterkaitan scoping addon kini Package Offer / Travel Date. Booking
-    baharu (struktur baharu) membawa package_offer terus; booking warisan
-    (trip_package/trip_date → doctype lama yang dibekukan) dipetakan ke
-    rekod baharu melalui anchor provenance:
-      Booking.trip_date    → Travel Date.legacy_tgd
-      Booking.trip_package → Package Offer.legacy_trip_package
-    trip_name diperlukan untuk padanan scoping peringkat TRIP (addon yang
-    di-scope "trip sahaja"); departure_date untuk cutoff jualan.
+    membawa package_offer + travel_date terus (Booking.travel_date ialah
+    anchor). trip_name diperlukan untuk padanan scoping peringkat TRIP
+    (addon yang di-scope "trip sahaja"); departure_date untuk cutoff
+    jualan — kedua-duanya di-resolve daripada Travel Date.
     """
     package_offer = booking.get("package_offer") or None
-    travel_date = None
+    travel_date = booking.get("travel_date") or None
     trip_name = None
     departure_date = None
 
@@ -103,32 +103,11 @@ def _booking_offer_context(booking: frappe._dict) -> tuple:
             ["travel_date", "trip", "departure_date"], as_dict=True
         )
         if offer:
-            travel_date = offer.travel_date or None
+            travel_date = offer.travel_date or travel_date
             trip_name = offer.trip or None
             departure_date = offer.departure_date or None
 
-    # Konteks warisan — petakan ke rekod baharu melalui provenance.
-    legacy_td = None
-    if booking.get("trip_date") and not travel_date:
-        legacy_td = frappe.db.get_value(
-            "Travel Date", {"legacy_tgd": booking.trip_date}, "name"
-        )
-        if legacy_td and not package_offer:
-            travel_date = legacy_td
-
-    legacy_offer = None
-    if booking.get("trip_package") and not package_offer:
-        legacy_offer = frappe.db.get_value(
-            "Package Offer", {"legacy_trip_package": booking.trip_package}, "name"
-        )
-        if legacy_offer:
-            package_offer = legacy_offer
-            if not travel_date:
-                travel_date = frappe.db.get_value(
-                    "Package Offer", legacy_offer, "travel_date")
-
-    # trip_name / departure_date — daripada Travel Date baharu (utama),
-    # fallback doctype warisan (masih wujud — dibekukan, tak dipadam).
+    # trip_name / departure_date — daripada Travel Date (anchor tunggal).
     if travel_date:
         td = frappe.db.get_value(
             "Travel Date", travel_date, ["trip", "departure_date"], as_dict=True
@@ -136,15 +115,6 @@ def _booking_offer_context(booking: frappe._dict) -> tuple:
         if td:
             trip_name = td.trip or trip_name
             departure_date = td.departure_date or departure_date
-    if not trip_name and booking.get("trip_date"):
-        tgd = frappe.db.get_value(
-            "Trip Group Date", booking.trip_date, ["trip", "departure_date"], as_dict=True
-        )
-        if tgd:
-            trip_name = tgd.trip
-            departure_date = departure_date or tgd.departure_date
-    if not trip_name and booking.get("trip_package"):
-        trip_name = frappe.db.get_value("Trip Package", booking.trip_package, "trip_link")
     return package_offer, travel_date, trip_name, departure_date
 
 
@@ -407,18 +377,16 @@ def _build_addon_catalog(package_offer_name, travel_date_name, trip_name,
 # WIZARD CATALOG (Step 2 /booknow — sebelum booking wujud)
 # ══════════════════════════════════════════════
 
-def _resolve_wizard_offer_context(trip_group_date, travel_package, package_offer):
+def _resolve_wizard_offer_context(travel_date, travel_package, package_offer):
     """Normalisasi konteks wizard kepada tuple (package_offer, travel_date,
-    trip_name, departure_date) — RECONDITION Nov 2026: scoping addon kini
+    trip_name, departure_date) — anchor tunggal cutover F5: scoping addon
     hidup dalam ruang Package Offer / Travel Date.
 
     Laluan:
-      - package_offer dihantar (flag use_package_offers ON) → konteks offer
-        terus: offer.travel_date + offer.trip + offer.departure_date;
-      - selain itu → parameter legacy terus (?trip_group_date= & pakej
-        katalog lama) dipetakan ke rekod baharu melalui provenance
-        (Travel Date.legacy_tgd / Package Offer.legacy_trip_package) —
-        nama warisan kekal sebagai fallback trip_name.
+      - package_offer dihantar → konteks offer terus: offer.travel_date +
+        offer.trip + offer.departure_date;
+      - selain itu → `?travel_date=` membawa nama Travel Date TERUS;
+        trip/departure_date di-resolve daripada Travel Date tersebut.
     """
     package_offer_name = None
     travel_date_name = None
@@ -426,59 +394,39 @@ def _resolve_wizard_offer_context(trip_group_date, travel_package, package_offer
     departure_date = None
 
     if package_offer:
-        from travel_booking.utils.flags import use_package_offers
-        if use_package_offers():
-            offer = frappe.db.get_value(
-                "Package Offer", package_offer,
-                ["travel_date", "trip", "departure_date"], as_dict=True,
-            )
-            if offer:
-                package_offer_name = package_offer
-                travel_date_name = offer.travel_date or None
-                trip_name = offer.trip or None
-                departure_date = offer.departure_date or None
-                return package_offer_name, travel_date_name, trip_name, departure_date
-
-    # Laluan legacy — petakan nama warisan ke rekod baharu (jika wujud).
-    if trip_group_date:
-        travel_date_name = frappe.db.get_value(
-            "Travel Date", {"legacy_tgd": trip_group_date}, "name")
-    if travel_package and not package_offer_name:
-        package_offer_name = frappe.db.get_value(
-            "Package Offer",
-            {"legacy_trip_package": travel_package, "trip": ["!=", ""]},
-            "name",
+        offer = frappe.db.get_value(
+            "Package Offer", package_offer,
+            ["travel_date", "trip", "departure_date"], as_dict=True,
         )
-        if package_offer_name and not travel_date_name:
-            travel_date_name = frappe.db.get_value(
-                "Package Offer", package_offer_name, "travel_date")
+        if offer:
+            package_offer_name = package_offer
+            travel_date_name = offer.travel_date or None
+            trip_name = offer.trip or None
+            departure_date = offer.departure_date or None
+            return package_offer_name, travel_date_name, trip_name, departure_date
 
-    if travel_date_name:
+    # travel_date = nama Travel Date terus (anchor tunggal).
+    if travel_date:
+        travel_date_name = travel_date
         td = frappe.db.get_value(
             "Travel Date", travel_date_name, ["trip", "departure_date"], as_dict=True,
         )
         if td:
             trip_name = td.trip
             departure_date = td.departure_date
-    if not trip_name and trip_group_date:
-        tgd = frappe.db.get_value(
-            "Trip Group Date", trip_group_date,
-            ["trip", "departure_date"], as_dict=True,
-        )
-        if tgd:
-            trip_name = tgd.trip
-            departure_date = departure_date or tgd.departure_date
-    if not trip_name and travel_package:
-        trip_name = frappe.db.get_value("Trip Package", travel_package, "trip_link")
     return package_offer_name, travel_date_name, trip_name, departure_date
 
 
 @frappe.whitelist(allow_guest=True)
-def get_wizard_addons(trip_group_date: str = None, travel_package: str = None,
+def get_wizard_addons(travel_date: str = None, travel_package: str = None,
                       package_offer: str = None, currency: str = None):
     """Katalog addon untuk Step 2 (Add-ons) wizard /booknow — dipanggil
     SEBELUM booking wujud, jadi terima konteks trip/pakej yang customer
     pilih di Step 1 (bukan booking_number macam get_available_addons).
+
+    `travel_date` = nama Travel Date (anchor tunggal cutover F5);
+    `travel_package` ialah param warisan — diabaikan (doctype telah
+    dipadam, kekal dalam signature untuk keserasian panggilan lama).
 
     allow_guest: wizard 100% guest-capable (sama macam confirm_booking).
     Respons HANYA data katalog awam (tajuk/gambar/harga paparan) — semua
@@ -486,7 +434,7 @@ def get_wizard_addons(trip_group_date: str = None, travel_package: str = None,
     SEMULA server-side semasa confirm_booking().
     """
     package_offer_name, travel_date_name, trip_name, departure_date = (
-        _resolve_wizard_offer_context(trip_group_date, travel_package, package_offer)
+        _resolve_wizard_offer_context(travel_date, travel_package, package_offer)
     )
 
     from travel_booking.api.currency_axis import get_default_currency
@@ -600,7 +548,7 @@ def _validate_addon_lines(booking, lines, currency, eligible_pax=None):
         `eligible_pax` di bawah)
 
     `booking` ialah rekod/dict Booking (perlukan name, customer,
-    trip_package, trip_date) — scoping + had qty per booking disemak
+    trip_package, travel_date) — scoping + had qty per booking disemak
     terhadap booking INI.
 
     eligible_pax (opsyenal, laluan wizard): bilangan pax LAYAK (bukan
@@ -880,6 +828,8 @@ def _create_addon_order(booking, validated_lines, payment_method="Online Payment
         # yang sama supaya prestasi jualan tidak hilang pada addon &
         # invois-nya (rujuk sales_team_rows_for_booking).
         _addon_sales_team = sales_team_rows_for_booking(booking.name)
+        _addon_terms = _terms_payload_for_booking(booking.name)
+        _addon_partner = addon_sales_partner or sales_partner_for_booking(booking.name)
         so = frappe.get_doc({
             "doctype":               "Sales Order",
             "customer":              booking.customer,
@@ -895,12 +845,14 @@ def _create_addon_order(booking, validated_lines, payment_method="Online Payment
             "currency":              so_currency,
             "conversion_rate":       conversion_rate,
             "disable_rounded_total": 1,
-            "sales_partner":         addon_sales_partner,
+            **({"sales_partner": _addon_partner} if _addon_partner else {}),
             **({"sales_team": _addon_sales_team} if _addon_sales_team else {}),
+            **_addon_terms,
         })
         so.insert(ignore_permissions=True)
         so.flags.ignore_permissions = True
         so.submit()
+        _enqueue_proforma_for_so(so.name)
 
         # Daftar SO addon pada registri Booking.sales_orders ([Nov 2026]
         # menggantikan set Sales Order.custom_booking — Booking yang
@@ -1272,9 +1224,9 @@ def search_package_offers_by_travel_date(
     filters: dict | str | None = None,
 ) -> list:
     """Link-search Package Offer yang sah untuk satu Travel Date / trip
-    (RECONDITION Nov 2026 — menggantikan search_trip_packages_by_group_date
-    yang menapis Trip Package melalui jadual M:N Trip Package Group Date
-    Select; Package Offer kini berpaut TERUS kepada Travel Date).
+    (RECONDITION Nov 2026 — menggantikan pemilih pakej warisan yang
+    menapis melalui jadual M:N pakej-tarikh; Package Offer kini berpaut
+    TERUS kepada Travel Date).
 
     Digunakan oleh filter dependent child table Trip Scoping (Trip Addon
     Package di Desk): pilih trip → travel date difilter ikut trip → offer

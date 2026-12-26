@@ -2343,7 +2343,7 @@
 				<span class="mba-tv-sort-ico">${arrow}</span></th>`;
 		};
 			const table = `
-			<div class="mba-table-wrap mba-tv-tablewrap"${tvView === 'table' && rows.length ? '' : ' style="display:none;"'}>
+			<div class="mba-table-wrap card mba-tv-tablewrap"${tvView === 'table' && rows.length ? '' : ' style="display:none;"'}>
 				<table class="mba-table${tvHideCls}">
 					<thead><tr>
 						<th class="mba-tv-check"><input type="checkbox" class="mba-tv-checkall"

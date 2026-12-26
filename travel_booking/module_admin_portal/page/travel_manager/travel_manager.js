@@ -1,19 +1,29 @@
 // travel_booking/module_admin_portal/page/travel_manager/travel_manager.js
-// TRAVEL MANAGER v8.2 — TOP HEADER NAVIGATION + MOBILE APP
-// (v6: directory + left nav panel; v7: table list + grid; v8: left nav panel
-//  replaced by a gradient APP BAR at the top — brand + tabs — and a native
-//  app feel on phones; lists become cards <992px; v8.1: on phones the nav
-//  moved from a bottom bar into a MENU PANEL opened by the ☰ app bar button,
+// TRAVEL MANAGER v12 — MENU NAVIGATION 5 BAHAGIAN
+// (v12 [Dec 2026]: sidebar distruktur semula mengikut MENU NAVIGATION
+//  baharu pemilik — 5 header bahagian TIDAK boleh diklik (Product
+//  Management / Booking Management / Individuals / Sales / Configuration)
+//  dengan item rata di bawah setiap satu; collapsible kekal HANYA untuk
+//  sub-menu Definitions. 16 view baharu (flight-schedule, booking-timeline,
+//  reservations, addon-reservations, cancellation-requests, b2b-partners,
+//  crew, vouchers, price-rules, affiliates, price-categories,
+//  trip-destinations, flight-airlines, flight-airports, app-settings,
+//  website-settings) dipacu API admin baharu (*_admin.py — corak
+//  role-gated sedia ada). v8.2: top app bar; v6: directory + left nav
+//  panel; v7: table list + grid; v8.1: on phones the nav
+//  [layout v11] moved into a LEFT SIDEBAR with a floating ☰ toggle button,
 //  so Frappe's own phone nav (bottom bar) stays untouched;
 //  v9 MIGRASI CSS GLOBAL (Nov 2026): komponen custom diganti KOMPONEN STOK
 //  Bootstrap Frappe (desk.bundle.css) — .card/.card-header/.card-body/
 //  .card-footer untuk panel, .breadcrumb untuk tm-bc, .nav-tabs/.tab-pane
 //  untuk tab pakej, .table-sm untuk jadual, dan utiliti Bootstrap/
 //  Tailwind-named (d-flex/gap-*/text-muted/text-ink-*) untuk layout. CSS
-//  page tinggal untuk app bar/menu telefon/shell/odds sahaja;
-//  v10 UI KIT BERTEMA (Nov 2026): standard = Bootstrap 4.6.2 yang dibawa
-//  Frappe v17 (BUKAN Bootstrap 5) + token Frappe Espresso — lihat kepala
-//  travel_manager.css. Semua senarai/direktori mengikut susun atur
+//  page tinggal untuk sidebar kiri/shell/odds sahaja;
+//  v10 UI KIT BERTEMA (Nov 2026): standard = kelas/utiliti yang DITAKRIF
+//  desk.bundle.css Frappe v17 + token Frappe Espresso — build v17 TIDAK
+//  membawa pakej Bootstrap penuh; utiliti Bootstrap yang dipakai tapi
+//  tiada takrifan dishim oleh §0b travel_manager.css (audit 19 Dec 2026)
+//  — lihat kepala travel_manager.css. Semua senarai/direktori mengikut susun atur
 //  SENARAI BOOKING (rujukan): tajuk+pill → strip ringkasan → toolbar →
 //  kad (<992px) / jadual (≥992px) → pager (tmDataTable, tm_shared.js).
 //  Mod gelap: Frappe hanya temaikan sebahagian komponen Bootstrap, jadi
@@ -47,15 +57,14 @@
 //      └─ 🧳 Traveller        → route 'traveller' — direktori semua profil
 //                              doctype Traveller (Nov 2026)
 //
-// Trip menu ber-anak: tab Trip dapat caret ▾ — klik buka DROPDOWN
-// sub-menu (.tm-nav-sub — Cruise Schedule, Trip Addon, Travel Dates,
-// Package Offers); tab itu sendiri kekal navigasi ke senarai trip.
-// Pada telefon, anak sub-menu terindent dalam panel menu ☰ (.tm-menu-sub).
+// Trip menu ber-anak: header section dapat caret ▾ — klik buka/tutup
+// COLLAPSIBLE section (.tm-side-sub — Cruise Schedule, Trip Addon, Travel
+// Dates, Package Offers); label induk kekal navigasi ke senarai trip.
+// Keadaan terbuka/sorok (hide/show sidebar) kekal melalui localStorage.
 //
-// PHONE (<768px): the top tabs are hidden — navigation opens from the ☰
-// button as a drop-down menu panel under the app bar (with backdrop).
-// Frappe's phone nav (bottom bar: Home/Search/…) remains active, which is
-// why this page no longer draws its own bottom bar.
+// PHONE (<992px): sidebar jadi off-canvas — dibuka daripada butang ☰
+// terapung dengan backdrop; Frappe's phone nav (bottom bar: Home/Search/…)
+// remains active, which is why this page no longer draws its own bottom bar.
 //
 // ROUTING:
 //   /app/travel-manager          → Trip (list)
@@ -72,12 +81,17 @@
 //                                            semua tarikh aras-trip)
 //   /app/travel-manager/package-offers     → Package Offers (direktori
 //                                            semua offer aras-trip)
+//   [v12 — menu navigation 5 bahagian]
+//   /app/travel-manager/flight-schedule    → Flight Schedule (direktori
+//                                            doctype Flight)
+//   /app/travel-manager/booking-timeline   → Booking Dashboard Timeline
+//                                            (KPI + departures + status)
 //   /app/travel-manager/booking            → Booking (senarai
 //                                            FLAT semua booking — creation
 //                                            DESC, tanpa travel date)
 //   /app/travel-manager/booking/<BK>       → PAGE BOOKING ORDER dalam
 //                                            direktori senarai ini
-//   /app/travel-manager/booking-group      → Booking Group (sub-menu — view
+//   /app/travel-manager/booking-group      → Booking by Group | Batch (view
 //                                            penuh; booking-group/batch|group
 //                                            /<id>, booking-group/<BK>,
 //                                            booking-group/rooming/<kind>/<id>,
@@ -86,15 +100,21 @@
 //   /app/travel-manager/booking-group/batch/<B>/<BK>
 //                                          → PAGE BOOKING ORDER dalam
 //                                            direktori group/batch itu
-//   /app/travel-manager/addon-booking      → Addon Booking (senarai flat
+//   /app/travel-manager/addon-booking      → All Booking Addon (senarai flat
 //                                            semua Booking Addon — creation
 //                                            DESC)
-//   /app/travel-manager/traveller          → Traveller (direktori semua
+//   /app/travel-manager/reservations       → All Booking Reservations
+//                                            (direktori Booking Reservation)
+//   /app/travel-manager/addon-reservations → All Addon Reservation
+//                                            (direktori baris Booking
+//                                            Addon Item)
+//   /app/travel-manager/cancellation-requests
+//                                          → Cancellation Request:
+//                                            Booking | Addon (tab + keputusan)
+//   /app/travel-manager/traveller          → All Travellers (direktori
 //                                            profil doctype Traveller —
 //                                            carian server-side)
-//   /app/travel-manager/booking-management → dialih ke route 'booking-group'
-//                                            (legacy — kandungan dipindah)
-//   /app/travel-manager/customer           → Customer (direktori semua
+//   /app/travel-manager/customer           → Customers (direktori semua
 //                                            customer — carian server-side,
 //                                            sortable, column-toggle)
 //   /app/travel-manager/customer/<NAMA>    → detail customer (info, contacts,
@@ -104,6 +124,30 @@
 //   /app/travel-manager/customer/<NAMA>/<BK>
 //                                          → PAGE BOOKING ORDER dalam
 //                                            direktori customer itu
+//   /app/travel-manager/b2b-partners       → Customers B2B (direktori
+//                                            Travel B2B Partner)
+//   /app/travel-manager/crew               → Crew (direktori doctype Crew;
+//                                            slot/Gantt di /app/travel-
+//                                            resources)
+//   /app/travel-manager/vouchers           → Voucher (direktori + toggle)
+//   /app/travel-manager/price-rules        → Price Rules (direktori + toggle)
+//   /app/travel-manager/sales-persons      → Sales Persons (laporan prestasi)
+//   /app/travel-manager/affiliates         → Affiliates (Sales Partner) —
+//                                            BACA sahaja (app 'affiliate')
+//   /app/travel-manager/price-categories   → Definitions: Manage Price
+//                                            Category (reuse trip_manager)
+//   /app/travel-manager/trip-destinations  → Definitions: Manage Trip
+//                                            Destinations
+//   /app/travel-manager/flight-airlines    → Definitions: Manage Flight
+//                                            Airlines
+//   /app/travel-manager/flight-airports    → Definitions: Manage Flight
+//                                            Airports
+//   /app/travel-manager/app-settings       → App Setting (Travel Settings +
+//                                            Trip Organizers)
+//   /app/travel-manager/website-settings   → Website Setting (Travel
+//                                            Website)
+//   /app/travel-manager/booking-management → dialih ke route 'booking-group'
+//                                            (legacy — kandungan dipindah)
 //
 // PAGE BOOKING ORDER (tm_booking_view.js) ialah komponen BEBAS — setiap
 // direktori yang berakhir dengan nama booking membukanya TANPA menukar
@@ -118,7 +162,7 @@
 // dalam folder ini dan digabung semula server-side oleh
 // frappe.model.utils.render_include (concatenation — scope IIFE
 // page kekal sama; corak manage_booking_app). Fail ini = SHELL:
-// pendaftaran page, app bar, navigasi, state, router.
+// pendaftaran page, sidebar kiri, navigasi, state, router.
 //   tm_shared.js          — helper & komponen UI kongsi (badge .es-badge,
 //                           card/tmTable, tmDataTable = SENARAI GENERIK
 //                           susun atur rujukan, summaryStrip, kad info trip)
@@ -145,7 +189,20 @@
 //   tm_trip_website.js    — CMS kandungan website trip
 //   tm_new_trip_wizard.js — wizard trip baharu
 //   tm_customer.js        — direktori + detail customer (Nov 2026)
-//   (tm_booking_mgmt.js   — DEPREKAT: view lama, TIDAK di-include)
+//   [v12 Dec 2026 — menu navigation 5 bahagian]
+//   tm_flight_schedule.js — direktori Flight Schedule (Product Mgmt)
+//   tm_booking_timeline.js— Booking Dashboard Timeline (KPI+departures)
+//   tm_reservations.js    — All Booking Reservations + All Addon Reservation
+//   tm_cancellation.js    — Cancellation Request: Booking | Addon (tab)
+//   tm_b2b.js             — direktori Customers B2B
+//   tm_crew.js            — direktori Crew
+//   tm_voucher.js         — direktori Voucher + toggle status
+//   tm_price_rule.js      — direktori Price Rule + toggle aktif
+//   tm_affiliate.js       — direktori Affiliate (Sales Partner, BACA sahaja)
+//   tm_definitions.js     — enjin direktori master generik (4 Definitions)
+//   tm_settings.js        — App Setting + Website Setting (single editor)
+//   (tm_booking_mgmt.js   — view lama, DIBUANG Dec 2026 — telah DEPREKAT
+//                          dan tidak pernah di-include)
 
 frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({
@@ -153,7 +210,7 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 		title: __('Travel Manager'),
 		single_column: true,
 		// Frappe's phone nav (bottom bar) stays enabled — this page's own
-		// navigation lives in the ☰ menu panel on the app bar instead.
+		// navigation lives in the left sidebar (tm-sidebar) instead.
 	});
 
 	// Page width follows the Frappe layout setting (User Settings → Layout:
@@ -168,46 +225,33 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 	// hanya page ini + dialog yang dibuka daripadanya terlibat.
 	document.body.classList.add('tm-page');
 
-	// App bar (top header) — replaces the default .page-head content.
-	// TIDAK sticky (v10.1 — arahan pemilik): header menatal keluar bersama
-	// kandungan (CSS §1 set position:static pada .page-head page ini).
-	wrapper.querySelector('.page-head').innerHTML = `
-		<div class="tm-appbar-container">
-			<header class="tm-appbar">
-				<div class="tm-appbar-row">
-					<div class="tm-brand">
-						<span class="tm-brand-logo" aria-hidden="true">🧭</span>
-						<div class="tm-brand-text">
-							<div class="tm-brand-title">${__('Travel Manager')}</div>
-							<div class="tm-brand-sub">Trips · Packages · Dates · Bookings · Customers</div>
-						</div>
-					</div>
-					<div class="tm-appbar-actions">
-						<button type="button" class="tm-appbar-btn tm-menu-btn"
-							title="Menu" aria-label="Open navigation menu" aria-expanded="false">
-							<span aria-hidden="true">☰</span>
-						</button>
-						<button type="button" class="tm-appbar-btn tm-refresh"
-							title="Reload" aria-label="Reload">
-							<span aria-hidden="true">⟳</span>
-							<span class="tm-appbar-btn-label">Reload</span>
-						</button>
-					</div>
-				</div>
-				<nav class="tm-tabs" aria-label="${__('Travel Manager sections')}">
-					<div class="tm-nav-items"></div>
-				</nav>
-				<nav class="tm-menu" aria-label="${__('Travel Manager sections')}"></nav>
-				<div class="tm-menu-backdrop" aria-hidden="true"></div>
-			</header>
-		</div>
-	`;
+	// [layout v11] Header & navigation bar DIBUANG — navigasi pindah ke
+	// sidebar kiri (render_nav). Navbar desk + sidebar workspace Frappe +
+	// .page-head disembunyikan melalui CSS §1 (skop body.tm-page).
+	wrapper.querySelector('.page-head').innerHTML = '';
 
 	// Content lives in .layout-main-section (the custom-page mount convention
-	// — same as manage-booking-app), no longer inside .page-head.
+	// — same as manage-booking-app). Sidebar kiri fixed-position; .tm-main
+	// mengisi baki lebar (CSS §2).
 	$(wrapper).find('.layout-main-section').html(`
-		<nav><ol class="breadcrumb tm-bc mb-0"></ol></nav>
-		<div class="tm-body"></div>
+		<button type="button" class="tm-side-toggle-btn"
+			title="Hide/show menu" aria-label="Toggle navigation sidebar"
+			aria-expanded="true">
+			<span aria-hidden="true">☰</span>
+		</button>
+		<aside class="tm-sidebar" aria-label="${__('Travel Manager sections')}"></aside>
+		<div class="tm-side-backdrop" aria-hidden="true"></div>
+		<div class="tm-main">
+			<div class="tm-toolbar">
+				<nav><ol class="breadcrumb tm-bc mb-0"></ol></nav>
+				<button type="button" class="tm-refresh"
+					title="Reload" aria-label="Reload">
+					<span aria-hidden="true">⟳</span>
+					<span class="tm-refresh-label">Reload</span>
+				</button>
+			</div>
+			<div class="tm-body"></div>
+		</div>
 	`);
 
 	window.TravelManager = (function () {
@@ -233,10 +277,9 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 			tagPanelBodyDivs();
 		}
 		const $bc = $(wrapper).find('.tm-bc');
-		const $navItems = $(wrapper).find('.tm-nav-items');
-		const $menu = $(wrapper).find('.tm-menu');
-		const $menuBtn = $(wrapper).find('.tm-menu-btn');
-		const $menuBackdrop = $(wrapper).find('.tm-menu-backdrop');
+		const $sidebar = $(wrapper).find('.tm-sidebar');
+		const $sideBackdrop = $(wrapper).find('.tm-side-backdrop');
+		const $sideToggleBtn = $(wrapper).find('.tm-side-toggle-btn');
 		// ── Navigasi footer kad TRIP INFORMATION (DELEGATED — sekali sahaja
 		// di shell, kekal hidup selepas setiap $body.html() render; footer
 		// Details | Website | Sales terbina dalam tripInfoCardHtml).
@@ -255,62 +298,124 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 		// ══ SUB-PAKEJ HELPER KONGSI ══
 		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_shared.js" %}
 
-		// [Nov 2026] NAV ber-anak: Trip jadi INDUK sub-menu — Cruise
-		// Schedule dipindah bawah Trip + Trip Addon baharu (arahan pemilik).
-		// Tab induk kekal navigasi ke route sendiri; caret ▾ buka dropdown
-		// sub-menu (desktop) / anak terindent dalam panel ☰ (telefon).
+		// [v12 Dec 2026] NAV BER-GRUP (menu navigation baharu pemilik):
+		// 5 header bahagian TIDAK boleh diklik (title saja); item rata di
+		// bawah setiap bahagian. Collapsible (caret ▾) kekal HANYA untuk
+		// item ber-anak TANPA route sendiri (Definitions). Bekas sub-menu
+		// Trip/Booking dipermetahkan jadi item rata (arahan menu).
 		const NAV = [
-			{ key: 'trip', route: 'trip', icon: '🗺️',
-				label: 'Trip', desc: 'Trip list + directory',
-				children: [
-					{ key: 'cruise-schedule', route: 'cruise-schedule', icon: '🚢',
-						label: 'Cruise Schedule', desc: 'Sailing schedules & cabin rates' },
-					{ key: 'trip-addon', route: 'trip-addon', icon: '🎁',
-						label: 'Trip Addon', desc: 'Upsell addons & packages' },
-					{ key: 'travel-dates', route: 'travel-dates', icon: '📅',
-						label: 'Travel Dates',
-						desc: 'All date groups across trips — bulk manage & monitor' },
-					{ key: 'package-offers', route: 'package-offers', icon: '📦',
-						label: 'Package Offers',
-						desc: 'All offers across trips — bulk manage & monitor' },
-				] },
-			{ key: 'booking', route: 'booking', icon: '👥',
-				label: 'Booking',
-				desc: 'All bookings — flat list, newest first',
-				// [Nov 2026] Sub-menu Booking: Booking Group
-				// (view penuh kumpulan booking — dipindah daripada route
-				// 'booking'), Addon Booking (senarai flat semua order addon)
-				// & Traveller (direktori profil doctype Traveller).
-				children: [
-					{ key: 'booking-group', route: 'booking-group', icon: '🗂️',
-						label: 'Booking Group',
-						desc: 'Groups · bookings · travellers · rooms — full booking manager' },
-					{ key: 'addon-booking', route: 'addon-booking', icon: '🎁',
-						label: 'Addon Booking',
-						desc: 'All add-on orders across trips — flat list, newest first' },
-					{ key: 'traveller', route: 'traveller', icon: '🧳',
-						label: 'Traveller',
-						desc: 'All traveller profiles — docs, contacts, bookings' },
-				] },
-			// [Nov 2026] Direktori customer — urus customer tanpa borang
-			// doctype: contacts/address, tunggakan & credit note, bookings,
-			// loyalty (bila aktif) + permukaan B2B Partner.
-			{ key: 'customer', route: 'customer', icon: '👤',
-				label: 'Customer',
-				desc: 'All customers — contacts, balances, bookings, B2B' },
-			// Prestasi jualan per Sales Person — attribution daripada
-			// SO.sales_team (auto untuk booking saluran Staff) + PIC
-			// dalaman Customer (custom_sales_person).
-			{ key: 'sales-persons', route: 'sales-persons', icon: '📈',
-				label: 'Sales Persons',
-				desc: 'Prestasi per salesperson — bookings, revenue share, PIC' },
+			{ title: 'Product Management', items: [
+				{ key: 'trip', route: 'trip', icon: '🗺️',
+					label: 'Trip', desc: 'Trip list + directory' },
+				{ key: 'travel-dates', route: 'travel-dates', icon: '📅',
+					label: 'Travel Date',
+					desc: 'All date groups across trips — bulk manage & monitor' },
+				{ key: 'package-offers', route: 'package-offers', icon: '📦',
+					label: 'Package Offers',
+					desc: 'All offers across trips — bulk manage & monitor' },
+				{ key: 'cruise-schedule', route: 'cruise-schedule', icon: '🚢',
+					label: 'Cruise Schedule', desc: 'Sailing schedules & cabin rates' },
+				{ key: 'flight-schedule', route: 'flight-schedule', icon: '✈️',
+					label: 'Flight Schedule',
+					desc: 'Flight documents (PNR) — seats, airline, route' },
+				{ key: 'trip-addon', route: 'trip-addon', icon: '🎁',
+					label: 'Addon', desc: 'Upsell addons & packages' },
+			] },
+			{ title: 'Booking Management', items: [
+				{ key: 'booking-timeline', route: 'booking-timeline', icon: '📊',
+					label: 'Booking Dashboard Timeline',
+					desc: 'KPI + upcoming departures + status overview' },
+				{ key: 'booking', route: 'booking', icon: '👥',
+					label: 'All Booking',
+					desc: 'All bookings — flat list, newest first' },
+				{ key: 'addon-booking', route: 'addon-booking', icon: '🎁',
+					label: 'All Booking Addon',
+					desc: 'All add-on orders across trips — flat list, newest first' },
+				{ key: 'booking-group', route: 'booking-group', icon: '🗂️',
+					label: 'Booking by Group | Batch',
+					desc: 'Groups · bookings · travellers · rooms — full booking manager' },
+				{ key: 'reservations', route: 'reservations', icon: '🎫',
+					label: 'All Booking Reservations',
+					desc: 'Every traveller reservation across bookings' },
+				{ key: 'addon-reservations', route: 'addon-reservations', icon: '🎟️',
+					label: 'All Addon Reservation',
+					desc: 'Every add-on line (Booking Addon Item) across orders' },
+				{ key: 'cancellation-requests', route: 'cancellation-requests',
+					icon: '⚠️',
+					label: 'Cancellation Request: Booking | Addon',
+					desc: 'Permohonan pembatalan — review & keputusan' },
+			] },
+			{ title: 'Individuals', items: [
+				{ key: 'traveller', route: 'traveller', icon: '🧳',
+					label: 'All Travellers',
+					desc: 'All traveller profiles — docs, contacts, bookings' },
+				// [Nov 2026] Direktori customer — urus customer tanpa borang
+				// doctype: contacts/address, tunggakan & credit note, bookings,
+				// loyalty (bila aktif) + permukaan B2B Partner.
+				{ key: 'customer', route: 'customer', icon: '👤',
+					label: 'Customers',
+					desc: 'All customers — contacts, balances, bookings, B2B' },
+				{ key: 'b2b-partners', route: 'b2b-partners', icon: '🏢',
+					label: 'Customers B2B',
+					desc: 'Travel B2B Partner — users, discounts, contacts' },
+				{ key: 'crew', route: 'crew', icon: '👷',
+					label: 'Crew',
+					desc: 'Crew directory — slots kekal di Travel Resources' },
+			] },
+			{ title: 'Sales', items: [
+				{ key: 'vouchers', route: 'vouchers', icon: '🏷️',
+					label: 'Voucher',
+					desc: 'Promo vouchers — usage, validity, status toggle' },
+				{ key: 'price-rules', route: 'price-rules', icon: '💹',
+					label: 'Price Rules',
+					desc: 'Discount rules — priority, scope, active toggle' },
+				// Prestasi jualan per Sales Person — attribution daripada
+				// SO.sales_team (auto untuk booking saluran Staff) + PIC
+				// dalaman Customer (custom_sales_person).
+				{ key: 'sales-persons', route: 'sales-persons', icon: '📈',
+					label: 'Sales Persons',
+					desc: 'Prestasi per salesperson — bookings, revenue share, PIC' },
+				// [Dec 2026] Affiliate (Sales Partner) — BACA SAHAJA daripada
+				// app ini; pengurusan penuh masih di app 'affiliate' sehingga
+				// migrasi pemilikan diluluskan (lihat cadangan migrasi).
+				{ key: 'affiliates', route: 'affiliates', icon: '🤝',
+					label: 'Affiliates (Sales Partner)',
+					desc: 'Sales Partner + profil affiliate, komisen — baca sahaja' },
+			] },
+			{ title: 'Configuration', items: [
+				{ key: 'definitions', icon: '📚',
+					label: 'Definitions', desc: 'Master definitions produk',
+					children: [
+						{ key: 'price-categories', route: 'price-categories',
+							icon: '🛏️', label: 'Manage Price Category',
+							desc: 'Trip Price Category — rooming/cabin types' },
+						{ key: 'trip-destinations', route: 'trip-destinations',
+							icon: '📍', label: 'Manage Trip Destinations',
+							desc: 'Trip Destination Point — destinasi laluan' },
+						{ key: 'flight-airlines', route: 'flight-airlines',
+							icon: '🛫', label: 'Manage Flight Airlines',
+							desc: 'Flight Airline — syarikat penerbangan' },
+						{ key: 'flight-airports', route: 'flight-airports',
+							icon: '🛬', label: 'Manage Flight Airports',
+							desc: 'Flight Airport — lapangan terbang' },
+					] },
+				{ key: 'app-settings', route: 'app-settings', icon: '⚙️',
+					label: 'App Setting',
+					desc: 'Travel Setting + Trip Organizers' },
+				{ key: 'website-settings', route: 'website-settings', icon: '🌐',
+					label: 'Website Setting',
+					desc: 'Travel Website — footer, sosial, chat, paparan' },
+			] },
 		];
-		// Cari item nav (induk ATAU anak) ikut key — klik handler kongsi.
+		// Cari item nav (item rata ATAU anak Definitions) ikut key — klik
+		// handler kongsi.
 		const navByKey = (key) => {
-			for (const n of NAV) {
-				if (n.key === key) return n;
-				const c = (n.children || []).find((x) => x.key === key);
-				if (c) return c;
+			for (const g of NAV) {
+				for (const n of g.items) {
+					if (n.key === key) return n;
+					const c = (n.children || []).find((x) => x.key === key);
+					if (c) return c;
+				}
 			}
 			return null;
 		};
@@ -328,118 +433,148 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 		};
 		let _bcRoutes = [];  // routes breadcrumb (closure — fix JSON double-parse)
 
-		function set_menu(open) {
-			$menu.toggleClass('open', open);
-			$menuBackdrop.toggleClass('open', open);
-			$menuBtn.attr('aria-expanded', open ? 'true' : 'false');
+		// ── Sidebar kiri: keadaan hide/show (desktop ≥992px) & off-canvas
+		// (telefon <992px). Keadaan kekal melalui localStorage. ──
+		const SIDE_KEY_OPEN = 'tm_side_open';      // JSON array section terbuka
+		const SIDE_KEY_HIDDEN = 'tm_side_hidden';  // '1' = sidebar disembunyikan
+
+		function set_sidebar(open) {
+			// Mod telefon — off-canvas + backdrop.
+			$sidebar.toggleClass('open', open);
+			$sideBackdrop.toggleClass('open', open);
+			$sideToggleBtn.attr('aria-expanded', open ? 'true' : 'false');
+		}
+
+		function set_hidden(hidden) {
+			// Mod desktop — sorok sidebar, .tm-main mengisi penuh.
+			document.body.classList.toggle('tm-side-hidden', hidden);
+			try { localStorage.setItem(SIDE_KEY_HIDDEN, hidden ? '1' : '0'); }
+			catch (e) { /* storage tidak tersedia */ }
+			$sideToggleBtn.attr('aria-expanded', hidden ? 'false' : 'true');
 		}
 
 		function render_nav() {
-			// Aktif induk = key sendiri ATAU mana-mana key anak sedang aktif
-			// (sub-menu Trip: cruise-schedule / trip-addon).
+			// Aktif = item key sendiri ATAU mana-mana anak sedang aktif
+			// (Definitions: price-categories / flight-airlines / ...).
 			const isActive = (n) => !n.external
 				&& (state.view === n.key
 					|| (n.children || []).some((c) => c.key === state.view));
-			// Tutup semua dropdown sub-menu terbuka.
-			const close_subs = () => {
-				$navItems.find('.tm-nav-sub').removeClass('open');
-				$navItems.find('.tm-nav-caret').attr('aria-expanded', 'false');
-			};
-			// Top tabs (desktop ≥768px) — pills inside the gradient app bar;
-			// item ber-anak dapat caret ▾ + dropdown .tm-nav-sub.
-			$navItems.html(NAV.map((n) => {
-				const btn = `
-					<button type="button" class="tm-nav-item ${isActive(n) ? 'tm-nav-active' : ''}"
-						data-key="${n.key}">
+			// Section terbuka (collapsible) — kekal melalui localStorage;
+			// section yang mengandungi view aktif sentiasa dibuka.
+			let openSections = new Set();
+			try {
+				openSections = new Set(
+					JSON.parse(localStorage.getItem(SIDE_KEY_OPEN) || '[]'));
+			} catch (e) { /* storage tidak tersedia */ }
+			NAV.forEach((g) => g.items.forEach((n) => {
+				if (isActive(n)) openSections.add(n.key);
+			}));
+
+			// Satu item nav — rata ATAU collapsible ber-anak (Definitions).
+			const renderItem = (n) => {
+				if (!n.children) {
+					return `
+					<button type="button"
+						class="tm-side-link ${isActive(n) ? 'tm-nav-active' : ''}"
+						data-key="${n.key}" title="${esc(n.desc)}">
 						<span class="tm-nav-icon" aria-hidden="true">${n.icon}</span>
-						<span>${esc(n.label)}</span>
+						<span class="tm-side-label">${esc(n.label)}</span>
 					</button>`;
-				if (!n.children) return btn;
+				}
+				const open = openSections.has(n.key);
 				return `
-					<div class="tm-nav-group">
-						${btn}
-						<button type="button" class="tm-nav-caret" data-key="${n.key}"
-							aria-haspopup="true" aria-expanded="false"
-							title="Sub-menu ${esc(n.label)}">
+				<div class="tm-side-group ${open ? 'open' : ''}">
+					<div class="tm-side-head">
+						<button type="button"
+							class="tm-side-link tm-side-parent ${isActive(n) ? 'tm-nav-active' : ''}"
+							data-key="${n.key}" title="${esc(n.desc)}">
+							<span class="tm-nav-icon" aria-hidden="true">${n.icon}</span>
+							<span class="tm-side-label">${esc(n.label)}</span>
+						</button>
+						<button type="button" class="tm-side-caret" data-key="${n.key}"
+							aria-haspopup="true" aria-expanded="${open ? 'true' : 'false'}"
+							title="Buka/tutup ${esc(n.label)}">
 							<span aria-hidden="true">▾</span>
 						</button>
-						<div class="tm-nav-sub" role="menu" aria-label="${esc(n.label)} sub-menu">
-							${n.children.map((c) => `
-								<button type="button" role="menuitem"
-									class="tm-nav-sub-item ${state.view === c.key ? 'tm-nav-active' : ''}"
-									data-key="${c.key}">
-									<span class="tm-nav-icon" aria-hidden="true">${c.icon}</span>
-									<span>${esc(c.label)}</span>
-								</button>`).join('')}
-						</div>
-					</div>`;
-			}).join(''));
-			// Menu panel (phone <768px) — opened by the ☰ app bar button;
-			// anak sub-menu terindent dalam .tm-menu-sub di bawah induk.
-			$menu.html(NAV.map((n) => {
-				const item = `
-					<button type="button" class="tm-menu-item ${isActive(n) ? 'tm-nav-active' : ''}"
-						data-key="${n.key}">
-						<span class="tm-menu-icon" aria-hidden="true">${n.icon}</span>
-						<span>
-							<div class="tm-menu-label">${esc(n.label)}</div>
-							<div class="tm-menu-desc">${esc(n.desc)}</div>
-						</span>
-					</button>`;
-				if (!n.children) return item;
-				return item + `
-					<div class="tm-menu-sub">
+					</div>
+					<div class="tm-side-sub">
 						${n.children.map((c) => `
-							<button type="button"
-								class="tm-menu-item tm-menu-sub-item ${state.view === c.key ? 'tm-nav-active' : ''}"
-								data-key="${c.key}">
-								<span class="tm-menu-icon" aria-hidden="true">${c.icon}</span>
-								<span>
-									<div class="tm-menu-label">${esc(c.label)}</div>
-									<div class="tm-menu-desc">${esc(c.desc)}</div>
-								</span>
-							</button>`).join('')}
-					</div>`;
-			}).join(''));
-			// One shared click handler for both bars; menu + dropdowns
-			// close on navigate.
-			[$navItems, $menu].forEach(($bar) => {
-				$bar.find('button').on('click', function () {
-					const $b = $(this);
-					// Caret ▾ = toggle dropdown sub-menu (BUKAN navigasi).
-					if ($b.hasClass('tm-nav-caret')) {
-						const $sub = $b.siblings('.tm-nav-sub');
-						const open = !$sub.hasClass('open');
-						close_subs();
-						$sub.toggleClass('open', open);
-						$b.attr('aria-expanded', open ? 'true' : 'false');
-						return;
-					}
-					const item = navByKey($b.data('key'));
-					close_subs();
-					set_menu(false);
-					if (!item) return;
-					if (item.external) {
-						frappe.set_route(item.route);  // existing Booking Group app
-						return;
-					}
-					frappe.set_route('travel-manager', item.route);
-				});
+						<button type="button"
+							class="tm-side-link tm-side-sub-item ${state.view === c.key ? 'tm-nav-active' : ''}"
+							data-key="${c.key}" title="${esc(c.desc)}">
+							<span class="tm-nav-icon" aria-hidden="true">${c.icon}</span>
+							<span class="tm-side-label">${esc(c.label)}</span>
+						</button>`).join('')}
+					</div>
+				</div>`;
+			};
+
+			$sidebar.html(`
+				<div class="tm-side-brand">
+					<span class="tm-side-brand-logo" aria-hidden="true">🧭</span>
+					<span class="tm-side-brand-text">Travel Manager</span>
+				</div>
+				<nav class="tm-side-nav">
+				${NAV.map((g) => `
+					<div class="tm-side-title">${esc(g.title)}</div>
+					${g.items.map(renderItem).join('')}
+				`).join('')}
+				</nav>
+			`);
+			// Satu handler kongsi: caret = collapsible section (BUKAN
+			// navigasi); item ber-anak TANPA route (Definitions) — klik
+			// label = toggle section juga; link biasa = navigasi + tutup
+			// off-canvas telefon.
+			const toggle_section = ($group, key) => {
+				const open = !$group.hasClass('open');
+				$group.toggleClass('open', open);
+				$group.find('.tm-side-caret')
+					.attr('aria-expanded', open ? 'true' : 'false');
+				try {
+					const cur = new Set(
+						JSON.parse(localStorage.getItem(SIDE_KEY_OPEN) || '[]'));
+					if (open) cur.add(key); else cur.delete(key);
+					localStorage.setItem(SIDE_KEY_OPEN, JSON.stringify([...cur]));
+				} catch (e) { /* storage tidak tersedia */ }
+			};
+			$sidebar.find('button').on('click', function () {
+				const $b = $(this);
+				const key = $b.data('key');
+				const item = navByKey(key);
+				// Caret ATAU item ber-anak tanpa route (Definitions) —
+				// toggle section, bukan navigasi.
+				if ($b.hasClass('tm-side-caret')
+					|| (item && !item.route && item.children)) {
+					toggle_section($b.closest('.tm-side-group'), key);
+					return;
+				}
+				if (!item) return;
+				set_sidebar(false);
+				if (item.external) {
+					frappe.set_route(item.route);  // existing Booking Group app
+					return;
+				}
+				frappe.set_route('travel-manager', item.route);
 			});
 		}
 
-		$menuBtn.on('click', () => set_menu(!$menu.hasClass('open')));
-		$menuBackdrop.on('click', () => set_menu(false));
-		$(document).on('click', (e) => {
-			// Klik LUAR kumpulan nav (dropdown sub-menu) → tutup dropdown.
-			if (!$(e.target).closest('.tm-nav-group').length) {
-				$navItems.find('.tm-nav-sub').removeClass('open');
-				$navItems.find('.tm-nav-caret').attr('aria-expanded', 'false');
+		// Toggle hide/show — <992px: off-canvas; ≥992px: sorok/papar
+		// sidebar (margin .tm-main melar mengikut CSS §2).
+		$sideToggleBtn.on('click', () => {
+			if (window.matchMedia('(max-width: 991.98px)').matches) {
+				set_sidebar(!$sidebar.hasClass('open'));
+			} else {
+				set_hidden(!document.body.classList.contains('tm-side-hidden'));
 			}
 		});
+		$sideBackdrop.on('click', () => set_sidebar(false));
 		$(document).on('keydown', (e) => {
-			if (e.key === 'Escape') set_menu(false);
+			if (e.key === 'Escape') set_sidebar(false);
 		});
+		// Pulihkan keadaan tersembunyi desktop yang terakhir.
+		try {
+			if (localStorage.getItem(SIDE_KEY_HIDDEN) === '1') set_hidden(true);
+		} catch (e) { /* storage tidak tersedia */ }
 
 		function breadcrumb(segments) {
 			// segments: [{label, route?: [..]}] — the last one has NO link (current).
@@ -797,6 +932,81 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 				load_booking_list();
 				return;
 			}
+			// [v12 Dec 2026] LEAF ROUTES menu navigation baharu — SATU view
+			// per kata kunci (tiada sub-segmen). Kata kunci berbeza dengan
+			// semua cabang lama (indexOf segmen penuh — 'reservations' tidak
+			// padan 'addon-reservations', dsb.). Crumb: Travel Manager ›
+			// <Bahagian> › <Item> (bahagian TIDAK boleh diklik — menu).
+			const LEAF_ROUTES = [
+				// Product Management
+				{ kw: 'flight-schedule', group: 'Product Management',
+					label: 'Flight Schedule',
+					load: () => load_flight_schedule() },
+				// Booking Management
+				{ kw: 'booking-timeline', group: 'Booking Management',
+					label: 'Booking Dashboard Timeline',
+					load: () => load_booking_timeline() },
+				{ kw: 'reservations', group: 'Booking Management',
+					label: 'All Booking Reservations',
+					load: () => load_reservations() },
+				{ kw: 'addon-reservations', group: 'Booking Management',
+					label: 'All Addon Reservation',
+					load: () => load_addon_reservations() },
+				{ kw: 'cancellation-requests', group: 'Booking Management',
+					label: 'Cancellation Request',
+					load: () => load_cancellation_requests() },
+				// Individuals
+				{ kw: 'b2b-partners', group: 'Individuals',
+					label: 'Customers B2B',
+					load: () => load_b2b_partners() },
+				{ kw: 'crew', group: 'Individuals',
+					label: 'Crew',
+					load: () => load_crew_directory() },
+				// Sales
+				{ kw: 'vouchers', group: 'Sales',
+					label: 'Voucher',
+					load: () => load_vouchers() },
+				{ kw: 'price-rules', group: 'Sales',
+					label: 'Price Rules',
+					load: () => load_price_rules() },
+				{ kw: 'affiliates', group: 'Sales',
+					label: 'Affiliates (Sales Partner)',
+					load: () => load_affiliates() },
+				// Configuration — Definitions (sub-menu)
+				{ kw: 'price-categories', group: 'Configuration · Definitions',
+					label: 'Manage Price Category',
+					load: () => load_price_categories() },
+				{ kw: 'trip-destinations', group: 'Configuration · Definitions',
+					label: 'Manage Trip Destinations',
+					load: () => load_trip_destinations() },
+				{ kw: 'flight-airlines', group: 'Configuration · Definitions',
+					label: 'Manage Flight Airlines',
+					load: () => load_flight_airlines() },
+				{ kw: 'flight-airports', group: 'Configuration · Definitions',
+					label: 'Manage Flight Airports',
+					load: () => load_flight_airports() },
+				{ kw: 'app-settings', group: 'Configuration',
+					label: 'App Setting',
+					load: () => load_app_settings() },
+				{ kw: 'website-settings', group: 'Configuration',
+					label: 'Website Setting',
+					load: () => load_website_settings() },
+			];
+			for (const leaf of LEAF_ROUTES) {
+				const iLeaf = i(leaf.kw);
+				if (iLeaf === -1) continue;
+				state.view = leaf.kw;
+				state.trip = null;
+				state.date = null;
+				render_nav();
+				breadcrumb([
+					{ label: 'Travel Manager', route: ['travel-manager'] },
+					{ label: leaf.group },
+					{ label: leaf.label },
+				]);
+				leaf.load();
+				return;
+			}
 			// Lalai: senarai trip (termasuk legacy 'trip-management').
 			state.view = 'trip';
 			render_nav();
@@ -824,7 +1034,7 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 		// page berasingan travel_management/booking_management, Nov 2026;
 		// route 'booking' → DIPINDAH ke sub-menu 'booking-group', Nov 2026).
 		// IIFE tersendiri: window.BookingManagement.embed(segments).
-		// View lama tm_booking_mgmt.js dikekalkan di disk, TIDAK di-include.
+		// (View lama tm_booking_mgmt.js telah dibuang dari disk — Dec 2026.)
 		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_booking.js" %}
 
 		// ══ SEKSYEN: BOOKING LIST (route 'booking' — senarai FLAT semua
@@ -873,6 +1083,24 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 
 		// ══ SEKSYEN: NEW TRIP WIZARD ══
 		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_new_trip_wizard.js" %}
+
+		// ══ [v12 Dec 2026] SEKSYEN MENU NAVIGATION 5 BAHAGIAN ══
+		// Product Management
+		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_flight_schedule.js" %}
+		// Booking Management
+		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_booking_timeline.js" %}
+		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_reservations.js" %}
+		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_cancellation.js" %}
+		// Individuals
+		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_b2b.js" %}
+		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_crew.js" %}
+		// Sales
+		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_voucher.js" %}
+		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_price_rule.js" %}
+		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_affiliate.js" %}
+		// Configuration
+		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_definitions.js" %}
+		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_settings.js" %}
 
 	return { refresh, handle_route };
 	})();

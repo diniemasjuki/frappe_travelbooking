@@ -24,30 +24,24 @@ _FILTER_KEYS = ("q", "destination", "month", "year", "currency")
 
 
 def _sailing_year_months() -> list:
-	"""Pasangan (tahun, bulan) pelayaran cruise ready — group date Active,
-	tarikh akan datang, ada package Active, trip Active cruise. KEMBALI
-	list[{value: "YYYY-MM", label: "YYYY MMM"}] menaik (cth "2026 Nov")
-	— dropdown gabungan bulan-tahun (search bar homepage). Tarikh
-	rujukan = sailing_start dengan fallback departure_date, SEPADAN
-	_date_in_range get_catalog_trips."""
+	"""Pasangan (tahun, bulan) pelayaran cruise ready — Travel Date aktif
+	(status_editorial = 'Active'), tarikh akan datang, ada cruise_schedule,
+	trip Active cruise. KEMBALI list[{value: "YYYY-MM", label: "YYYY MMM"}]
+	menaik (cth "2026 Nov") — dropdown gabungan bulan-tahun (search bar
+	homepage). Tarikh rujukan = sailing_start dengan fallback
+	departure_date, SEPADAN _date_in_range get_catalog_trips."""
 	rows = frappe.db.sql(
 		"""
 		SELECT DISTINCT
 			YEAR(COALESCE(td.sailing_start, td.departure_date)) AS y,
 			MONTH(COALESCE(td.sailing_start, td.departure_date)) AS m
-		FROM `tabTrip Group Date` td
+		FROM `tabTravel Date` td
 		JOIN `tabTrip` t ON t.name = td.trip
-		WHERE td.status = 'Active'
+		WHERE td.status_editorial = 'Active'
 		  AND td.departure_date >= CURDATE()
+		  AND td.cruise_schedule IS NOT NULL AND td.cruise_schedule != ''
 		  AND t.status = 'Active'
 		  AND t.is_a_cruise_trip = 1
-		  AND EXISTS (
-		      SELECT 1
-		      FROM `tabTrip Package Group Date Select` sel
-		      JOIN `tabTrip Package` tp ON tp.name = sel.parent
-		      WHERE sel.trip_group_date = td.name
-		        AND tp.status = 'Active'
-		  )
 		ORDER BY y, m
 		""",
 		as_dict=True,
@@ -102,7 +96,7 @@ def get_context(context):
 	context.year_options = _years
 
 	context.trips = data["trips"]
-	context.trip_group_dates = data["trip_group_dates"]
+	context.travel_dates = data["travel_dates"]
 	context.trip_packages = data["trip_packages"]
 	context.options = options
 	context.active = filters

@@ -20,12 +20,10 @@
   "column_break_fnrc",
   "trip_link",
   "trip_name",
-  "trip_organizer",
-  "column_break_cbux",
-  "trip_package",
+   "column_break_cbux",
+  "package_offer",
   "package_title",
-  "trip_package_code",
-  "package_type",
+   "package_type",
   "departure_point",
   "reservation_section",
   "column_break_neqr",
@@ -257,12 +255,12 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "trip_package",
+   "fieldname": "package_offer",
    "fieldtype": "Link",
    "in_list_view": 1,
    "in_standard_filter": 1,
-   "label": "Trip Package (Link)",
-   "options": "Trip Package",
+   "label": "Package Offer",
+   "options": "Package Offer",
    "search_index": 1
   },
   {
@@ -275,7 +273,7 @@
    "fieldtype": "Column Break"
   },
   {
-   "fetch_from": "trip_package.trip_link",
+   "fetch_from": "package_offer.trip",
    "fieldname": "trip_link",
    "fieldtype": "Link",
    "label": "Trip (Link)",
@@ -283,40 +281,28 @@
    "search_index": 1
   },
   {
-   "fetch_from": "trip_package.trip_name",
+   "fetch_from": "travel_date.trip_name",
    "fieldname": "trip_name",
    "fieldtype": "Read Only",
    "hidden": 1,
    "label": "Trip Name"
   },
   {
-   "fetch_from": "trip_package.organizer_link",
-   "fieldname": "trip_organizer",
-   "fieldtype": "Read Only",
-   "label": "Trip Organizer"
-  },
-  {
-   "fetch_from": "trip_package.airport_form",
+   "fetch_from": "travel_date.embarkation_port",
    "fieldname": "departure_point",
    "fieldtype": "Read Only",
    "in_list_view": 1,
    "label": "Departure Point"
   },
   {
-   "fetch_from": "trip_package.package_code",
-   "fieldname": "trip_package_code",
-   "fieldtype": "Read Only",
-   "label": "Trip Package Code"
-  },
-  {
-   "fetch_from": "trip_package.package_title",
+   "fetch_from": "package_offer.offer_name",
    "fieldname": "package_title",
    "fieldtype": "Read Only",
    "hidden": 1,
    "label": "Package TItle"
   },
   {
-   "fetch_from": "trip_package.package_type",
+   "fetch_from": "package_offer.sale_mode",
    "fieldname": "package_type",
    "fieldtype": "Read Only",
    "label": "Package Type"
@@ -327,22 +313,22 @@
    "label": "Reservation Date"
   },
   {
-   "fieldname": "date_selection",
+   "fieldname": "travel_date",
    "fieldtype": "Link",
    "in_list_view": 1,
    "in_standard_filter": 1,
-   "label": "Trip Date Group Selection",
-   "options": "Trip Group Date"
+   "label": "Travel Date",
+   "options": "Travel Date"
   },
   {
-   "fetch_from": "date_selection.departure_date",
+   "fetch_from": "travel_date.departure_date",
    "fieldname": "departure_date",
    "fieldtype": "Read Only",
    "in_list_view": 1,
    "label": "Departure Date"
   },
   {
-   "fetch_from": "date_selection.return_date",
+   "fetch_from": "travel_date.return_date",
    "fieldname": "arrival_date",
    "fieldtype": "Read Only",
    "label": "Arrival Date"

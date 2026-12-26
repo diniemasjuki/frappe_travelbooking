@@ -17,27 +17,33 @@ class TravelSettings(Document):
 		from travel_booking.module_travel_booking.doctype.price_category_label.price_category_label import PriceCategoryLabel
 		from travel_booking.module_travel_booking.doctype.travel_currency_account.travel_currency_account import TravelCurrencyAccount
 		from travel_booking.module_travel_booking.doctype.travel_email_notification.travel_email_notification import TravelEmailNotification
+		from travel_booking.module_travel_booking.doctype.travel_manual_payment_method.travel_manual_payment_method import TravelManualPaymentMethod
+		from travel_booking.module_travel_booking.doctype.travel_on_behalf_role.travel_on_behalf_role import TravelOnBehalfRole
 
-		account_name: DF.Data | None
-		account_number: DF.Data | None
 		ai_ocr_api_key: DF.Data | None
 		ai_ocr_base_url: DF.Data | None
 		ai_ocr_model: DF.Data | None
-		bank_name: DF.Link | None
+		auto_generate_proforma_invoice: DF.Check
 		cashback_discount_account: DF.Link | None
 		currency_accounts: DF.Table[TravelCurrencyAccount]
 		default_currency: DF.Link | None
 		default_deposit_percent: DF.Percent
+		default_final_payment_days: DF.Int
 		default_referral_discount_percent: DF.Percent
 		email_notifications: DF.Table[TravelEmailNotification]
 		email_verified_session_minutes: DF.Int
 		enable_ai_receipt_ocr: DF.Check
+		enable_payment_reminders: DF.Check
+		guest_link_expiry_hours: DF.Int
+		hold_expiry_hours: DF.Int
+		manual_payment_methods: DF.Table[TravelManualPaymentMethod]
 		manual_transfer_cashback_enabled: DF.Check
 		manual_transfer_cashback_percent: DF.Percent
-		manual_transfer_paid_to_account: DF.Link | None
+		max_cabins_per_booking: DF.Int
+		on_behalf_roles: DF.Table[TravelOnBehalfRole]
 		online_payment_min_amount: DF.Float
 		otp_expiry_minutes: DF.Int
-		payment_gateway: DF.Link | None
+		payment_term_note: DF.SmallText | None
 		pending_abandoned_days: DF.Int
 		price_category_labels: DF.Table[PriceCategoryLabel]
 	# end: auto-generated types

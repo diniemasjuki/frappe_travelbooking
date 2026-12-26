@@ -6,7 +6,7 @@
  "autoname": "prompt",
  "creation": "2026-08-25 10:00:00",
  "default_view": "List",
- "description": "Time slot for crew allocation, can be linked to Trip Group Date",
+ "description": "Time slot for crew allocation, can be linked to a Travel Batch or Travel Date",
  "doctype": "DocType",
  "editable_grid": 1,
  "engine": "InnoDB",
@@ -23,12 +23,11 @@
   "notes",
   "trip_link_section",
   "batch",
-  "trip_group_date",
+  "travel_date",
   "column_break_slot2",
   "trip_name",
   "trip_departure",
   "trip_return",
-  "occupancy",
   "allocations_section",
   "crew_allocations"
  ],
@@ -90,7 +89,7 @@
    "label": "Trip Link (Optional)"
   },
   {
-   "description": "Anchor batch (Travel Batch) — slot krew untuk keseluruhan batch. Salah satu anchor (batch / Trip Group Date) wajib.",
+   "description": "Anchor batch (Travel Batch) — slot krew untuk keseluruhan batch. Salah satu anchor (batch / Travel Date) wajib.",
    "fieldname": "batch",
    "fieldtype": "Link",
    "in_standard_filter": 1,
@@ -99,14 +98,14 @@
    "search_index": 1
   },
   {
-   "fieldname": "trip_group_date",
+   "fieldname": "travel_date",
    "fieldtype": "Link",
-   "label": "Trip Group Date",
-   "options": "Trip Group Date",
+   "label": "Travel Date",
+   "options": "Travel Date",
    "search_index": 1
   },
   {
-   "fetch_from": "trip_group_date.trip_name",
+   "fetch_from": "travel_date.trip",
    "fieldname": "trip_name",
    "fieldtype": "Data",
    "label": "Trip Name",
@@ -139,24 +138,18 @@
    "fieldtype": "Column Break"
   },
   {
-   "fetch_from": "trip_group_date.departure_date",
+   "fetch_from": "travel_date.departure_date",
    "fieldname": "trip_departure",
    "fieldtype": "Data",
    "label": "Trip Departure",
    "read_only": 1
   },
   {
-   "fetch_from": "trip_group_date.return_date",
+   "fetch_from": "travel_date.return_date",
    "fieldname": "trip_return",
    "fieldtype": "Data",
    "label": "Trip Return",
    "read_only": 1
-  },
-  {
-   "fetch_from": "trip_group_date.current_participants",
-   "fieldname": "occupancy",
-   "fieldtype": "Int",
-   "label": "Occupancy"
   }
  ],
  "index_web_pages_for_search": 1,

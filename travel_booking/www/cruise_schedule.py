@@ -4,15 +4,15 @@
 # (sesuai nama page: trip dengan is_a_cruise_trip = 1 sahaja).
 #
 # Sumber data: get_catalog_trips() — definisi "ready" yang SAMA dengan
-# katalog (Trip Active + TGD Active + tarikh akan datang + ada package
-# Active + published), harga "from" ikut currency listing pelawat.
+# katalog (Trip Active + Travel Date aktif tarikh akan datang + ada
+# package Active + published), harga "from" ikut currency listing pelawat.
 # Cruise dipaksa = 1 (corak sama dengan /cruises).
 #
 # Pengumpulan timeline: event dikumpul ikut SAILING DATE (sailing_start,
 # fallback departure_date). Dalam sailing date yang sama:
 #   - trip dengan NAMA BERBEZA kekal kad berasingan (TIDAK digabung);
-#   - variant TGD trip yang SAMA (cth Cruise Only + Cruise + Flight yang sama
-#     sailing) digabung jadi SATU kad — perwakilan = TGD cruise_only
+#   - variant tarikh trip yang SAMA (cth Cruise Only + Cruise + Flight yang
+#     sama sailing) digabung jadi SATU kad — perwakilan = cruise_only
 #     (durasi sailing sebenar; Cruise + Flight membawa hari penerbangan),
 #     SEPADAN konvensyen trip_card.
 #
@@ -234,7 +234,7 @@ def _build_timeline(data: dict) -> tuple[list, list]:
     """
     events: list = []
     for t in data["trips"]:
-        for g in data["trip_group_dates"].get(t.name) or []:
+        for g in data["travel_dates"].get(t.name) or []:
             base = g.get("sailing_start") or g.get("departure_date") or ""
             if not base:
                 continue

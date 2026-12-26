@@ -51,8 +51,8 @@ class BookingPaymentsTestCase(IntegrationTestCase):
 		super().setUpClass()
 		cls.fx = _price_fixture()
 		cls.axis = _axis_default()
-		cls.tgd = frappe.db.get_value("Trip Group Date", {"is_a_cruise_trip": 1}, "name") \
-			or frappe.db.get_value("Trip Group Date", {}, "name")
+		cls.tgd = frappe.db.get_value("Travel Date", {"is_a_cruise_trip": 1}, "name") \
+			or frappe.db.get_value("Travel Date", {}, "name")
 		cls.customers = frappe.get_all("Customer", limit=1, pluck="name")
 
 	def _fixture_ok(self):
@@ -135,7 +135,7 @@ class BookingPaymentsTestCase(IntegrationTestCase):
 		so = _make_primary_so(customer, axis.get("currency"),
 		                      axis.get("company"), axis.get("selling_price_list"), lines)
 		b = _make_booking("RTESTPE" + frappe.utils.random_string(4).upper(),
-		                  customer, fx.trip_package, self.tgd, so,
+		                  customer, self.tgd, so,
 		                  [_item_spec(fx.cat_low, 1, "Main Guest", fx.adult_low)])
 		if booking_status != "Accepted":
 			frappe.db.set_value("Booking", b.name, "status", booking_status)
@@ -188,11 +188,11 @@ class BookingPaymentsTestCase(IntegrationTestCase):
 		self.assertGreater(mtb.get_booking_neighbours(
 			booking=b.name, scope="all")["total"], len(proc))
 
-		# Skop group — tepat booking trip_date itu, tidak lebih.
+		# Skop group — tepat booking travel_date itu, tidak lebih.
 		in_group = [x["name"] for x in mtb.get_group_bookings(
-			trip_groups=[b.trip_date], limit=0)["bookings"]]
+			travel_dates=[b.travel_date], limit=0)["bookings"]]
 		g = mtb.get_booking_neighbours(
-			booking=b.name, scope="group", trip_groups=[b.trip_date])
+			booking=b.name, scope="group", travel_dates=[b.travel_date])
 		self.assertEqual(g["total"], len(in_group))
 		self.assertTrue(g["found"])
 

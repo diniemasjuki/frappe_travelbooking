@@ -5,7 +5,7 @@
 # Konsep: satu snapshot harian SEMUA elemen travel booking yang sensitif
 # dengan timeline masa, disusun sebagai row-groups untuk paparan Gantt:
 #
-#   1. ongoing_trips   — Trip Group Date yang sedang berjalan / akan berlepas
+#   1. ongoing_trips   — Travel Date yang sedang berjalan / akan berlepas
 #   2. payment_due     — Booking dengan baki bayaran tertunggak (deadline = departure)
 #   3. room_assignment — Reservation yang ready untuk room/cabin assignment
 #   4. flight_assignment — Reservation yang ready untuk flight assignment
@@ -251,7 +251,7 @@ def _load_booking_context(trip: str):
 	bookings = frappe.db.sql(
 		f"""
 		SELECT b.name, b.customer, c.customer_name, b.status, b.payment_status,
-		       b.departure_date, b.return_date, b.trip_name, b.trip_date,
+		       b.departure_date, b.return_date, b.trip_name, b.travel_date,
 		       b.is_a_cruise_trip, b.booking_channel, b.booked_by, b.cust_email,
 		       b.creation
 		FROM `tabBooking` b
@@ -362,22 +362,23 @@ def _load_inquiries(trip: str):
 
 
 def _load_trip_groups(today, horizon, trip: str):
+	"""Travel Date aktif dalam tetingkap monitor — anchor tunggal
+	(cutover F5); bukan Cancelled/Completed."""
 	cond = ""
 	params: list = [horizon.isoformat(), today.isoformat()]
 	if trip:
-		cond = " AND tgd.trip = %s"
+		cond = " AND td.trip = %s"
 		params.append(trip)
 	return frappe.db.sql(
 		f"""
-		SELECT tgd.name, tgd.trip_group_name, tgd.trip_name, tgd.trip,
-		       tgd.departure_date, tgd.return_date, tgd.status, tgd.ship_name,
-		       tgd.max_participants, tgd.current_participants,
-		       tgd.is_a_cruise_trip
-		FROM `tabTrip Group Date` tgd
-		WHERE IFNULL(tgd.status,'') NOT IN ('Cancelled','Completed')
-		  AND tgd.departure_date <= %s
-		  AND (tgd.return_date IS NULL OR tgd.return_date >= %s){cond}
-		ORDER BY tgd.departure_date ASC
+		SELECT td.name, td.travel_date_name, td.trip_name, td.trip,
+		       td.departure_date, td.return_date, td.status, td.ship_name,
+		       td.is_a_cruise_trip
+		FROM `tabTravel Date` td
+		WHERE IFNULL(td.status,'') NOT IN ('Cancelled','Completed')
+		  AND td.departure_date <= %s
+		  AND (td.return_date IS NULL OR td.return_date >= %s){cond}
+		ORDER BY td.departure_date ASC
 		""",
 		params,
 		as_dict=True,
@@ -403,30 +404,27 @@ def _build_ongoing_trips(trip_groups) -> dict:
 	for t in trip_groups:
 		dep, ret = _d(t.departure_date), _d(t.return_date) or _d(t.departure_date)
 		running = dep <= nowdate() <= ret
-		label = t.trip_group_name or t.trip_name or t.name
+		label = t.travel_date_name or t.trip_name or t.name
 		if len(label) > 26:
 			label = label[:25] + "…"
-		pax = f"{t.current_participants or 0}"
-		if t.max_participants:
-			pax += f"/{t.max_participants}"
 		items.append(
 			_item(
 				group="ongoing_trips",
-				doctype="Trip Group Date",
+				doctype="Travel Date",
 				name=t.name,
 				label=label,
 				sublabel=t.ship_name or "",
 				bar_start=dep,
 				bar_end=ret,
 				deadline=dep,
-				meta=(("RUNNING" if running else "Departs") + f" · {pax} pax · {t.status or ''}").strip(" ·"),
-				route=f"trip-group-date/{t.name}",
+				meta=(("RUNNING" if running else "Departs") + f" · {t.status or ''}").strip(" ·"),
+				route=f"travel-date/{t.name}",
 			)
 		)
 	return {
 		"key": "ongoing_trips",
 		"label": "Ongoing & Upcoming Trips",
-		"description": "Trip group yang sedang berjalan hari ini atau berlepas dalam horizon semasa.",
+		"description": "Travel Date yang sedang berjalan hari ini atau berlepas dalam horizon semasa.",
 		"items": items,
 	}
 

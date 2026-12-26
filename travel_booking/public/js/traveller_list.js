@@ -372,7 +372,7 @@
 
   /* ── Single Booking Card ──
      Struktur kad (atas → bawah):
-       1. Hero       : Trip Name (tajuk) + Subtitle 1 = Trip Group Date Name,
+       1. Hero       : Trip Name (tajuk) + Subtitle 1 = Travel Date Name,
                        Subtitle 2 = Trip Package Name | REF + countdown
        2. Trip info  : ikut jenis trip —
                        cruise-only  → cruise info sahaja

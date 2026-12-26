@@ -180,13 +180,13 @@ class TravelInquiryTestCase(UnitTestCase):
 			phone="+60123456789",
 			source_page="https://cruise.rarecation.com/booknow",
 			trip="TRIP-9999-TAK-WUJUD",
-			trip_group_date="RTRC-INVALID",
-			trip_package="TP-INVALID",
+			travel_date="TD-INVALID",
+			package_offer="PO-INVALID",
 		)
 		doc = frappe.get_doc("Travel Inquiry", res["name"])
 		self.assertFalse(doc.trip)
-		self.assertFalse(doc.trip_group_date)
-		self.assertFalse(doc.trip_package)
+		self.assertFalse(doc.travel_date)
+		self.assertFalse(doc.package_offer)
 
 	def test_inquiry_without_trip_selection(self):
 		# User luar wizard booknow — tiada pilihan trip, rekod tetap selamat.
@@ -197,5 +197,5 @@ class TravelInquiryTestCase(UnitTestCase):
 		)
 		doc = frappe.get_doc("Travel Inquiry", res["name"])
 		self.assertFalse(doc.trip)
-		self.assertFalse(doc.trip_group_date)
-		self.assertFalse(doc.trip_package)
+		self.assertFalse(doc.travel_date)
+		self.assertFalse(doc.package_offer)

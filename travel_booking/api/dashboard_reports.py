@@ -109,12 +109,22 @@ def get_kpi_data(from_date: str = None, to_date: str = None) -> dict:
 		booking_count = traveller_data[0].get('booking_count', 0) or 1
 		avg_pax = round(total_travellers / booking_count, 1)
 
-		# Pending Payments
+		# Pending Payments — tunggakan SEBENAR dari Sales Order booking
+		# (registri `tabBooking Sales Order`, corak join sama dengan
+		# get_revenue_by_source di bawah). `balance_amount` Booking ialah
+		# @property (tiada kolum DB); outstanding kira terus dari SO
+		# stored: grand_total - advance_paid (schema SO tiada kolum
+		# outstanding_amount).
 		pending_data = frappe.db.sql("""
-			SELECT COALESCE(SUM(balance_amount), 0) as total, COUNT(*) as count
-			FROM `tabBooking`
-			WHERE status NOT IN ('Completed', 'Cancelled')
-				AND balance_amount > 0
+			SELECT COALESCE(SUM(so.grand_total - COALESCE(so.advance_paid, 0)), 0) as total,
+			       COUNT(DISTINCT b.name) as count
+			FROM `tabBooking` b
+			INNER JOIN `tabBooking Sales Order` bso
+				ON bso.parent = b.name AND bso.parenttype = 'Booking'
+			INNER JOIN `tabSales Order` so
+				ON so.name = bso.sales_order AND so.docstatus = 1
+			WHERE b.status NOT IN ('Completed', 'Cancelled')
+				AND (so.grand_total - COALESCE(so.advance_paid, 0)) > 0
 		""", as_dict=True)
 		
 		pending_payments = pending_data[0].get('total', 0) or 0
@@ -160,14 +170,25 @@ def get_recent_bookings(limit: int = 10) -> list:
 	"""
 	_require_dashboard_access()
 	try:
-		bookings = frappe.get_all(
-			'Booking',
-			fields=['name', 'customer_name', 'trip_name', 'total_amount', 'status', 'creation'],
-			filters={'status': ['!=', 'Cancelled']},
-			order_by='creation desc',
-			limit=limit,
-		)
-		return [b.__dict__ if hasattr(b, '__dict__') else b for b in bookings]
+		# Raw SQL + join Customer — `customer_name` tiada pada Booking dan
+		# `total_amount` ialah @property (tiada kolum DB). Guna snapshot
+		# stored `pre_discount_total` dengan alias `total_amount` supaya
+		# kontrak frontend (tm_booking_timeline) tidak berubah.
+		bookings = frappe.db.sql("""
+			SELECT
+				b.name,
+				c.customer_name,
+				b.trip_name,
+				b.pre_discount_total AS total_amount,
+				b.status,
+				b.creation
+			FROM `tabBooking` b
+			LEFT JOIN `tabCustomer` c ON c.name = b.customer
+			WHERE b.status != 'Cancelled'
+			ORDER BY b.creation DESC
+			LIMIT %s
+		""", (int(limit or 10),), as_dict=True)
+		return bookings
 	except Exception as e:
 		frappe.log_error(frappe.get_traceback(), 'Dashboard: Recent Bookings Error')
 		return []
@@ -181,24 +202,26 @@ def get_upcoming_departures(limit: int = 5) -> list:
 	_require_dashboard_access()
 	try:
 		today = frappe.utils.today()  # site-TZ (P2/W2)
-		
+
+		# Skema cutover F5: 1 baris reservasi = 1 pengembara (Booking
+		# Reservation tiada kolum booked_pax) — pax = kiraan baris aktif.
 		departures = frappe.db.sql("""
-			SELECT 
+			SELECT
 				b.name as booking_name,
 				b.trip_name,
-				tgd.departure_date,
-				tgd.max_participants,
-				SUM(br.booked_pax or 0) as booked_pax,
-				ROUND(SUM(br.booked_pax or 0) / NULLIF(tgd.max_participants, 0) * 100, 1) as occupancy_pct
+				td.departure_date,
+				COUNT(br.name) as booked_pax
 			FROM `tabBooking` b
-			INNER JOIN `Trip Group Date` tgd ON tgd.name = b.trip_date
-			LEFT JOIN `Booking Reservation` br ON br.booking = b.name
-			WHERE tgd.departure_date >= %s
+			INNER JOIN `tabTravel Date` td ON td.name = b.travel_date
+			LEFT JOIN `tabBooking Reservation` br
+				ON br.booking = b.name AND br.docstatus < 2
+				AND br.status != 'Cancelled'
+			WHERE td.departure_date >= %s
 				AND b.status NOT IN ('Cancelled', 'Completed')
-			GROUP BY b.name, b.trip_name, tgd.departure_date, tgd.max_participants
-			ORDER BY tgd.departure_date ASC
+			GROUP BY b.name, b.trip_name, td.departure_date
+			ORDER BY td.departure_date ASC
 			LIMIT %s
-		""", (today, limit), as_dict=True)
+		""", (today, int(limit or 5)), as_dict=True)
 
 		return departures
 
@@ -245,22 +268,25 @@ def get_bookings_by_trip(from_date: str = None, to_date: str = None) -> list:
 		from_date = from_date or str(today - timedelta(days=30))
 		to_date = to_date or str(today)
 
+		# `total_amount` Booking ialah @property (tiada kolum DB) — guna
+		# snapshot stored `pre_discount_total` untuk ranking revenue; pax
+		# dari kiraan baris reservasi aktif (skema 1 baris = 1 pengembara).
 		trips = frappe.db.sql("""
-			SELECT 
+			SELECT
 				b.trip_name,
 				t.is_a_cruise_trip,
 				COUNT(DISTINCT b.name) as booking_count,
-				SUM(b.total_amount) as revenue,
-				AVG(b.total_amount) as avg_price,
-				ROUND(AVG(
-					CASE WHEN tgd.max_participants > 0 
-					THEN (SUM(br.booked_pax or 0) / NULLIF(tgd.max_participants, 0)) * 100 
-					ELSE 0 END
-				), 1) as occupancy
+				SUM(b.pre_discount_total) as revenue,
+				AVG(b.pre_discount_total) as avg_price,
+				ROUND(AVG(br.pax_per_booking), 1) as avg_pax
 			FROM `tabBooking` b
-			LEFT JOIN `Trip` t ON t.name = b.trip_name
-			LEFT JOIN `Trip Group Date` tgd ON tgd.name = b.trip_date
-			LEFT JOIN `Booking Reservation` br ON br.booking = b.name
+			LEFT JOIN `tabTrip` t ON t.name = b.trip_name
+			LEFT JOIN (
+				SELECT booking, COUNT(*) AS pax_per_booking
+				FROM `tabBooking Reservation`
+				WHERE docstatus < 2 AND status != 'Cancelled'
+				GROUP BY booking
+			) br ON br.booking = b.name
 			WHERE b.creation BETWEEN %s AND %s
 				AND b.status NOT IN ('Cancelled', 'Completed')
 			GROUP BY b.trip_name, t.is_a_cruise_trip
@@ -482,12 +508,12 @@ def get_pending_documents() -> dict:
 				b.name as booking,
 				CASE WHEN br.traveller_passportno IS NOT NULL THEN 'Passport' ELSE 'IC' END as doc_type,
 				br.document_status,
-				tgd.departure_date as due_date
+				td.departure_date as due_date
 			FROM `tabBooking Reservation` br
 			INNER JOIN `tabBooking` b ON b.name = br.booking
-			LEFT JOIN `tabTrip Group Date` tgd ON tgd.name = b.trip_date
+			LEFT JOIN `tabTravel Date` td ON td.name = b.travel_date
 			WHERE br.document_status IN ('Incomplete', 'Open for Update')
-			ORDER BY tgd.departure_date ASC
+			ORDER BY td.departure_date ASC
 			LIMIT 15
 		""", as_dict=True)
 
@@ -507,14 +533,21 @@ def get_overdue_payments() -> dict:
 	try:
 		today = frappe.utils.today()  # site-TZ (P2/W2)
 
+		# `balance_amount` Booking ialah @property (tiada kolum DB) —
+		# overdue = (grand_total - advance_paid) SO untuk booking yang
+		# sudah melepasi tarikh keberangkatan.
 		data = frappe.db.sql("""
-			SELECT 
-				COUNT(*) as count,
-				COALESCE(SUM(balance_amount), 0) as amount
-			FROM `tabBooking`
-			WHERE status NOT IN ('Completed', 'Cancelled')
-				AND balance_amount > 0
-				AND departure_date < %s
+			SELECT
+				COUNT(DISTINCT b.name) as count,
+				COALESCE(SUM(so.grand_total - COALESCE(so.advance_paid, 0)), 0) as amount
+			FROM `tabBooking` b
+			INNER JOIN `tabBooking Sales Order` bso
+				ON bso.parent = b.name AND bso.parenttype = 'Booking'
+			INNER JOIN `tabSales Order` so
+				ON so.name = bso.sales_order AND so.docstatus = 1
+			WHERE b.status NOT IN ('Completed', 'Cancelled')
+				AND (so.grand_total - COALESCE(so.advance_paid, 0)) > 0
+				AND b.departure_date < %s
 		""", (today,), as_dict=True)
 
 		return data[0] if data else {'count': 0, 'amount': 0}
@@ -527,26 +560,38 @@ def get_overdue_payments() -> dict:
 @frappe.whitelist()
 def get_capacity_alerts() -> dict:
 	"""
-	Get trips nearing or at capacity.
+	Get sailings nearing or at capacity.
+
+	Kapasiti trip-level TIADA lagi (cutover F5) — alert kini berdasarkan
+	kolam kabin schedule: SUM(cabin_allotment - cabin_occupancy) per
+	cruise_schedule (child `cabin_rates` Trip Cruise Schedule), untuk
+	sailing dalam 60 hari hadapan. occupancy_pct = % kolam penuh;
+	alert bila >= 80% (sama erti dengan threshold lama).
 	"""
 	_require_dashboard_access()
 	try:
 		alerts = frappe.db.sql("""
-			SELECT 
-				tgd.name,
+			SELECT
+				pm.parent AS cruise_schedule,
+				cs.ship_name,
 				t.trip_name,
-				tgd.departure_date,
-				tgd.max_participants,
-				SUM(br.booked_pax or 0) as booked,
-				ROUND(SUM(br.booked_pax or 0) / NULLIF(tgd.max_participants, 0) * 100, 1) as occupancy_pct
-			FROM `Trip Group Date` tgd
-			INNER JOIN `Trip` t ON t.name = tgd.trip
-			LEFT JOIN `tabBooking` b ON b.trip_date = tgd.name AND b.status NOT IN ('Cancelled', 'Completed')
-			LEFT JOIN `Booking Reservation` br ON br.booking = b.name
-			WHERE tgd.departure_date >= CURDATE()
-				AND tgd.departure_date <= DATE_ADD(CURDATE(), INTERVAL 60 DAY)
-				AND tgd.status = 'Active'
-			GROUP BY tgd.name, t.trip_name, tgd.departure_date, tgd.max_participants
+				MIN(td.departure_date) AS departure_date,
+				SUM(GREATEST(pm.cabin_allotment - pm.cabin_occupancy, 0)) AS cabins_left,
+				SUM(pm.cabin_allotment) AS cabin_allotment,
+				ROUND(
+					(1 - SUM(GREATEST(pm.cabin_allotment - pm.cabin_occupancy, 0))
+						/ NULLIF(SUM(pm.cabin_allotment), 0)) * 100, 1
+				) AS occupancy_pct
+			FROM `tabTrip Package Price` pm
+			JOIN `tabTrip Cruise Schedule` cs ON cs.name = pm.parent
+			JOIN `tabTravel Date` td ON td.cruise_schedule = cs.name
+			JOIN `tabTrip` t ON t.name = td.trip
+			WHERE pm.parenttype = 'Trip Cruise Schedule'
+				AND pm.parentfield = 'cabin_rates'
+				AND td.status_editorial = 'Active'
+				AND td.departure_date >= CURDATE()
+				AND td.departure_date <= DATE_ADD(CURDATE(), INTERVAL 60 DAY)
+			GROUP BY pm.parent, cs.ship_name, t.trip_name
 			HAVING occupancy_pct >= 80
 			ORDER BY occupancy_pct DESC
 			LIMIT 10

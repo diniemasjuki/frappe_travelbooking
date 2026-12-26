@@ -49,7 +49,6 @@ from travel_booking.api.pricing import (
     get_wizard_confirmation,
     get_booking_details,
     fmt_currency,
-    _get_pricing_map,
     _price_selection,
     _validate_selection_capacity,
 )

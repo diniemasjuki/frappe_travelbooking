@@ -21,11 +21,10 @@ class CrewSlot(Document):
         end_date: DF.Date
         max_crew: DF.Int
         notes: DF.SmallText
-        occupancy: DF.Int
         start_date: DF.Date
         status: DF.Literal["Planned", "Confirmed", "Cancelled", "Completed"]
         trip_departure: DF.Data | None
-        trip_group_date: DF.Link | None
+        travel_date: DF.Link | None
         trip_name: DF.Data | None
         trip_return: DF.Data | None
     # end: auto-generated types
@@ -41,8 +40,8 @@ class CrewSlot(Document):
 
     def validate_anchors(self):
         """Slot mesti berpaut pada SESUATU: Travel Batch (keseluruhan
-        batch) atau Trip Group Date (satu tarikh pergi). Slot batch
-        tanpa tarikh mewarisi julat tarikh batch secara automatik."""
+        batch) atau Travel Date (satu tarikh pergi). Slot batch tanpa
+        tarikh mewarisi julat tarikh batch secara automatik."""
         if self.batch:
             window = frappe.db.get_value(
                 "Travel Batch", self.batch,
@@ -53,10 +52,18 @@ class CrewSlot(Document):
                 self.start_date = window.start_date
             if not self.end_date:
                 self.end_date = window.end_date
-        elif not self.trip_group_date:
+        elif not self.travel_date:
             frappe.throw(
-                "Crew Slot needs an anchor: set Travel Batch or Trip Group Date."
+                "Crew Slot needs an anchor: set Travel Batch or Travel Date."
             )
+        elif not self.start_date or not self.end_date:
+            # Anchor Travel Date tanpa tarikh — warisi julat tarikh TD.
+            td = frappe.db.get_value(
+                "Travel Date", self.travel_date,
+                ["departure_date", "return_date"], as_dict=True)
+            if td:
+                self.start_date = self.start_date or td.departure_date
+                self.end_date = self.end_date or (td.return_date or td.departure_date)
 
     def validate_dates(self):
         """Validate date logic"""

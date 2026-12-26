@@ -12,7 +12,7 @@
  "event": "Method",
  "idx": 0,
  "is_standard": 1,
- "message": "{{ doc.customer }}\n{{ doc.get_cust_phone }}\n{{ doc.cust_email }}\n\n-----------\n\nBooking No.: #{{ doc.booking_number }}\n\nTrip: {{ doc.trip_name }}{% if doc.trip_title %}\n{{ doc.trip_title }}{% endif %}\n\nDate Group: {{ doc.trip_date }}{% if doc.trip_date_group_name %}\n{{ doc.trip_date_group_name }}{% endif %}\n\nPackage: {{ doc.trip_package }}{% if doc.trip_package_name %}\n{{ doc.trip_package_name }}{% endif %}\n\nOrder Summary:\n{{ doc.order_summary or \"(no items)\" }}\n\nCheckout:\n{{ doc.company }}\nAmount (After Disc): {{ '{:,.2f}'.format(doc.total_amount or 0) }} {{ doc.currency }}\nAmount Due (checkout): {{ '{:,.2f}'.format(doc.payment_due_amount or 0) }} {{ doc.currency }}\nPayment Method: {{ doc.checkout_method }}\n\n-----------\n\nMessage:\n{{ doc.customer_message or \"\" }}",
+ "message": "{{ doc.customer }}\n{{ doc.get_cust_phone }}\n{{ doc.cust_email }}\n\n-----------\n\nBooking No.: #{{ doc.booking_number }}\n\nTrip: {{ doc.trip_name }}{% if doc.trip_title %}\n{{ doc.trip_title }}{% endif %}\n\nTravel Date: {{ doc.travel_date }}\n\nPackage Offer: {{ doc.package_offer }}\n\nOrder Summary:\n{{ doc.order_summary or \"(no items)\" }}\n\nCheckout:\n{{ doc.company }}\nAmount (After Disc): {{ '{:,.2f}'.format(doc.total_amount or 0) }} {{ doc.currency }}\nAmount Due (checkout): {{ '{:,.2f}'.format(doc.payment_due_amount or 0) }} {{ doc.currency }}\nPayment Method: {{ doc.checkout_method }}\n\n-----------\n\nMessage:\n{{ doc.customer_message or \"\" }}",
  "method": "booking_created",
  "modified": "2026-10-23 05:17:00.103184",
  "modified_by": "Administrator",

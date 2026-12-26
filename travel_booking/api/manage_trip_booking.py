@@ -2,8 +2,8 @@
 # Backend API untuk page /app/manage-trip-booking (Manage Trip & Booking)
 #
 # Struktur page:
-# - Senarai Trip Group Date (collapsible), diumpuk mengikut Group Batch
-#   (tgd.group_batch) bila ada — satu baris accordion = satu batch.
+# - Senarai Travel Date (collapsible), diumpuk mengikut batch (td.batch)
+#   bila ada — satu baris accordion = satu batch.
 # - Bila di-expand, paparan tab:
 #     1. Dashboard  — number card + pecahan (bilik, diskaun, status,
 #                     umur, jantina, titik perlepasan)
@@ -93,7 +93,7 @@ _ROOM_KEY = (
 )
 
 @frappe.whitelist()
-def assign_group_batch(trip_groups: list = None, group_batch: str = None) -> dict:
+def assign_group_batch(travel_dates: list = None, batch: str = None) -> dict:
 	"""[DEPRECATED Dis 2026] Gunakan batch_manager.assign_batch — batch
 	kini rekod Travel Batch berangka, bukan teks bebas. Fungsi ini kekal
 	sebagai wrapper supaya panggilan lama terus berfungsi: label teks
@@ -101,8 +101,8 @@ def assign_group_batch(trip_groups: list = None, group_batch: str = None) -> dic
 	"""
 	_require_access()
 	from travel_booking.api.batch_manager import assign_batch
-	return assign_batch(trip_groups,
-		group_batch=(group_batch or "").strip().upper())
+	return assign_batch(travel_dates,
+		batch=(batch or "").strip().upper())
 
 
 def _require_access():
@@ -145,28 +145,28 @@ def _s(val):
 	return str(val)
 
 
-def _parse_groups(trip_group: str = None, trip_groups=None):
-	"""Normalize input group (single / list / JSON string) kepada senarai
-	nama Trip Group Date yang sah. Satu batch = beberapa group.
+def _parse_groups(travel_date: str = None, travel_dates=None):
+	"""Normalize input (single / list / JSON string) kepada senarai nama
+	Travel Date yang sah. Satu batch = beberapa tarikh.
 	"""
 	names = []
-	if trip_groups:
-		if isinstance(trip_groups, str):
+	if travel_dates:
+		if isinstance(travel_dates, str):
 			try:
-				trip_groups = json.loads(trip_groups)
+				travel_dates = json.loads(travel_dates)
 			except ValueError:
-				trip_groups = [g.strip() for g in trip_groups.split(",") if g.strip()]
-		names = [str(g) for g in trip_groups if g]
-	elif trip_group:
-		names = [str(trip_group)]
+				travel_dates = [g.strip() for g in travel_dates.split(",") if g.strip()]
+		names = [str(g) for g in travel_dates if g]
+	elif travel_date:
+		names = [str(travel_date)]
 
 	if not names:
-		frappe.throw(_("Trip Group Date is required"))
+		frappe.throw(_("Travel Date is required"))
 
-	valid = frappe.get_all("Trip Group Date",
+	valid = frappe.get_all("Travel Date",
 		filters={"name": ["in", names]}, pluck="name")
 	if not valid:
-		frappe.throw(_("Trip Group Date {0} not found").format(", ".join(names[:3])))
+		frappe.throw(_("Travel Date {0} not found").format(", ".join(names[:3])))
 	return valid
 
 
@@ -283,18 +283,18 @@ _RES_PER_BOOKING = f"""
 
 
 @frappe.whitelist()
-def get_trip_groups(status: str = None, trip: str = None, search: str = None,
-					view: str = "all", archived: int = 0) -> dict:
-	"""Senarai Trip Group Date + agregat ringkas setiap group untuk header
+def get_travel_dates(status: str = None, trip: str = None, search: str = None,
+					 view: str = "all", archived: int = 0) -> dict:
+	"""Senarai Travel Date + agregat ringkas setiap tarikh untuk header
 	accordion (bookings/pax/rooms/revenue/balance/docs). Front-end akan
-	umpuk group yang share group_batch ke dalam satu baris batch —
+	umpuk tarikh yang share batch (td.batch) ke dalam satu baris batch —
 	satu SQL, tiada N+1.
 
-	search = identiti group (nama/kod/batch/trip/ship) ATAU kandungan
-	group: booking number/docname/customer, traveller (nama/passport),
-	stateroom (no/room_id) — group yang ada padanan tersenarai.
+	search = identiti tarikh (nama/batch/trip/ship) ATAU kandungan
+	tarikh: booking number/docname/customer, traveller (nama/passport),
+	stateroom (no/room_id) — tarikh yang ada padanan tersenarai.
 
-	archived = 0 (default): group TERARKIB (Completed/Cancelled) TIDAK
+	archived = 0 (default): tarikh TERARKIB (Completed/Cancelled) TIDAK
 	dimuatkan kecuali arkib tahun semasa yang telah berangkat (recent
 	archive) — kurangkan beban DB senarai default. archived = 1: semuanya
 	dimuatkan (paparan "View Archived" atas permintaan user). Status
@@ -307,39 +307,39 @@ def get_trip_groups(status: str = None, trip: str = None, search: str = None,
 	fmt = {}
 
 	if status and status != "All":
-		conditions.append("tgd.status = %(status)s")
+		conditions.append("td.status = %(status)s")
 		fmt["status"] = status
 	elif not int(archived or 0):
 		# Senarai default — buang yang terarkib KECUALI arkib tahun semasa
 		# yang sudah berangkat (recent archive, "tahun semasa hingga hari
-		# ini"). Ikon hakisan beban: puluhan group lama tidak dibaca.
+		# ini"). Ikon hakisan beban: puluhan tarikh lama tidak dibaca.
 		fmt["arch"] = list(ARCHIVED_GROUP_STATUSES)
 		fmt["year_start"] = f"{frappe.utils.get_year_start(frappe.utils.nowdate())}"
 		conditions.append("""(
-			tgd.status NOT IN %(arch)s
-			OR (COALESCE(tgd.departure_date, tgd.sailing_start) >= %(year_start)s
-				AND COALESCE(tgd.departure_date, tgd.sailing_start) <= CURDATE())
+			td.status NOT IN %(arch)s
+			OR (COALESCE(td.departure_date, td.sailing_start) >= %(year_start)s
+				AND COALESCE(td.departure_date, td.sailing_start) <= CURDATE())
 		)""")
 	if trip:
-		conditions.append("tgd.trip = %(trip)s")
+		conditions.append("td.trip = %(trip)s")
 		fmt["trip"] = trip
 	if search:
-		# Skop carian: identiti group (nama/kod/batch/trip/ship) + kandungan
-		# group — booking (nombor/docname/customer) via tabBooking, traveller
+		# Skop carian: identiti tarikh (nama/batch/trip/ship) + kandungan
+		# tarikh — booking (nombor/docname/customer) via tabBooking, traveller
 		# (nama/passport) & stateroom (no/room_id) via Booking Reservation.
 		# Setiap EXISTS ikut semantik carian tab masing-masing: booking semua
 		# status (selari tab Booking), traveller/stateroom bukan reservation
 		# Cancelled + bukan booking Cancelled/Abandoned (selari tab
-		# Traveller/Rooming) — group yang padan tersenarai dalam table.
+		# Traveller/Rooming) — tarikh yang padan tersenarai dalam table.
 		conditions.append("""(
-			tgd.trip_group_name LIKE %(search)s OR tgd.trip LIKE %(search)s
-			OR tgd.trip_name LIKE %(search)s OR tgd.name LIKE %(search)s
-			OR tgd.group_batch LIKE %(search)s OR tgd.ship_name LIKE %(search)s
-			OR tgd.batch LIKE %(search)s OR tb.batch_name LIKE %(search)s
+			td.travel_date_name LIKE %(search)s OR td.trip LIKE %(search)s
+			OR td.trip_name LIKE %(search)s OR td.name LIKE %(search)s
+			OR td.ship_name LIKE %(search)s
+			OR td.batch LIKE %(search)s OR tb.batch_name LIKE %(search)s
 			OR EXISTS (
 				SELECT 1 FROM tabBooking sb
 				LEFT JOIN tabCustomer sc ON sc.name = sb.customer
-				WHERE sb.trip_date = tgd.name
+				WHERE sb.travel_date = td.name
 				  AND (sb.name LIKE %(search)s OR sb.booking_number LIKE %(search)s
 					OR sb.customer LIKE %(search)s OR sc.customer_name LIKE %(search)s
 					OR sb.cust_email LIKE %(search)s)
@@ -348,7 +348,7 @@ def get_trip_groups(status: str = None, trip: str = None, search: str = None,
 				SELECT 1 FROM `tabBooking Reservation` sbr
 				INNER JOIN tabBooking sb2 ON sb2.name = sbr.booking
 				LEFT JOIN tabTraveller st ON st.name = sbr.traveller
-				WHERE sb2.trip_date = tgd.name
+				WHERE sb2.travel_date = td.name
 				  AND sbr.status != 'Cancelled' AND sb2.status NOT IN %(excl)s
 				  AND (sbr.traveller_full_name LIKE %(search)s OR st.full_name LIKE %(search)s
 					OR sbr.traveller LIKE %(search)s
@@ -357,51 +357,48 @@ def get_trip_groups(status: str = None, trip: str = None, search: str = None,
 			OR EXISTS (
 				SELECT 1 FROM `tabBooking Reservation` sbr2
 				INNER JOIN tabBooking sb3 ON sb3.name = sbr2.booking
-				WHERE sb3.trip_date = tgd.name
+				WHERE sb3.travel_date = td.name
 				  AND sbr2.status != 'Cancelled' AND sb3.status NOT IN %(excl)s
 				  AND (sbr2.stateroom_no LIKE %(search)s OR sbr2.room_id LIKE %(search)s)
 			)
 		)""")
 		fmt["search"] = f"%{search}%"
 	if view == "upcoming":
-		conditions.append("COALESCE(tgd.departure_date, tgd.sailing_start) >= CURDATE()")
+		conditions.append("COALESCE(td.departure_date, td.sailing_start) >= CURDATE()")
 	elif view == "past":
-		conditions.append("COALESCE(tgd.departure_date, tgd.sailing_start) < CURDATE()")
+		conditions.append("COALESCE(td.departure_date, td.sailing_start) < CURDATE()")
 
 	where = " AND ".join(conditions)
 
 	groups = frappe.db.sql(f"""
 		SELECT
-			tgd.name, tgd.trip_group_name, tgd.trip, tgd.trip_name, tgd.status AS group_status,
-			tgd.departure_date, tgd.return_date, tgd.sailing_start, tgd.sailing_end,
-			tgd.ship_name, tgd.is_a_cruise_trip, tgd.is_cruise_only,
-			tgd.max_participants, tgd.current_participants,
-			tgd.total_days, tgd.total_nights, tgd.group_organizer, tgd.group_batch,
-			tgd.batch, tb.batch_name,
+			td.name, td.travel_date_name, td.trip, td.trip_name, td.status AS group_status,
+			td.departure_date, td.return_date, td.sailing_start, td.sailing_end,
+			td.ship_name, td.is_a_cruise_trip, td.is_cruise_only,
+			td.total_days, td.total_nights,
+			td.batch, tb.batch_name,
 			bk.booking_count, bk.cancelled_count,
 			resv.pax, resv.rooms, resv.pending_docs, resv.docs_submitted, resv.docs_verified,
 			ad.addon_count
-		FROM `tabTrip Group Date` tgd
-		LEFT JOIN `tabTravel Batch` tb ON tb.name = tgd.batch
+		FROM `tabTravel Date` td
+		LEFT JOIN `tabTravel Batch` tb ON tb.name = td.batch
 		LEFT JOIN (
-			SELECT b.trip_date AS grp,
+			SELECT b.travel_date AS grp,
 			       SUM(CASE WHEN b.status NOT IN %(excl)s THEN 1 ELSE 0 END) AS booking_count,
 			       SUM(CASE WHEN b.status = 'Cancelled' THEN 1 ELSE 0 END) AS cancelled_count
 			FROM tabBooking b
-			GROUP BY b.trip_date
-		) bk ON bk.grp = tgd.name
+			GROUP BY b.travel_date
+		) bk ON bk.grp = td.name
 		LEFT JOIN (
-			-- Booking Addon.travel_date kini Link Travel Date (RECONDITION
-			-- Nov 2026) — petakan balik ke Trip Group Date melalui anchor
-			-- provenance legacy_tgd, corak sama dengan get_group_addons.
-			SELECT td.legacy_tgd AS grp, COUNT(*) AS addon_count
+			-- Booking Addon.travel_date ialah Link Travel Date — jumlah
+			-- terus pada anchor tarikh.
+			SELECT ba.travel_date AS grp, COUNT(*) AS addon_count
 			FROM `tabBooking Addon` ba
-			INNER JOIN `tabTravel Date` td ON td.name = ba.travel_date
-			WHERE ba.status != 'Cancelled' AND td.legacy_tgd IS NOT NULL
-			GROUP BY td.legacy_tgd
-		) ad ON ad.grp = tgd.name
+			WHERE ba.status != 'Cancelled' AND ba.travel_date IS NOT NULL
+			GROUP BY ba.travel_date
+		) ad ON ad.grp = td.name
 		LEFT JOIN (
-			SELECT b.trip_date AS grp,
+			SELECT b.travel_date AS grp,
 			       COUNT(*) AS pax,
 			       COUNT(DISTINCT {_ROOM_KEY}) AS rooms,
 			       SUM(CASE WHEN NOT ({_VERIFIED_EXPR}) THEN 1 ELSE 0 END) AS pending_docs,
@@ -411,32 +408,32 @@ def get_trip_groups(status: str = None, trip: str = None, search: str = None,
 			INNER JOIN tabBooking b ON b.name = br.booking AND b.status NOT IN %(excl)s
 			LEFT JOIN tabTraveller t ON t.name = br.traveller
 			WHERE br.status != 'Cancelled'
-			GROUP BY b.trip_date
-		) resv ON resv.grp = tgd.name
+			GROUP BY b.travel_date
+		) resv ON resv.grp = td.name
 		WHERE {where}
-		-- Susunan operasi: group upcoming paling hampir berangkat dulu,
-		-- diikuti group lepas paling baru, group tanpa tarikh paling akhir.
+		-- Susunan operasi: tarikh upcoming paling hampir berangkat dulu,
+		-- diikuti tarikh lepas paling baru, tarikh tanpa tarikh paling akhir.
 		ORDER BY
 			CASE
-				WHEN COALESCE(tgd.departure_date, tgd.sailing_start) IS NULL THEN 2
-				WHEN COALESCE(tgd.departure_date, tgd.sailing_start) >= CURDATE() THEN 0
+				WHEN COALESCE(td.departure_date, td.sailing_start) IS NULL THEN 2
+				WHEN COALESCE(td.departure_date, td.sailing_start) >= CURDATE() THEN 0
 				ELSE 1
 			END ASC,
-			ABS(DATEDIFF(COALESCE(tgd.departure_date, tgd.sailing_start), CURDATE())) ASC,
-			tgd.name DESC
+			ABS(DATEDIFF(COALESCE(td.departure_date, td.sailing_start), CURDATE())) ASC,
+			td.name DESC
 	""", {**fmt, "done": list(DOC_STATUS_DONE), "excl": list(EXCLUDED_BOOKING_STATUSES)}, as_dict=True)
 
-	# ── Kewangan per (group, currency) — TIDAK boleh dicampur terus:
+	# ── Kewangan per (tarikh, currency) — TIDAK boleh dicampur terus:
 	# SO booking utama/addon boleh dalam currency berbeza (paksi
 	# currency multi-company). Pecahan disimpan dalam revenue_by_currency.
 	money_by_grp = {}
 	for r in frappe.db.sql(f"""
-		SELECT b.trip_date AS grp, soc.currency,
+		SELECT b.travel_date AS grp, soc.currency,
 		       SUM(soc.gross) AS revenue, SUM(soc.paid) AS collected
 		FROM tabBooking b
 		INNER JOIN {_SO_PER_BOOKING_CUR} ON soc.booking = b.name
 		WHERE b.status NOT IN %(excl)s
-		GROUP BY b.trip_date, soc.currency
+		GROUP BY b.travel_date, soc.currency
 	""", {**fmt, "excl": list(EXCLUDED_BOOKING_STATUSES), "def_cur": _def_cur()}, as_dict=True):
 		money_by_grp.setdefault(r.grp, []).append({
 			"currency": r.currency,
@@ -464,7 +461,7 @@ def get_trip_groups(status: str = None, trip: str = None, search: str = None,
 			revenue, collected, balance, currency = None, None, None, None
 		out.append({
 			"name": g.name,
-			"trip_group_name": g.trip_group_name or g.name,
+			"travel_date_name": g.travel_date_name or g.name,
 			"trip": g.trip or "",
 			"trip_name": g.trip_name or "",
 			"status": g.group_status or "",
@@ -475,12 +472,8 @@ def get_trip_groups(status: str = None, trip: str = None, search: str = None,
 			"ship_name": g.ship_name or "",
 			"is_a_cruise_trip": bool(g.is_a_cruise_trip),
 			"is_cruise_only": bool(g.is_cruise_only),
-			"max_participants": _i(g.max_participants),
-			"current_participants": _i(g.current_participants),
 			"total_days": _i(g.total_days),
 			"total_nights": _i(g.total_nights),
-			"group_organizer": g.group_organizer or "",
-			"group_batch": (g.group_batch or "").strip(),
 			"batch": g.batch or "",
 			"batch_name": g.batch_name or "",
 			"booking_count": _i(g.booking_count),
@@ -503,21 +496,20 @@ def get_trip_groups(status: str = None, trip: str = None, search: str = None,
 
 
 @frappe.whitelist()
-def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dict:
-	"""Dashboard summary penuh untuk satu Trip Group Date / satu batch
-	(group_batch — beberapa group sekaligus). Dipanggil bila tab Dashboard
+def get_group_dashboard(travel_date: str = None, travel_dates: list = None) -> dict:
+	"""Dashboard summary penuh untuk satu Travel Date / satu batch
+	(beberapa tarikh sekaligus). Dipanggil bila tab Dashboard
 	item di-expand (lazy load).
 	"""
 	_require_access()
-	groups = _parse_groups(trip_group, trip_groups)
+	groups = _parse_groups(travel_date, travel_dates)
 	fmt = {"groups": groups, "done": list(DOC_STATUS_DONE),
 		   "excl": list(EXCLUDED_BOOKING_STATUSES)}
 
-	group_rows = frappe.get_all("Trip Group Date",
+	group_rows = frappe.get_all("Travel Date",
 		filters={"name": ["in", groups]},
-		fields=["name", "trip_group_name", "status", "departure_date", "return_date",
-			"sailing_start", "sailing_end", "ship_name", "max_participants",
-			"current_participants", "is_a_cruise_trip", "group_batch"],
+		fields=["name", "travel_date_name", "status", "departure_date", "return_date",
+			"sailing_start", "sailing_end", "ship_name", "is_a_cruise_trip", "batch"],
 		order_by="departure_date asc, sailing_start asc, name asc")
 
 	# ── Kewangan: pecahan per currency — Sales Order booking group ni.
@@ -535,7 +527,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 			SELECT soc.currency, SUM(soc.gross) AS revenue, SUM(soc.paid) AS collected
 			FROM tabBooking b
 			INNER JOIN {_SO_PER_BOOKING_CUR} ON soc.booking = b.name
-			WHERE b.trip_date IN %(groups)s AND b.status NOT IN %(excl)s
+			WHERE b.travel_date IN %(groups)s AND b.status NOT IN %(excl)s
 			GROUP BY soc.currency
 		""", {**fmt, "def_cur": _def_cur()}, as_dict=True)
 	])
@@ -548,7 +540,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 			SELECT b.name, SUM(soc.gross) AS gross, SUM(soc.paid) AS paid
 			FROM tabBooking b
 			INNER JOIN {_SO_PER_BOOKING_CUR} ON soc.booking = b.name
-			WHERE b.trip_date IN %(groups)s AND b.status NOT IN %(excl)s
+			WHERE b.travel_date IN %(groups)s AND b.status NOT IN %(excl)s
 			GROUP BY b.name
 		) x WHERE (x.gross - x.paid) > 0.009
 	""", {**fmt, "def_cur": _def_cur()}, as_dict=True)[0]
@@ -556,7 +548,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 	bookings_active = frappe.db.sql("""
 		SELECT COUNT(*) AS c
 		FROM tabBooking b
-		WHERE b.trip_date IN %(groups)s AND b.status NOT IN %(excl)s
+		WHERE b.travel_date IN %(groups)s AND b.status NOT IN %(excl)s
 	""", fmt, as_dict=True)[0].c
 
 	# Scalar legacy — hanya bila SATU currency (jangan campur buta).
@@ -589,7 +581,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 			       SUM(b.referral_discount) AS referral,
 			       SUM(b.pre_discount_total) AS pre_discount_total
 			FROM tabBooking b
-			WHERE b.trip_date IN %(groups)s AND b.status NOT IN %(excl)s
+			WHERE b.travel_date IN %(groups)s AND b.status NOT IN %(excl)s
 			GROUP BY COALESCE(NULLIF({_PRIMARY_SO_CUR}, ''), %(def_cur)s)
 		""", {**fmt, "def_cur": _def_cur()}, as_dict=True)
 	])
@@ -613,7 +605,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 	voucher_usage = frappe.db.sql("""
 		SELECT COUNT(*) AS usage_count, COUNT(DISTINCT vu.voucher) AS voucher_count
 		FROM `tabVoucher Usage` vu
-		INNER JOIN tabBooking b ON b.name = vu.booking AND b.trip_date IN %(groups)s
+		INNER JOIN tabBooking b ON b.name = vu.booking AND b.travel_date IN %(groups)s
 		WHERE b.status NOT IN %(excl)s
 	""", fmt, as_dict=True)[0]
 
@@ -622,7 +614,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 		SELECT COUNT(DISTINCT {_ROOM_KEY}) AS rooms
 		FROM `tabBooking Reservation` br
 		INNER JOIN tabBooking b ON b.name = br.booking
-		WHERE br.status != 'Cancelled' AND b.status NOT IN %(excl)s AND b.trip_date IN %(groups)s
+		WHERE br.status != 'Cancelled' AND b.status NOT IN %(excl)s AND b.travel_date IN %(groups)s
 	""", fmt, as_dict=True)[0].rooms
 
 	rooms_by_category = frappe.db.sql(f"""
@@ -631,7 +623,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 		       COUNT(*) AS pax
 		FROM `tabBooking Reservation` br
 		INNER JOIN tabBooking b ON b.name = br.booking
-		WHERE br.status != 'Cancelled' AND b.status NOT IN %(excl)s AND b.trip_date IN %(groups)s
+		WHERE br.status != 'Cancelled' AND b.status NOT IN %(excl)s AND b.travel_date IN %(groups)s
 		GROUP BY IFNULL(NULLIF(br.room_category, ''), 'Unassigned')
 		ORDER BY rooms DESC
 	""", fmt, as_dict=True)
@@ -644,7 +636,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 		FROM `tabBooking Reservation` br
 		INNER JOIN tabBooking b ON b.name = br.booking
 		LEFT JOIN tabTraveller t ON t.name = br.traveller
-		WHERE br.status != 'Cancelled' AND b.status NOT IN %(excl)s AND b.trip_date IN %(groups)s
+		WHERE br.status != 'Cancelled' AND b.status NOT IN %(excl)s AND b.travel_date IN %(groups)s
 	""", fmt, as_dict=True)[0]
 
 	# ── Pecahan umur & jantina (snapshot br, fallback Traveller) ──
@@ -667,16 +659,16 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 						     ELSE NULLIF(br.departure_date, '0000-00-00') END,
 						CASE WHEN b.is_a_cruise_trip = 1 THEN NULLIF(b.cruise_start, '0000-00-00')
 						     ELSE NULLIF(b.departure_date, '0000-00-00') END,
-						NULLIF(tgd.sailing_start, '0000-00-00'),
-						NULLIF(tgd.departure_date, '0000-00-00'),
+						NULLIF(td.sailing_start, '0000-00-00'),
+						NULLIF(td.departure_date, '0000-00-00'),
 						CURDATE()
 					) AS ref_date
 				FROM `tabBooking Reservation` br
 				INNER JOIN tabBooking b ON b.name = br.booking
-				INNER JOIN `tabTrip Group Date` tgd ON tgd.name = b.trip_date
+				LEFT JOIN `tabTravel Date` td ON td.name = b.travel_date
 				LEFT JOIN tabTraveller t ON t.name = br.traveller
 				WHERE br.status != 'Cancelled' AND b.status NOT IN %(excl)s
-				  AND b.trip_date IN %(groups)s
+				  AND b.travel_date IN %(groups)s
 			) x
 		) y
 		GROUP BY bucket
@@ -688,7 +680,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 		FROM `tabBooking Reservation` br
 		INNER JOIN tabBooking b ON b.name = br.booking
 		LEFT JOIN tabTraveller t ON t.name = br.traveller
-		WHERE br.status != 'Cancelled' AND b.status NOT IN %(excl)s AND b.trip_date IN %(groups)s
+		WHERE br.status != 'Cancelled' AND b.status NOT IN %(excl)s AND b.travel_date IN %(groups)s
 		GROUP BY COALESCE(NULLIF(br.traveller_gender, ''), NULLIF(t.gender, ''), 'Unknown')
 		ORDER BY count DESC
 	""", fmt, as_dict=True)
@@ -697,14 +689,14 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 	booking_status = frappe.db.sql("""
 		SELECT b.status, COUNT(*) AS count
 		FROM tabBooking b
-		WHERE b.trip_date IN %(groups)s
+		WHERE b.travel_date IN %(groups)s
 		GROUP BY b.status
 	""", fmt, as_dict=True)
 
 	payment_status = frappe.db.sql("""
 		SELECT b.payment_status, COUNT(*) AS count
 		FROM tabBooking b
-		WHERE b.trip_date IN %(groups)s AND b.status NOT IN %(excl)s
+		WHERE b.travel_date IN %(groups)s AND b.status NOT IN %(excl)s
 		GROUP BY b.payment_status
 	""", fmt, as_dict=True)
 
@@ -712,7 +704,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 	affiliate_rows = frappe.db.sql("""
 		SELECT b.affiliate, COUNT(*) AS count
 		FROM tabBooking b
-		WHERE b.trip_date IN %(groups)s AND b.status NOT IN %(excl)s
+		WHERE b.travel_date IN %(groups)s AND b.status NOT IN %(excl)s
 		  AND b.affiliate IS NOT NULL AND b.affiliate != ''
 		GROUP BY b.affiliate
 		ORDER BY count DESC
@@ -722,7 +714,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 	channel_rows = frappe.db.sql("""
 		SELECT b.booking_channel, COUNT(*) AS count
 		FROM tabBooking b
-		WHERE b.trip_date IN %(groups)s AND b.status NOT IN %(excl)s
+		WHERE b.travel_date IN %(groups)s AND b.status NOT IN %(excl)s
 		GROUP BY b.booking_channel
 		ORDER BY count DESC
 	""", fmt, as_dict=True)
@@ -730,7 +722,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 	checkout_rows = frappe.db.sql("""
 		SELECT b.checkout_method, COUNT(*) AS count
 		FROM tabBooking b
-		WHERE b.trip_date IN %(groups)s AND b.status NOT IN %(excl)s
+		WHERE b.travel_date IN %(groups)s AND b.status NOT IN %(excl)s
 		GROUP BY b.checkout_method
 		ORDER BY count DESC
 	""", fmt, as_dict=True)
@@ -745,7 +737,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 		FROM `tabBooking Reservation` br
 		INNER JOIN tabBooking b ON b.name = br.booking
 		WHERE br.status != 'Cancelled' AND b.status NOT IN %(excl)s
-		  AND b.trip_date IN %(groups)s
+		  AND b.travel_date IN %(groups)s
 		GROUP BY IFNULL(br.departure_point, '')
 		ORDER BY count DESC
 	""", fmt, as_dict=True)
@@ -758,7 +750,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 		FROM `tabBooking Reservation` br
 		INNER JOIN tabBooking b ON b.name = br.booking
 		WHERE br.status != 'Cancelled' AND b.status NOT IN %(excl)s
-		  AND b.trip_date IN %(groups)s
+		  AND b.travel_date IN %(groups)s
 		GROUP BY COALESCE(NULLIF(b.company, ''), 'Unknown')
 		ORDER BY count DESC
 	""", fmt, as_dict=True)
@@ -771,7 +763,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 		FROM `tabBooking Reservation` br
 		INNER JOIN tabBooking b ON b.name = br.booking
 		WHERE br.status != 'Cancelled' AND b.status NOT IN %(excl)s
-		  AND b.trip_date IN %(groups)s
+		  AND b.travel_date IN %(groups)s
 		GROUP BY IFNULL(br.package_type, '')
 		ORDER BY count DESC
 	""", fmt, as_dict=True)
@@ -787,7 +779,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 		INNER JOIN tabBooking b ON b.name = br.booking
 		LEFT JOIN tabTraveller t ON t.name = br.traveller
 		WHERE br.status != 'Cancelled' AND b.status NOT IN %(excl)s
-		  AND b.trip_date IN %(groups)s
+		  AND b.travel_date IN %(groups)s
 		GROUP BY COALESCE(NULLIF(t.status, ''), NULLIF(br.document_status, ''), 'Incomplete')
 		ORDER BY count DESC
 	""", fmt, as_dict=True)
@@ -800,7 +792,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 		FROM `tabBooking Reservation` br
 		INNER JOIN tabBooking b ON b.name = br.booking
 		WHERE br.status != 'Cancelled' AND b.status NOT IN %(excl)s
-		  AND b.trip_date IN %(groups)s
+		  AND b.travel_date IN %(groups)s
 		GROUP BY IFNULL(br.room_privacy, '')
 		ORDER BY count DESC
 	""", fmt, as_dict=True)
@@ -813,7 +805,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 		SELECT COUNT(DISTINCT bao.name) AS orders
 		FROM `tabBooking Addon` bao
 		INNER JOIN tabBooking b2 ON b2.name = bao.booking AND b2.status NOT IN %(excl)s
-		WHERE b2.trip_date IN %(groups)s AND IFNULL(bao.status, '') != 'Cancelled'
+		WHERE b2.travel_date IN %(groups)s AND IFNULL(bao.status, '') != 'Cancelled'
 	""", fmt, as_dict=True)[0]
 
 	addon_revenue_by_cur = _sort_cur_rows([
@@ -824,7 +816,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 			FROM `tabBooking Addon` bao
 			INNER JOIN tabBooking b2 ON b2.name = bao.booking AND b2.status NOT IN %(excl)s
 			LEFT JOIN `tabSales Order` so ON so.name = bao.sales_order AND so.docstatus = 1
-			WHERE b2.trip_date IN %(groups)s AND IFNULL(bao.status, '') != 'Cancelled'
+			WHERE b2.travel_date IN %(groups)s AND IFNULL(bao.status, '') != 'Cancelled'
 			GROUP BY COALESCE(NULLIF(so.currency, ''), %(def_cur)s)
 		""", {**fmt, "def_cur": _def_cur()}, as_dict=True)
 	])
@@ -849,7 +841,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 		INNER JOIN `tabBooking Sales Order` reg
 		     ON reg.sales_order = so.name AND reg.parenttype = 'Booking'
 		INNER JOIN tabBooking b ON b.name = reg.parent
-		WHERE b.trip_date IN %(groups)s AND b.status NOT IN %(excl)s
+		WHERE b.travel_date IN %(groups)s AND b.status NOT IN %(excl)s
 		  AND so.docstatus = 1
 		GROUP BY DATE_FORMAT(so.creation, '%%Y-%%m-%%d'),
 		         COALESCE(NULLIF(so.currency, ''), %(def_cur)s)
@@ -869,7 +861,6 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 
 	pax = _i(pax_info.pax)
 	docs_ok = _i(pax_info.docs_ok)
-	capacity = sum(_i(g.max_participants) for g in group_rows)
 
 	age_map = {r.bucket: _i(r.count) for r in age_breakdown_rows}
 	gender_map = {r.gender: _i(r.count) for r in gender_breakdown_rows}
@@ -878,8 +869,8 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 		"group": {
 			"name": group_rows[0].name if len(group_rows) == 1 else "",
 			"names": [g.name for g in group_rows],
-			"trip_group_name": group_rows[0].trip_group_name if len(group_rows) == 1
-				else ", ".join(sorted({(g.group_batch or "") for g in group_rows})),
+			"travel_date_name": group_rows[0].travel_date_name if len(group_rows) == 1
+				else ", ".join(sorted({(g.travel_date_name or "") for g in group_rows})),
 			"status": group_rows[0].status or "" if len(group_rows) == 1 else "",
 			"departure_date": _s(group_rows[0].departure_date) if len(group_rows) == 1 else "",
 			"return_date": _s(group_rows[0].return_date) if len(group_rows) == 1 else "",
@@ -887,8 +878,6 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 			"sailing_end": _s(group_rows[0].sailing_end) if len(group_rows) == 1 else "",
 			"ship_name": group_rows[0].ship_name or "" if len(group_rows) == 1 else "",
 			"is_a_cruise_trip": bool(group_rows[0].is_a_cruise_trip) if len(group_rows) == 1 else False,
-			"max_participants": capacity,
-			"current_participants": sum(_i(g.current_participants) for g in group_rows),
 		},
 		"rooms": {
 			"total": _i(rooms_total),
@@ -978,11 +967,8 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 		"affiliate_breakdown": [
 			{"affiliate": r.affiliate, "count": _i(r.count)} for r in affiliate_rows
 		],
-		"occupancy": {
-			"capacity": capacity,
-			"pax": pax,
-			"pct": round(pax / capacity * 100, 1) if capacity else None,
-		},
+		# Occupancy peringkat tarikh dibuang — kapasiti kini kolam kabin
+		# offer (dikira live, bukan kiraan trip-level pada dashboard).
 	}
 
 
@@ -993,7 +979,7 @@ def get_group_dashboard(trip_group: str = None, trip_groups: list = None) -> dic
 _BK_FILTER_ALIASES = {"Booking": "b", "Customer": "c"}
 
 
-def _bk_summary(trip_groups=None, all_scope: bool = False) -> dict:
+def _bk_summary(travel_dates=None, all_scope: bool = False) -> dict:
 	"""Ringkasan kecil senarai booking (jalur summary) — mirror _tv_summary.
 	Skop PENUH group/batch yang diminta (tidak terpengaruh carian / tapisan
 	status / payment / currency / penapis dinamik) supaya jalur kekal stabil
@@ -1009,9 +995,9 @@ def _bk_summary(trip_groups=None, all_scope: bool = False) -> dict:
 	if all_scope:
 		where = "TRUE"
 	else:
-		groups = _parse_groups(None, trip_groups)
+		groups = _parse_groups(None, travel_dates)
 		fmt["groups"] = groups
-		where = "b.trip_date IN %(groups)s"
+		where = "b.travel_date IN %(groups)s"
 
 	totals = frappe.db.sql(f"""
 		SELECT COUNT(*) AS cnt,
@@ -1066,21 +1052,21 @@ def _bk_list_conditions(fmt: dict, status=None, payment_status=None, search=None
 	tapisan prev/next TIDAK boleh lari daripada senarai yang diklik user.
 
 	`fmt` diisi in-place (placeholder %s). Pemanggil menambah syarat SKOP
-	sendiri (cth. trip_date IN … / b.customer = …) dan menggabungkan
+	sendiri (cth. travel_date IN … / b.customer = …) dan menggabungkan
 	hasilnya. all_scope — carian turut merangkumi trip_name (senarai flat
 	semua booking; skop group tak perlukannya). batch — tapis Travel Batch
-	(senarai flat; skop group batch sudah terkandung dalam trip_groups).
+	(senarai flat; skop group batch sudah terkandung dalam travel_dates).
 	"""
 	conditions = list(_tv_filter_conditions(custom_filters, fmt,
 		"OR" if str(custom_match).upper() == "OR" else "AND",
 		aliases=_BK_FILTER_ALIASES))
 
 	if batch:
-		# [Batch] booking ahli mana-mana TGD dalam batch itu (anchor
-		# universal booking = trip_date; keahlian batch disimpan pada TGD).
-		conditions.append("""b.trip_date IN (
-			SELECT tgd_bk.name FROM `tabTrip Group Date` tgd_bk
-			WHERE tgd_bk.batch = %(batch)s)""")
+		# [Batch] booking ahli mana-mana tarikh dalam batch itu (anchor
+		# universal booking = travel_date; keahlian batch pada Travel Date).
+		conditions.append("""b.travel_date IN (
+			SELECT td_bk.name FROM `tabTravel Date` td_bk
+			WHERE td_bk.batch = %(batch)s)""")
 		fmt["batch"] = batch
 	if status and status != "All":
 		conditions.append("b.status = %(status)s")
@@ -1133,11 +1119,11 @@ _BK_ORDER = "ORDER BY b.creation DESC, b.name DESC"
 
 
 @frappe.whitelist()
-def get_group_bookings(trip_group: str = None, trip_groups: list = None, status: str = None,
+def get_group_bookings(travel_date: str = None, travel_dates: list = None, status: str = None,
 					   payment_status: str = None, search: str = None, currency: str = None,
 					   custom_filters: list = None, custom_match: str = "AND",
 					   limit: int = 20):
-	"""Senarai booking (reservation) bagi satu Trip Group Date / batch
+	"""Senarai booking (reservation) bagi satu Travel Date / batch
 	dengan agregat setiap booking: pax, bilik, nilai SO, terbayar, baki,
 	diskaun, dokumen pending.
 
@@ -1152,11 +1138,11 @@ def get_group_bookings(trip_group: str = None, trip_groups: list = None, status:
 	`summary` (jalur ringkasan) dikira atas skop penuh tanpa filter.
 	"""
 	_require_access()
-	groups = _parse_groups(trip_group, trip_groups)
+	groups = _parse_groups(travel_date, travel_dates)
 
 	fmt = {"groups": groups, "done": list(DOC_STATUS_DONE),
 		   "excl": list(EXCLUDED_BOOKING_STATUSES)}
-	conditions = ["b.trip_date IN %(groups)s"]
+	conditions = ["b.travel_date IN %(groups)s"]
 	conditions.extend(_bk_list_conditions(fmt, status, payment_status, search,
 		currency, custom_filters, custom_match))
 	where = " AND ".join(conditions)
@@ -1174,7 +1160,7 @@ def get_group_bookings(trip_group: str = None, trip_groups: list = None, status:
 		       b.status, b.payment_status, b.booking_channel, b.checkout_method,
 		       b.voucher_discount, b.price_rule_discount, b.referral_discount,
 		       COALESCE(NULLIF({_PRIMARY_SO_CUR}, ''), %(def_cur)s) AS discount_currency,
-		       b.creation, b.trip_date,
+		       b.creation, b.travel_date,
 		       res.pax, res.rooms, res.pending_docs, res.docs_submitted, res.docs_verified
 		FROM tabBooking b
 		LEFT JOIN tabCustomer c ON c.name = b.customer
@@ -1296,7 +1282,7 @@ def get_group_bookings(trip_group: str = None, trip_groups: list = None, status:
 			# Diskaun dipegang dalam currency SO utama booking.
 			"discount_currency": r.discount_currency,
 			"creation": _s(r.creation),
-			"trip_date": r.trip_date or "",
+			"travel_date": r.travel_date or "",
 			"pax": _i(r.pax),
 			"rooms": _i(r.rooms),
 			"pending_docs": _i(r.pending_docs),
@@ -1338,14 +1324,14 @@ def get_group_bookings(trip_group: str = None, trip_groups: list = None, status:
 def get_all_bookings(status: str = None, payment_status: str = None, search: str = None,
 					 currency: str = None, custom_filters: list = None,
 					 custom_match: str = "AND", batch: str = None, limit: int = 20):
-	"""Senarai booking FLAT merentas SEMUA Trip Group Date — TANPA melalui
+	"""Senarai booking FLAT merentas SEMUA Travel Date — TANPA melalui
 	travel date (route travel-manager/booking, sub-menu Booking Group
 	dipindah ke booking-group — Nov 2026). Setiap booking satu baris,
 	disusun created on TERKINI dahulu (creation DESC).
 
 	Mirror get_group_bookings: agregat setiap booking (pax, bilik, nilai SO,
 	terbayar, baki, diskaun, dokumen pending) + trip_name untuk konteks trip;
-	tanpa syarat trip_date — semua booking termasuk group lampau/arkib.
+	tanpa syarat travel_date — semua booking termasuk tarikh lampau/arkib.
 	`count` dan `totals` dikira atas SEMUA row yang padan filter.
 	`summary` (jalur ringkasan) dikira atas skop penuh tanpa filter.
 	"""
@@ -1369,12 +1355,12 @@ def get_all_bookings(status: str = None, payment_status: str = None, search: str
 		       b.status, b.payment_status, b.booking_channel, b.checkout_method,
 		       b.voucher_discount, b.price_rule_discount, b.referral_discount,
 		       COALESCE(NULLIF({_PRIMARY_SO_CUR}, ''), %(def_cur)s) AS discount_currency,
-		       b.creation, b.trip_date, b.trip_name,
+		       b.creation, b.travel_date, b.trip_name,
 		       btgd.batch AS batch,
 		       res.pax, res.rooms, res.pending_docs, res.docs_submitted, res.docs_verified
 		FROM tabBooking b
 		LEFT JOIN tabCustomer c ON c.name = b.customer
-		LEFT JOIN `tabTrip Group Date` btgd ON btgd.name = b.trip_date
+		LEFT JOIN `tabTravel Date` btgd ON btgd.name = b.travel_date
 		LEFT JOIN {_RES_PER_BOOKING}
 		WHERE {where}
 		{_BK_ORDER}
@@ -1486,7 +1472,7 @@ def get_all_bookings(status: str = None, payment_status: str = None, search: str
 			"referral_discount": _f(r.referral_discount),
 			"discount_currency": r.discount_currency,
 			"creation": _s(r.creation),
-			"trip_date": r.trip_date or "",
+			"travel_date": r.travel_date or "",
 			# Konteks trip — senarai flat bukan skop satu group, jadi
 			# kolum Group papar nama trip (bukan sekadar ID group date).
 			"trip_name": r.trip_name or "",
@@ -1526,7 +1512,7 @@ def get_all_bookings(status: str = None, payment_status: str = None, search: str
 
 @frappe.whitelist()
 def get_booking_neighbours(booking: str = None, scope: str = "all",
-						   trip_groups: "list | str" = None, customer: str = None,
+						   travel_dates: "list | str" = None, customer: str = None,
 						   status: str = None, payment_status: str = None,
 						   search: str = None, currency: str = None,
 						   custom_filters: "list | str" = None,
@@ -1542,8 +1528,8 @@ def get_booking_neighbours(booking: str = None, scope: str = "all",
 
 	scope:
 	  all      — senarai FLAT semua booking (route travel-manager/booking)
-	  group    — booking dalam Trip Group Date / batch yang diberi
-	             (trip_groups) — senarai L1 Booking Group ATAU tab Bookings L2
+	  group    — booking dalam Travel Date / batch yang diberi
+	             (travel_dates) — senarai L1 Booking Group ATAU tab Bookings L2
 	  customer — booking seorang customer (direktori Customer)
 
 	Argumen tapisan (status, payment_status, search, currency,
@@ -1564,8 +1550,8 @@ def get_booking_neighbours(booking: str = None, scope: str = "all",
 		custom_filters, custom_match, all_scope=(scope != "group"), batch=batch)
 
 	if scope == "group":
-		fmt["groups"] = _parse_groups(None, trip_groups)
-		conditions.append("b.trip_date IN %(groups)s")
+		fmt["groups"] = _parse_groups(None, travel_dates)
+		conditions.append("b.travel_date IN %(groups)s")
 	elif scope == "customer":
 		if not customer:
 			frappe.throw(_("Customer is required"))
@@ -1577,7 +1563,7 @@ def get_booking_neighbours(booking: str = None, scope: str = "all",
 	where = " AND ".join(conditions) or "TRUE"
 	rows = frappe.db.sql(f"""
 		SELECT b.name, b.booking_number, c.customer_name,
-		       b.status, b.payment_status, b.trip_date, b.trip_name
+		       b.status, b.payment_status, b.travel_date, b.trip_name
 		FROM tabBooking b
 		LEFT JOIN tabCustomer c ON c.name = b.customer
 		WHERE {where}
@@ -1594,7 +1580,7 @@ def get_booking_neighbours(booking: str = None, scope: str = "all",
 			"customer_name": r["customer_name"] or "",
 			"status": r["status"] or "",
 			"payment_status": r["payment_status"] or "",
-			"trip_date": r["trip_date"] or "",
+			"travel_date": r["travel_date"] or "",
 		}
 
 	return {
@@ -1642,14 +1628,14 @@ def get_booking_filter_fields() -> list:
 
 @frappe.whitelist()
 def get_booking_filter_values(doctype: str = None, fieldname: str = None,
-							  trip_group: str = None, trip_groups: "list | str" = None,
+							  travel_date: str = None, travel_dates: "list | str" = None,
 							  search: str = None, limit: int = 100,
 							  all: "int | str" = None) -> dict:
 	"""Nilai berbeza (distinct) satu medan dalam skop senarai booking —
 	cadangan dropdown nilai penapis dinamik (datalist klien). Mirror
 	get_traveller_filter_values, skop ikut join kueri booking (b + c).
 	all=1 — skop FLAT semua booking (senarai flat get_all_bookings,
-	tanpa syarat trip_date)."""
+	tanpa syarat travel_date)."""
 	_require_access()
 	alias, df = _tv_filter_field(doctype, fieldname, aliases=_BK_FILTER_ALIASES)
 	col = f"{alias}.`{df.fieldname}`"
@@ -1657,9 +1643,9 @@ def get_booking_filter_values(doctype: str = None, fieldname: str = None,
 	if frappe.utils.cint(all):
 		conditions = []
 	else:
-		groups = _parse_groups(trip_group, trip_groups)
+		groups = _parse_groups(travel_date, travel_dates)
 		fmt["groups"] = groups
-		conditions = ["b.trip_date IN %(groups)s"]
+		conditions = ["b.travel_date IN %(groups)s"]
 	if search:
 		conditions.append(f"CAST({col} AS CHAR) LIKE %(vs)s")
 		fmt["vs"] = f"%{search}%"
@@ -1680,31 +1666,18 @@ def get_booking_filter_values(doctype: str = None, fieldname: str = None,
 
 
 @frappe.whitelist()
-def get_group_addons(trip_group: str = None, trip_groups: list = None, status: str = None,
+def get_group_addons(travel_date: str = None, travel_dates: list = None, status: str = None,
 					 payment_status: str = None, search: str = None,
 					 limit: int = 20) -> dict:
-	"""Senarai Booking Addon bagi satu Trip Group Date / batch — addon
-	order dihubung terus ke group melalui Booking Addon.trip_date.
+	"""Senarai Booking Addon bagi satu Travel Date / batch — addon
+	order dihubung terus ke tarikh melalui Booking Addon.travel_date.
 	Status addon: Pending / Confirmed / Cancelled (semua dipaparkan;
 	boleh difilter). Footer totals atas SEMUA row yang padan filter;
 	wang dijumlah dalam default currency (kadar semasa; '+' bila ada
 	currency tanpa kadar).
 	"""
 	_require_access()
-	groups = _parse_groups(trip_group, trip_groups)
-
-	# RECONDITION Nov 2026 — Booking Addon.travel_date kini Link Travel
-	# Date. Pemanggil (manage-booking-app) masih hantar nama Trip Group
-	# Date (struktur dibekukan) — petakan ke Travel Date melalui anchor
-	# provenance legacy_tgd; nama yang sudah Travel Date kekal diterima.
-	td_groups = set(groups or [])
-	if td_groups:
-		td_groups |= set(frappe.get_all(
-			"Travel Date",
-			filters={"legacy_tgd": ["in", list(td_groups)]},
-			pluck="name",
-		))
-	groups = sorted(td_groups)
+	groups = _parse_groups(travel_date, travel_dates)
 
 	conditions = ["ba.travel_date IN %(groups)s"]
 	fmt = {"groups": groups, "def_cur": _def_cur()}
@@ -1912,16 +1885,16 @@ def get_all_addons(status: str = None, payment_status: str = None,
 
 
 @frappe.whitelist()
-def get_group_flights(trip_group: str = None, trip_groups: list = None, search: str = None,
+def get_group_flights(travel_date: str = None, travel_dates: list = None, search: str = None,
 					  limit: int = 20) -> dict:
-	"""Senarai Flight yang dirujuk booking dalam Trip Group Date / batch
+	"""Senarai Flight yang dirujuk booking dalam Travel Date / batch
 	(Booking.flight → Flight). Kiraan booking & pax ikut flight — hanya
 	booking aktif (bukan Cancelled/Abandoned) dikira.
 	"""
 	_require_access()
-	groups = _parse_groups(trip_group, trip_groups)
+	groups = _parse_groups(travel_date, travel_dates)
 
-	conditions = ["b.trip_date IN %(groups)s"]
+	conditions = ["b.travel_date IN %(groups)s"]
 	fmt = {"groups": groups, "excl": list(EXCLUDED_BOOKING_STATUSES),
 		   "done": list(DOC_STATUS_DONE)}
 
@@ -2130,7 +2103,7 @@ _TV_FILTER_FIELDTYPES = {
 }
 
 
-def _tv_scope(booking: str = None, trip_group: str = None, trip_groups=None):
+def _tv_scope(booking: str = None, travel_date: str = None, travel_dates=None):
 	"""Syarat skop senarai traveller — dikongsi get_group_travellers &
 	cadangan nilai penapis dinamik. Return (conditions, fmt, order_by)."""
 	if booking:
@@ -2138,9 +2111,9 @@ def _tv_scope(booking: str = None, trip_group: str = None, trip_groups=None):
 			frappe.throw(_("Booking {0} not found").format(booking))
 		return (["br.booking = %(booking)s"], {"booking": booking},
 				"br.guest_sequence, br.name")
-	groups = _parse_groups(trip_group, trip_groups)
+	groups = _parse_groups(travel_date, travel_dates)
 	return (
-		["b.trip_date IN %(groups)s", "br.status != 'Cancelled'",
+		["b.travel_date IN %(groups)s", "br.status != 'Cancelled'",
 		 "b.status NOT IN %(excl)s"],
 		{"groups": groups, "excl": list(EXCLUDED_BOOKING_STATUSES)},
 		"b.booking_number, br.guest_sequence, br.name",
@@ -2275,7 +2248,7 @@ def _tv_filter_conditions(custom_filters: list, fmt: dict, match: str = "AND",
 
 
 @frappe.whitelist()
-def get_group_travellers(trip_group: str = None, trip_groups: list = None, booking: str = None,
+def get_group_travellers(travel_date: str = None, travel_dates: list = None, booking: str = None,
 						 search: str = None, doc_status: str = None,
 						 custom_filters: list = None, custom_match: str = "AND",
 						 limit: int = 20,
@@ -2284,7 +2257,7 @@ def get_group_travellers(trip_group: str = None, trip_groups: list = None, booki
 	Booking (L2 group/batch & L3 booking info) serta eksport ZIP/XLSX/CSV.
 
 	Dua mode skop:
-	- Mode group (trip_group/trip_groups, kekal seperti asal): reservation
+	- Mode group (travel_date/travel_dates, kekal seperti asal): reservation
 	  Cancelled & booking Cancelled/Abandoned diketepikan, susunan ikut
 	  no booking → guest sequence.
 	- Mode booking (booking): SEMUA reservation booking itu disertakan
@@ -2304,7 +2277,7 @@ def get_group_travellers(trip_group: str = None, trip_groups: list = None, booki
 	'OR' gabungkan baris sebagai match-ANY (lalai AND = match-ALL).
 	"""
 	_require_access()
-	conditions, fmt, order_by = _tv_scope(booking, trip_group, trip_groups)
+	conditions, fmt, order_by = _tv_scope(booking, travel_date, travel_dates)
 	conditions.extend(_tv_filter_conditions(custom_filters, fmt,
 		"OR" if str(custom_match).upper() == "OR" else "AND"))
 
@@ -2345,7 +2318,7 @@ def get_group_travellers(trip_group: str = None, trip_groups: list = None, booki
 		       br.room_id, br.cabin_no, br.stateroom_no,
 		       br.room_privacy, br.cabin_is_confirmed, br.delegate_no,
 		       br.aroya_guest_no,
-		       br.date_selection AS trip_group,
+		       br.travel_date AS travel_date,
 		       IFNULL(NULLIF(br.room_category, ''), 'Unassigned') AS room_category,
 		       COALESCE(NULLIF(t.full_name, ''), NULLIF(br.traveller_full_name, ''),
 		                br.traveller, '') AS traveller_name,
@@ -2521,7 +2494,7 @@ def get_group_travellers(trip_group: str = None, trip_groups: list = None, booki
 			"delegate_no": r.delegate_no or "",
 			"aroya_guest_no": _i(r.aroya_guest_no) or "",
 			"room_category": r.room_category,
-			"trip_group": r.trip_group or "",
+			"travel_date": r.travel_date or "",
 			"pax_type": r.pax_type or "",
 			"guest_label": r.guest_label or "",
 			"guest_sequence": _i(r.guest_sequence),
@@ -2543,10 +2516,10 @@ def get_group_travellers(trip_group: str = None, trip_groups: list = None, booki
 			r["traveller_versions"] = ver_map.get(r["traveller"], [])
 
 	return {"travellers": travellers, "shown": len(travellers), "count": _i(count),
-		"summary": _tv_summary(booking, trip_group, trip_groups)}
+		"summary": _tv_summary(booking, travel_date, travel_dates)}
 
 
-def _tv_summary(booking: str = None, trip_group: str = None, trip_groups=None) -> dict:
+def _tv_summary(booking: str = None, travel_date: str = None, travel_dates=None) -> dict:
 	"""Ringkasan kecil tab traveller — Booked for (SUM booked_pax booking
 	dalam skop), Ready for (jumlah reservation dalam skop), kiraan status
 	dokumen (Incomplete / Pending Verification / Verified) & Readiness
@@ -2554,7 +2527,7 @@ def _tv_summary(booking: str = None, trip_group: str = None, trip_groups=None) -
 	ungkapan paparan (COALESCE status Traveller → document_status
 	reservation). Readiness dikira sebagai "sudah tidak Incomplete/Pending"
 	= count - (incomplete + pending), selari dengan nombor dipapar."""
-	conditions, fmt, _order = _tv_scope(booking, trip_group, trip_groups)
+	conditions, fmt, _order = _tv_scope(booking, travel_date, travel_dates)
 	where = " AND ".join(conditions)
 	base = f"""FROM `tabBooking Reservation` br
 		INNER JOIN tabBooking b ON b.name = br.booking
@@ -3208,12 +3181,14 @@ def _delete_booking_linked_docs(booking: str) -> list:
 	# Sales Order booking — dicari melalui registri Booking.sales_orders
 	# (semua docstatus, termasuk Cancelled — baris registri turut hilang
 	# apabila Booking induknya dipadam). Cancel dahulu bila docstatus 1.
-	for dn in _get_all_booking_sales_orders(booking, include_cancelled=True):
-		d = frappe.get_doc("Sales Order", dn)
-		if d.docstatus == 1:
-			d.cancel()
-		frappe.delete_doc("Sales Order", dn, ignore_permissions=True)
-		removed.append(f"Sales Order {dn}")
+		from travel_booking.api.so_helpers import _cancel_proformas_for_so
+		for dn in _get_all_booking_sales_orders(booking, include_cancelled=True):
+			_cancel_proformas_for_so(dn, delete=True)
+			d = frappe.get_doc("Sales Order", dn)
+			if d.docstatus == 1:
+				d.cancel()
+			frappe.delete_doc("Sales Order", dn, ignore_permissions=True)
+			removed.append(f"Sales Order {dn}")
 	return removed
 
 
@@ -3506,14 +3481,14 @@ def update_traveller_info(traveller: str, values: "dict | str" = None,
 
 @frappe.whitelist()
 def get_traveller_filter_values(doctype: str = None, fieldname: str = None,
-								booking: str = None, trip_group: str = None,
-								trip_groups: "list | str" = None, search: str = None,
+								booking: str = None, travel_date: str = None,
+								travel_dates: "list | str" = None, search: str = None,
 								limit: int = 100) -> dict:
 	"""Nilai berbeza (distinct) satu medan dalam skop senarai traveller —
 	cadangan dropdown nilai penapis dinamik (datalist klien)."""
 	_require_access()
 	alias, df = _tv_filter_field(doctype, fieldname)
-	conditions, fmt, _order = _tv_scope(booking, trip_group, trip_groups)
+	conditions, fmt, _order = _tv_scope(booking, travel_date, travel_dates)
 	col = f"{alias}.`{df.fieldname}`"
 	if search:
 		conditions = conditions + [f"CAST({col} AS CHAR) LIKE %(vs)s"]
@@ -3536,7 +3511,7 @@ def get_traveller_filter_values(doctype: str = None, fieldname: str = None,
 
 
 @frappe.whitelist()
-def get_group_rooming(trip_group: str = None, trip_groups: list = None, booking: str = None,
+def get_group_rooming(travel_date: str = None, travel_dates: list = None, booking: str = None,
 					  search: str = None, privacy: str = None, limit: int = 20) -> dict:
 	"""Senarai bilik (rooming) bagi satu group / batch — satu baris untuk
 	setiap room_id (fallback booking+cabin_no), diumpuk occupant traveller,
@@ -3546,7 +3521,8 @@ def get_group_rooming(trip_group: str = None, trip_groups: list = None, booking:
 	booking/<name>): bilik = room key yang mengandungi reservation booking
 	itu; penghuni SEPARUH bilik (kongsi merentas booking, Open Sharing)
 	turut dipapar (highlight 'is-cross' oleh pakej rooming list). Group
-	diterbitkan daripada Booking.trip_date — trip_group/trip_groups diabaikan.
+	diterbitkan daripada Booking.travel_date — travel_date/travel_dates
+	diabaikan.
 
 	privacy = filter Room Privacy ('Private' / 'Open Sharing' /
 	'__blank__' untuk bilik tanpa nilai).
@@ -3557,15 +3533,15 @@ def get_group_rooming(trip_group: str = None, trip_groups: list = None, booking:
 	if booking:
 		booking = str(booking).strip()
 		# get_value memulangkan NULL untuk booking TAK WUJUD dan untuk
-		# trip_date kosong — asingkan dulu supaya booking sah tanpa group
-		# date tidak tersalah dilapor "not found".
+		# travel_date kosong — asingkan dulu supaya booking sah tanpa
+		# tarikh tidak tersalah dilapor "not found".
 		if not frappe.db.exists("Booking", booking):
 			frappe.throw(_("Booking {0} not found").format(booking))
-		btrip = frappe.db.get_value("Booking", booking, "trip_date")
+		btrip = frappe.db.get_value("Booking", booking, "travel_date")
 		groups = [btrip] if btrip else []
 		booking_scope = booking
 	else:
-		groups = _parse_groups(trip_group, trip_groups)
+		groups = _parse_groups(travel_date, travel_dates)
 
 	conditions = ["br.status != 'Cancelled'", "b.status NOT IN %(excl)s"]
 	fmt = {"groups": groups, "done": list(DOC_STATUS_DONE),
@@ -3575,7 +3551,7 @@ def get_group_rooming(trip_group: str = None, trip_groups: list = None, booking:
 		conditions.append("br.booking = %(booking)s")
 		fmt["booking"] = booking_scope
 	else:
-		conditions.append("b.trip_date IN %(groups)s")
+		conditions.append("b.travel_date IN %(groups)s")
 
 	if search:
 		conditions.append("""(
@@ -3618,19 +3594,19 @@ def get_group_rooming(trip_group: str = None, trip_groups: list = None, booking:
 
 	fmt["room_keys"] = [r.room_key for r in keys]
 
-	# Skop booking: kumpulan group tak wajib (booking tanpa trip_date) —
+	# Skop booking: kumpulan group tak wajib (booking tanpa travel_date) —
 	# room keys sudah terikat kepada booking itu; selain itu kekalkan
 	# penapis group seperti lalai.
 	room_where = ["br.status != 'Cancelled'", "b.status NOT IN %(excl)s",
 				  f"{_ROOM_KEY} IN %(room_keys)s"]
 	if groups:
-		room_where.append("b.trip_date IN %(groups)s")
+		room_where.append("b.travel_date IN %(groups)s")
 
 	rows = frappe.db.sql(f"""
 		SELECT {_ROOM_KEY} AS room_key,
 		       br.room_id, IFNULL(NULLIF(br.room_category, ''), 'Unassigned') AS room_category,
 		       br.stateroom_no, br.cabin_no, br.room_privacy, br.cabin_is_confirmed,
-		       br.date_selection AS trip_group,
+		       br.travel_date AS travel_date,
 		       br.name AS reservation, br.booking, b.booking_number,
 		       c.customer_name,
 		       br.guest_sequence, br.pax_type, br.guest_label,
@@ -3681,7 +3657,7 @@ def get_group_rooming(trip_group: str = None, trip_groups: list = None, booking:
 				"cabin_no": _i(r.cabin_no),
 				"room_privacy": r.room_privacy or "",
 				"cabin_confirmed": bool(r.cabin_is_confirmed),
-				"trip_group": r.trip_group or "",
+				"travel_date": r.travel_date or "",
 				"booking": r.booking or "",
 				"customer_name": r.customer_name or "",
 				"delegate_no": "",
@@ -3775,12 +3751,12 @@ def get_group_rooming(trip_group: str = None, trip_groups: list = None, booking:
 	# rekod doctype; kategori yang dipakai bilik sedia ada tetap
 	# disertakan (fallback kapasiti bilik) supaya paparan kolum konsisten.
 	if booking_scope and not groups:
-		# Booking tanpa trip_date — flag cruise terus daripada Booking.
+		# Booking tanpa travel_date — flag cruise terus daripada Booking.
 		cruise_flags = [bool(frappe.db.get_value(
 			"Booking", booking_scope, "is_a_cruise_trip"))]
 	else:
 		cruise_flags = [bool(r.is_a_cruise_trip) for r in frappe.get_all(
-			"Trip Group Date", filters={"name": ["in", groups]},
+			"Travel Date", filters={"name": ["in", groups]},
 			fields=["is_a_cruise_trip"])] if groups else []
 	if all(cruise_flags):
 		cat_filter = {"price_category": "Cruise"}
@@ -3810,72 +3786,14 @@ def get_group_rooming(trip_group: str = None, trip_groups: list = None, booking:
 		entry["capacity"] = meta.get("capacity", 0)
 		entry["max_capacity"] = meta.get("max_capacity", 0)
 
-	# Nama paparan tersuai per bilik (Booking Room Alias) — dipisahkan
-	# daripada room_id (yang kekal mekanikal/auto). Kunci: booking + cabin_no.
-	alias_rows = frappe.get_all("Booking Room Alias",
-		filters={"booking": ["in", list({e["booking"] for e in rooms if e["booking"]})]},
-		fields=["booking", "cabin_no", "custom_name"])
-	alias_map = {(a.booking, _i(a.cabin_no)): a.custom_name for a in alias_rows}
+	# [pembersihan] Booking Room Alias dibuang — nama paparan bilik
+	# kembali label automatik (booking_number · Room N). Kekunci
+	# custom_name dikekalkan untuk keserasian paparan JS.
 	for entry in rooms:
-		entry["custom_name"] = alias_map.get(
-			(entry["booking"], entry.get("cabin_no") or 0), "")
+		entry["custom_name"] = ""
 
 	return {"rooms": rooms, "shown": len(rooms), "count": total_rooms,
 	        "categories": categories}
-
-
-@frappe.whitelist()
-def rename_booking_room(booking: str, cabin_no: int, custom_name: str = "") -> dict:
-	"""Tetapkan / buang NAMA PAPARAN tersuai bagi satu bilik (papan
-	Rooming Board — butang rename ✎).
-
-	Opsyen A (reka bentuk): nama paparan disimpan BERASINGAN dalam
-	Booking Room Alias (sekali per booking+cabin) — Booking Reservation
-	.room_id TIDAK disentuh (kekalan mekanikal/auto), jadi pergerakan
-	tetamu tidak pernah mempengaruhi nama bilik. custom_name kosong =
-	padam alias (kembali kepada label auto).
-	"""
-	_require_access()
-	if not booking or not frappe.db.exists("Booking", booking):
-		frappe.throw(_("Booking {0} not found").format(booking))
-	try:
-		cabin_no = _i(cabin_no)
-	except Exception:
-		frappe.throw(_("Invalid cabin number"))
-	if cabin_no < 1:
-		frappe.throw(_("Invalid cabin number"))
-
-	alias_name = "ROOMALIAS-{0}-{1}".format(booking, cabin_no)
-	custom_name = str(custom_name or "").strip()
-
-	if not custom_name:
-		# Kosong — padam alias (kembali kepada label auto).
-		if frappe.db.exists("Booking Room Alias", alias_name):
-			frappe.delete_doc("Booking Room Alias", alias_name,
-				ignore_permissions=True)
-		return {"booking": booking, "cabin_no": cabin_no,
-		        "custom_name": "", "renamed": False}
-
-	if frappe.db.exists("Booking Room Alias", alias_name):
-		alias = frappe.get_doc("Booking Room Alias", alias_name)
-		alias.custom_name = custom_name
-		alias.save(ignore_permissions=True)
-	else:
-		# Nama pendua dalam sebooking disekat validate() doctype —
-		# beri mesej jelas di sini sebelum itu.
-		if frappe.db.exists("Booking Room Alias",
-				{"booking": booking, "custom_name": custom_name}):
-			frappe.throw(_("Room name {0} is already used in this booking")
-				.format(frappe.bold(custom_name)))
-		frappe.get_doc({
-			"doctype": "Booking Room Alias",
-			"booking": booking,
-			"cabin_no": cabin_no,
-			"custom_name": custom_name,
-		}).insert(ignore_permissions=True)
-
-	return {"booking": booking, "cabin_no": cabin_no,
-	        "custom_name": custom_name, "renamed": True}
 
 
 def _booking_rooming_source_order(booking_name: str) -> list:
@@ -4060,10 +3978,12 @@ def arrange_group_rooming(moves: list = None) -> dict:
 	  (rollback automatik frappe), tiada perubahan tergantung.
 	- Laluan doc.save() penuh: validate() doctype (kapasiti, kategori,
 	  Room ID, status) sentiasa berjalan — jaring keselamatan terakhir.
-	- Skala: refresh_related (Trip Group Date / Flight) DITUNDA per-doc
-	  (flags.skip_refresh_related) dan dijalankan SEKALI per trip group /
+	- Skala: refresh_related (Flight) DITUNDA per-doc
+	  (flags.skip_refresh_related) dan refresh_seats dijalankan SEKALI per
 	  flight di hujung batch — N save tidak lagi menjalankan N refresh
 	  (kiraan idempotent, keputusan sama dalam transaksi yang sama).
+	  (Occupancy tarikh kini dikira live daripada kolam kabin offer —
+	  tiada refresh kiraan peringkat tarikh.)
 	- Siaran realtime travel_booking_rooming_updated (after-commit) supaya
 	  papan admin lain tahu dan boleh dimuat semula.
 	"""
@@ -4078,8 +3998,8 @@ def arrange_group_rooming(moves: list = None) -> dict:
 
 	seen = set()
 	updated = []
-	group_of_booking = {}    # booking → trip_date (cache elak get_value berulang)
-	affected_groups = []     # trip group yang perlu refresh_bookings sekali
+	group_of_booking = {}    # booking → travel_date (cache elak get_value berulang)
+	affected_groups = []     # tarikh terjejas (untuk siaran realtime)
 	affected_flights = []    # flight yang perlu refresh_seats sekali
 	for mv in moves:
 		reservation = (mv.get("reservation") or "").strip()
@@ -4144,7 +4064,7 @@ def arrange_group_rooming(moves: list = None) -> dict:
 					"cabin_no": doc.cabin_no or 0,
 					"reset": True,
 				})
-				bg = frappe.db.get_value("Booking", doc.booking, "trip_date") or ""
+				bg = frappe.db.get_value("Booking", doc.booking, "travel_date") or ""
 				if bg and bg not in affected_groups:
 					affected_groups.append(bg)
 				if doc.flight and doc.flight not in affected_flights:
@@ -4274,9 +4194,9 @@ def arrange_group_rooming(moves: list = None) -> dict:
 			changed = True
 
 		if changed:
-			# Tunda refresh_related per-doc — dijalankan SEKALI per trip
-			# group / flight di hujung batch (transaksi sama; kiraan
-			# refresh_bookings/refresh_seats nampak keseluruhan batch).
+			# Tunda refresh_related per-doc — refresh_seats flight dijalankan
+			# SEKALI per flight di hujung batch (transaksi sama; kiraan
+			# idempotent nampak keseluruhan batch).
 			doc.flags.skip_refresh_related = 1
 			doc.save(ignore_permissions=True)
 			updated.append({
@@ -4286,7 +4206,7 @@ def arrange_group_rooming(moves: list = None) -> dict:
 			})
 			bg = group_of_booking.get(doc.booking)
 			if bg is None:
-				bg = frappe.db.get_value("Booking", doc.booking, "trip_date") or ""
+				bg = frappe.db.get_value("Booking", doc.booking, "travel_date") or ""
 				group_of_booking[doc.booking] = bg
 			if bg and bg not in affected_groups:
 				affected_groups.append(bg)
@@ -4297,9 +4217,9 @@ def arrange_group_rooming(moves: list = None) -> dict:
 		return {"updated": [], "count": 0,
 		        "message": "No changes — rooming already up to date"}
 
-	# ── Refresh tertunda: sekali per trip group / flight ──
-	for g in affected_groups:
-		frappe.get_doc("Trip Group Date", g).refresh_bookings()
+	# ── Refresh tertunda: sekali per flight. (Occupancy tarikh kini
+	#    dikira live daripada kolam kabin offer — tiada refresh kiraan
+	#    peringkat tarikh.) ──
 	for f in affected_flights:
 		frappe.get_doc("Flight", f).refresh_seats()
 
@@ -4353,10 +4273,10 @@ def get_booking_profile(booking: str = None) -> dict:
 		       b.cust_email, b.get_cust_booking_phone AS cust_phone,
 		       b.customer_message,
 		       b.trip_name AS trip, tm.trip_name AS trip_title,
-		       b.trip_package, b.package_type, b.company,
-		       b.trip_date, tgd.trip_group_name, tgd.status AS group_status,
-		       tgd.ship_name, tgd.group_batch,
-		       tgd.batch, tbb.batch_name,
+		       b.package_offer, b.package_type, b.company,
+		       b.travel_date, td.travel_date_name, td.status AS group_status,
+		       td.ship_name,
+		       td.batch, tbb.batch_name,
 		       tm.route AS trip_route, tm.published AS trip_published,
 		       b.departure_date, b.return_date,
 		       b.is_a_cruise_trip, b.cruise_start, b.cruise_end,
@@ -4373,9 +4293,9 @@ def get_booking_profile(booking: str = None) -> dict:
 		       NULLIF({_PRIMARY_SO_CUR}, '') AS booking_currency
 		FROM tabBooking b
 		LEFT JOIN tabCustomer c ON c.name = b.customer
-		LEFT JOIN `tabTrip Group Date` tgd ON tgd.name = b.trip_date
-		LEFT JOIN `tabTrip` tm ON tm.name = tgd.trip
-		LEFT JOIN `tabTravel Batch` tbb ON tbb.name = tgd.batch
+		LEFT JOIN `tabTravel Date` td ON td.name = b.travel_date
+		LEFT JOIN `tabTrip` tm ON tm.name = td.trip
+		LEFT JOIN `tabTravel Batch` tbb ON tbb.name = td.batch
 		WHERE b.name = %(booking)s
 	""", fmt, as_dict=True)[0]
 
@@ -4427,18 +4347,16 @@ def get_booking_profile(booking: str = None) -> dict:
 		"trip_title": r.trip_title or "",
 		"trip_route": (r.trip_route or "").strip(),
 		"trip_published": bool(r.trip_published),
-		"trip_package": r.trip_package or "",
+		"package_offer": r.package_offer or "",
 		"package_type": r.package_type or "",
 		"company": r.company or "",
-		"trip_date": r.trip_date or "",
-		"trip_group_name": r.trip_group_name or "",
+		"travel_date": r.travel_date or "",
+		"travel_date_name": r.travel_date_name or "",
 		"group_status": r.group_status or "",
 		"ship_name": r.ship_name or "",
 		# [Dis 2026] batch = docname Travel Batch (link) — crumb/route L3
 		# (batch/<docname>) dan pintasan Rooming Board berpaut padanya;
-		# batch_name label paparan. group_batch teks lama kekal fallback
-		# sehingga semua data berpindah (patch v69).
-		"group_batch": r.batch or (r.group_batch or "").strip(),
+		# batch_name label paparan.
 		"batch": r.batch or "",
 		"batch_name": (r.batch_name or "").strip(),
 		"departure_date": _s(r.departure_date),
@@ -4483,7 +4401,7 @@ def get_booking_profile(booking: str = None) -> dict:
 		       br.room_id, br.cabin_no, br.stateroom_no,
 		       br.room_privacy, br.cabin_is_confirmed,
 		       IFNULL(NULLIF(br.room_category, ''), 'Unassigned') AS room_category,
-		       br.date_selection AS trip_group,
+		       br.travel_date AS travel_date,
 		       CASE WHEN br.is_a_cruise = 1 THEN NULLIF(br.cruise_start, '0000-00-00')
 		            ELSE NULLIF(br.departure_date, '0000-00-00') END AS ref_date,
 		       COALESCE(NULLIF(t.full_name, ''), NULLIF(br.traveller_full_name, ''),
@@ -4598,7 +4516,7 @@ def get_booking_profile(booking: str = None) -> dict:
 			"room_privacy": row.room_privacy or "",
 			"cabin_confirmed": bool(row.cabin_is_confirmed),
 			"room_category": row.room_category,
-			"trip_group": row.trip_group or "",
+			"travel_date": row.travel_date or "",
 			"pax_type": row.pax_type or "",
 			"guest_label": row.guest_label or "",
 			"guest_sequence": _i(row.guest_sequence),
@@ -4963,8 +4881,8 @@ def _zip_arcname(base_name, ext, used):
 	return name
 
 
-def _traveller_download_scope(booking: str = None, trip_group: str = None,
-							  trip_groups: "list | str" = None,
+def _traveller_download_scope(booking: str = None, travel_date: str = None,
+							  travel_dates: "list | str" = None,
 							  reservations: "list | str" = None):
 	"""Skop muat turun traveller — disatukan pada get_group_travellers.
 	Return (baris travellers, nama asas fail). Mode booking bila `booking`
@@ -4975,14 +4893,14 @@ def _traveller_download_scope(booking: str = None, trip_group: str = None,
 	edit: bila diberikan, HANYA baris reservation tersebut dieksport dan
 	nama fail diberi akhiran '-selected'.
 
-	`trip_groups` menerima list (frappe.call POST) ATAU string JSON /
+	`travel_dates` menerima list (frappe.call POST) ATAU string JSON /
 	berkoma (pautan <a href> GET) — _parse_groups normalize kedua-duanya."""
 	if booking:
 		data = get_group_travellers(booking=booking, limit=0)
 		rows, base = data.get("travellers", []), booking
 	else:
-		groups = _parse_groups(trip_group, trip_groups)
-		data = get_group_travellers(trip_groups=groups, limit=0)
+		groups = _parse_groups(travel_date, travel_dates)
+		data = get_group_travellers(travel_dates=groups, limit=0)
 		rows, base = data.get("travellers", []), "-".join(groups)[:60] or "groups"
 	if reservations:
 		if isinstance(reservations, str):
@@ -4998,8 +4916,8 @@ def _traveller_download_scope(booking: str = None, trip_group: str = None,
 
 
 @frappe.whitelist()
-def download_traveller_images(booking: str = None, trip_group: str = None,
-							  trip_groups: "list | str" = None,
+def download_traveller_images(booking: str = None, travel_date: str = None,
+							  travel_dates: "list | str" = None,
 							  reservations: "list | str" = None):
 	"""Zip SEMUA fail traveller — medan attach passport_image & visa_photo
 	setiap reservation + semua fail dilampirkan (File) pada Traveller /
@@ -5007,13 +4925,13 @@ def download_traveller_images(booking: str = None, trip_group: str = None,
 	'{passport no} - {nama penuh} - {label}' (label: passport / visa,
 	fallback nama fail asal untuk lampiran lain).
 
-	Skop: satu booking (`booking`) ATAU satu group/batch (`trip_group` /
-	`trip_groups`) — manifest fail penuh per trip."""
+	Skop: satu booking (`booking`) ATAU satu tarikh/batch (`travel_date` /
+	`travel_dates`) — manifest fail penuh per trip."""
 	import io
 	import os
 	import zipfile
 
-	rows, base = _traveller_download_scope(booking, trip_group, trip_groups, reservations)
+	rows, base = _traveller_download_scope(booking, travel_date, travel_dates, reservations)
 	used, entries, skipped = set(), [], []
 
 	def add_entry(label: str, url: str, passport_no: str, full_name: str):
@@ -5075,14 +4993,14 @@ def download_traveller_images(booking: str = None, trip_group: str = None,
 	})
 
 
-def _traveller_export_rows(booking: str = None, trip_group: str = None,
-						   trip_groups: list = None,
+def _traveller_export_rows(booking: str = None, travel_date: str = None,
+						   travel_dates: list = None,
 						   reservations: "list | str" = None):
 	"""Baris eksport traveller (satu baris setiap reservation, medan penuh
 	daripada get_group_travellers — sumber disatukan) — dikongsi eksport
 	XLSX & CSV. Kolum 'Booking' ditambah pada mode group/batch (baris
 	merentas pelbagai booking). Return (rows, nama asas fail)."""
-	rows_src, base = _traveller_download_scope(booking, trip_group, trip_groups, reservations)
+	rows_src, base = _traveller_download_scope(booking, travel_date, travel_dates, reservations)
 	multi = not booking
 
 	headers = [
@@ -5129,14 +5047,14 @@ def _traveller_export_rows(booking: str = None, trip_group: str = None,
 
 
 @frappe.whitelist()
-def download_travellers_excel(booking: str = None, trip_group: str = None,
-							  trip_groups: "list | str" = None,
+def download_travellers_excel(booking: str = None, travel_date: str = None,
+							  travel_dates: "list | str" = None,
 							  reservations: "list | str" = None):
 	"""Excel (XLSX) SEMUA maklumat traveller + booking reservation — skop
 	satu booking ATAU satu group/batch (manifest trip)."""
 	from frappe.utils.xlsxutils import make_xlsx
 
-	rows, base = _traveller_export_rows(booking, trip_group, trip_groups, reservations)
+	rows, base = _traveller_export_rows(booking, travel_date, travel_dates, reservations)
 	out = make_xlsx(rows, "Travellers")
 	frappe.local.response.update({
 		"type": "download",
@@ -5146,8 +5064,8 @@ def download_travellers_excel(booking: str = None, trip_group: str = None,
 
 
 @frappe.whitelist()
-def download_travellers_csv(booking: str = None, trip_group: str = None,
-							trip_groups: "list | str" = None,
+def download_travellers_csv(booking: str = None, travel_date: str = None,
+							travel_dates: "list | str" = None,
 							reservations: "list | str" = None):
 	"""CSV SEMUA maklumat traveller + booking reservation — baris sama
 	dengan Excel; skop booking ATAU group/batch. BOM UTF-8 supaya Excel
@@ -5155,7 +5073,7 @@ def download_travellers_csv(booking: str = None, trip_group: str = None,
 	import csv
 	import io
 
-	rows, base = _traveller_export_rows(booking, trip_group, trip_groups, reservations)
+	rows, base = _traveller_export_rows(booking, travel_date, travel_dates, reservations)
 	buf = io.StringIO()
 	csv.writer(buf).writerows(rows)
 	frappe.local.response.update({
@@ -5168,7 +5086,7 @@ def download_travellers_csv(booking: str = None, trip_group: str = None,
 # ── Muat turun senarai BOOKING (pakej booking list) ─────────────────
 
 
-def _booking_download_scope(trip_groups: "list | str" = None,
+def _booking_download_scope(travel_dates: "list | str" = None,
 							bookings: "list | str" = None,
 							all_scope: bool = False):
 	"""Skop muat turun senarai booking — baris daripada get_group_bookings
@@ -5179,7 +5097,7 @@ def _booking_download_scope(trip_groups: "list | str" = None,
 	bila diberikan, HANYA booking tersebut dieksport dan nama fail diberi
 	akhiran '-selected'.
 
-	`trip_groups` menerima list (frappe.call POST) ATAU string JSON /
+	`travel_dates` menerima list (frappe.call POST) ATAU string JSON /
 	berkoma (pautan <a href> GET) — _parse_groups normalize kedua-duanya.
 	`all_scope` — eksport senarai FLAT semua booking (get_all_bookings,
 	tanpa skop group date — route travel-manager/booking).
@@ -5188,8 +5106,8 @@ def _booking_download_scope(trip_groups: "list | str" = None,
 		data = get_all_bookings(limit=0)
 		rows, base = data.get("bookings", []), "all-bookings"
 	else:
-		groups = _parse_groups(None, trip_groups)
-		data = get_group_bookings(trip_groups=groups, limit=0)
+		groups = _parse_groups(None, travel_dates)
+		data = get_group_bookings(travel_dates=groups, limit=0)
 		rows, base = data.get("bookings", []), "-".join(groups)[:60] or "groups"
 	if bookings:
 		if isinstance(bookings, str):
@@ -5204,7 +5122,7 @@ def _booking_download_scope(trip_groups: "list | str" = None,
 	return rows, base
 
 
-def _booking_export_rows(trip_groups: "list | str" = None,
+def _booking_export_rows(travel_dates: "list | str" = None,
 						 bookings: "list | str" = None,
 						 all_scope: bool = False):
 	"""Baris eksport senarai booking (satu baris setiap booking, medan
@@ -5212,7 +5130,7 @@ def _booking_export_rows(trip_groups: "list | str" = None,
 	dikongsi eksport XLSX & CSV. Wang per currency: baris satu currency →
 	nombor + kolum 'Currency'; campur currency → string pecahan
 	'RM 1,000.00 · S$ 20.00'. Return (rows, nama asas fail)."""
-	rows_src, base = _booking_download_scope(trip_groups, bookings, all_scope)
+	rows_src, base = _booking_download_scope(travel_dates, bookings, all_scope)
 
 	def money(b, field):
 		"""Nilai wang satu field — nombor (satu currency) atau string
@@ -5228,7 +5146,7 @@ def _booking_export_rows(trip_groups: "list | str" = None,
 	headers = [
 		"No", "Booking No", "Booking ID", "Customer", "Email", "Phone",
 		"Booking Status", "Payment Status", "Booking Channel",
-		"Checkout Method", "Trip Group Date", "Pax", "Rooms",
+		"Checkout Method", "Travel Date", "Pax", "Rooms",
 		"Docs Verified", "Docs Submitted", "Docs Pending",
 		"Gross", "Paid", "Balance", "Currency",
 		"Voucher Discount", "Price Rule Discount", "Referral Discount",
@@ -5241,7 +5159,7 @@ def _booking_export_rows(trip_groups: "list | str" = None,
 			b.get("customer_name"), b.get("cust_email"), b.get("cust_phone"),
 			b.get("status"), b.get("payment_status"),
 			b.get("booking_channel"), b.get("checkout_method"),
-			b.get("trip_date"), b.get("pax"), b.get("rooms"),
+			b.get("travel_date"), b.get("pax"), b.get("rooms"),
 			b.get("docs_verified"), b.get("docs_submitted"),
 			b.get("pending_docs"),
 			money(b, "gross"), money(b, "paid"), money(b, "balance"),
@@ -5254,7 +5172,7 @@ def _booking_export_rows(trip_groups: "list | str" = None,
 
 
 @frappe.whitelist()
-def download_bookings_excel(trip_groups: "list | str" = None,
+def download_bookings_excel(travel_dates: "list | str" = None,
 							bookings: "list | str" = None,
 							all: "int | str" = None):
 	"""Excel (XLSX) senarai booking — skop group/batch, baris terpilih
@@ -5262,7 +5180,7 @@ def download_bookings_excel(trip_groups: "list | str" = None,
 	download_travellers_excel."""
 	from frappe.utils.xlsxutils import make_xlsx
 
-	rows, base = _booking_export_rows(trip_groups, bookings,
+	rows, base = _booking_export_rows(travel_dates, bookings,
 		all_scope=bool(frappe.utils.cint(all)))
 	out = make_xlsx(rows, "Bookings")
 	frappe.local.response.update({
@@ -5273,7 +5191,7 @@ def download_bookings_excel(trip_groups: "list | str" = None,
 
 
 @frappe.whitelist()
-def download_bookings_csv(trip_groups: "list | str" = None,
+def download_bookings_csv(travel_dates: "list | str" = None,
 						  bookings: "list | str" = None,
 						  all: "int | str" = None):
 	"""CSV senarai booking — baris sama dengan Excel; BOM UTF-8 supaya
@@ -5281,7 +5199,7 @@ def download_bookings_csv(trip_groups: "list | str" = None,
 	import csv
 	import io
 
-	rows, base = _booking_export_rows(trip_groups, bookings,
+	rows, base = _booking_export_rows(travel_dates, bookings,
 		all_scope=bool(frappe.utils.cint(all)))
 	buf = io.StringIO()
 	csv.writer(buf).writerows(rows)
@@ -5708,7 +5626,7 @@ def send_booking_payment_email(booking: str = None,
 	trip = frappe.db.sql("""
 		SELECT tm.trip_name
 		FROM `tabBooking` b
-		LEFT JOIN `tabTrip Group Date` td ON td.name = b.trip_date
+		LEFT JOIN `tabTravel Date` td ON td.name = b.travel_date
 		LEFT JOIN `tabTrip` tm ON tm.name = td.trip
 		WHERE b.name = %(booking)s
 	""", {"booking": b.name}, as_dict=True)

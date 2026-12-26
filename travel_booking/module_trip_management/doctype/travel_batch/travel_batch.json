@@ -51,7 +51,7 @@
   },
   {
    "default": "Admin Grouping",
-   "description": "Merged Departure = tarikh-tarikh ahli digabung menjadi SATU pergi fizikal (krew & bilik dikongsi). Admin Grouping = tarikh berpisah, diurus bersama (krew berputar, pelan bersama). Maklumat sahaja — semantik padanan bilik mengikut cruise_schedule yang dikongsi, bukan medan ini.",
+   "description": "Merged Departure = tarikh-tarikh ahli digabung menjadi SATU pergi fizikal (krew & bilik dikongsi). Admin Grouping = tarikh berpisah, diurus bersama (krew berputar, pelan bersama). Maklumat sahaja \u2014 semantik padanan bilik mengikut cruise_schedule yang dikongsi, bukan medan ini.",
    "fieldname": "batch_mode",
    "fieldtype": "Select",
    "label": "Batch Mode",
@@ -84,7 +84,7 @@
    "label": "Member Travel Dates"
   },
   {
-   "description": "Tarikh-tarikh pergi yang dikumpul dalam batch ini. Pautan balik (Trip Group Date.batch / Travel Date.batch) disinkron automatik.",
+   "description": "Tarikh-tarikh pergi yang dikumpul dalam batch ini. Pautan balik (Travel Date.batch) disinkron automatik.",
    "fieldname": "members",
    "fieldtype": "Table",
    "label": "Members",
@@ -104,17 +104,12 @@
  "link_display_mode": "Search",
  "links": [
   {
-   "group": "Members",
-   "link_doctype": "Trip Group Date",
-   "link_fieldname": "batch"
-  },
-  {
    "group": "Crew",
    "link_doctype": "Crew Slot",
    "link_fieldname": "batch"
   }
  ],
- "modified": "2026-12-01 00:00:00.000000",
+ "modified": "2026-12-04 19:16:36.279026",
  "modified_by": "Administrator",
  "module": "Module Trip Management",
  "name": "Travel Batch",
@@ -155,6 +150,7 @@
    "role": "Accounts User"
   }
  ],
+ "row_format": "Dynamic",
  "sort_field": "start_date",
  "sort_order": "ASC",
  "states": [],

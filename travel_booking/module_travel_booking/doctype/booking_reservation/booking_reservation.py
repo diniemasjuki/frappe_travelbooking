@@ -106,7 +106,7 @@ class BookingReservation(Document):
 		customer_email: DF.ReadOnly | None
 		customer_message: DF.SmallText | None
 		customer_phone: DF.ReadOnly | None
-		date_selection: DF.Link | None
+		travel_date: DF.Link | None
 		delegate_no: DF.Data | None
 		departure_date: DF.ReadOnly | None
 		departure_point: DF.ReadOnly | None
@@ -177,8 +177,6 @@ class BookingReservation(Document):
 		trip_link: DF.Link | None
 		trip_name: DF.ReadOnly | None
 		trip_organizer: DF.ReadOnly | None
-		trip_package: DF.Link | None
-		trip_package_code: DF.ReadOnly | None
 		voucher: DF.ReadOnly | None
 	# end: auto-generated types
 
@@ -480,20 +478,19 @@ class BookingReservation(Document):
 				str(self.cabin_no) + " exceeds the limit)."
 			)
 
-		# SECURITY (P1/C3 — TOCTOU): Lock baris Trip Group Date sebelum kira
-		# sibling — SASARAN LOCK YANG SAMA dengan gate overbooking trip di
-		# api/booking_engine.py (confirm_booking). Dengan itu SEMUA jalan
-		# ciptaan reservation (wizard portal, _activate_booking semasa Payment
-		# Entry submit, admin Desk) tersusun untuk departure yang sama. Tanpa
+		# SECURITY (P1/C3 — TOCTOU): Lock baris Travel Date sebelum kira
+		# sibling — SASARAN LOCK yang menyusun SEMUA jalan ciptaan
+		# reservation (wizard portal, _activate_booking semasa Payment
+		# Entry submit, admin Desk) untuk departure yang sama. Tanpa
 		# lock ni, dua PE submit serentak untuk kabin yang sama boleh baca
 		# "0 sibling" dan kedua-dua insert → kabin fizikal overbooked.
 		# Lock row yang sama = re-entrant dalam transaksi yang sama, jadi
 		# confirm_booking yang dah lock tidak akan deadlock dengan dirinya.
-		trip_date = frappe.db.get_value("Booking", self.booking, "trip_date")
-		if trip_date:
+		travel_date = frappe.db.get_value("Booking", self.booking, "travel_date")
+		if travel_date:
 			frappe.db.sql(
-				"SELECT name FROM `tabTrip Group Date` WHERE name = %s FOR UPDATE",
-				trip_date,
+				"SELECT name FROM `tabTravel Date` WHERE name = %s FOR UPDATE",
+				travel_date,
 			)
 
 		# Kira sibling (rekod LAIN, bukan diri sendiri — dokumen ni belum
@@ -691,23 +688,22 @@ class BookingReservation(Document):
 		})[0][0] + 1
 
 	def refresh_related(self):
-		"""Update Trip Group Date & Flight yang berkaitan.
+		"""Update Flight yang berkaitan.
 
 		Boleh DITUNDA oleh caller batch — set doc.flags.skip_refresh_related
 		= 1 sebelum save supaya N save dalam satu batch tidak menjalankan N
-		refresh (arrange_group_rooming melakukannya: refresh_bookings /
-		refresh_seats ialah kiraan idempoten, jadi caller menjalankan SATU
-		refresh per trip group / flight di hujung batch, dalam transaksi
-		yang sama — keputusan akhir seragam tanpa write amplification).
+		refresh (arrange_group_rooming melakukannya: refresh_seats ialah
+		kiraan idempoten, jadi caller menjalankan SATU refresh per flight
+		di hujung batch, dalam transaksi yang sama — keputusan akhir seragam
+		tanpa write amplification).
+
+		[Cutover F5] refresh Trip Group Date dibuang — occupancy kolam
+		kabin dikira live (hooks sync_cabin_availability), tiada kaunter
+		yatim untuk direfresh.
 		"""
 		if self.flags.get("skip_refresh_related"):
 			return
 		old = self.get_doc_before_save()
-
-		# --- Trip Group Date (via Booking) ---
-		trip_group_date = frappe.db.get_value("Booking", self.booking, "trip_date")
-		if trip_group_date:
-			frappe.get_doc("Trip Group Date", trip_group_date).refresh_bookings()
 
 		# --- Flight ---
 		if self.flight:
@@ -856,7 +852,7 @@ def auto_update_reservation_statuses():
 	Expired) dan booking yang bertukar Completed/Cancelled tanpa melalui
 	laluan berhook. Turut menyegarkan penanda klasifikasi trip
 	(birthday_on_trip / passport_to_expire_on_trip) — tarikh trip yang
-	diubah pada Trip Group Date tak memicu save reservation.
+	diubah pada Travel Date tak memicu save reservation.
 	Idempotent — rekod yang dah tepat dikira semula tanpa write.
 
 	Pulangkan ringkasan {checked, changed} untuk log scheduler.

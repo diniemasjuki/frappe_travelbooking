@@ -423,7 +423,7 @@
 
 {# JSON untuk trip_detail.js — packages di-preload dari get_trip_detail (sudah
    cruise-dedup: group dates yang sama departure_date digabung, jadi
-   trip_group_date setiap package konsisten dengan radio button yang dipaparkan).
+   travel_date setiap package konsisten dengan radio button yang dipaparkan).
    Ini mengelakkan search_packages_by_date (yang tak dedup) pulangkan package
    dari group date yang telah digabung, menyebabkan wish-matching gagal. #}
 <script id="rcDetailData" type="application/json">{
@@ -433,12 +433,11 @@
   "trip_type": {{ ("cruise" if is_cruise else "non_cruise")|tojson }},
   "group_dates": {{ group_dates_json }},
   "trip_packages": {{ trip_packages_json }},
-  "departure_tgds": {{ departure_tgds_json }},
+  "departure_travel_dates": {{ departure_travel_dates_json }},
   "company_symbol": {{ get_company_symbol()|tojson }},
   "currency": {{ (currency or get_company_currency())|tojson }},
   "currency_symbol": {{ (currency_symbol or get_company_symbol())|tojson }},
   "currency_native_only": {{ "true" if currency_native_only else "false" }},
-  "use_package_offers": {{ "true" if use_package_offers else "false" }},
   "default_cruise_category": {{ default_cruise_category|tojson }},
   "has_itinerary_override": {{ "true" if has_itinerary_override else "false" }},
   "gallery_count": {{ gallery|length }}

@@ -22,9 +22,8 @@
 #       15 booking/jam portal tidak sesuai untuk laluan dalaman.
 #
 #   Struktur produk: OFFER SAHAJA (Package Offer identiti-sendiri).
-#   Flag Travel Settings.use_package_offers WAJIB ON dan offer mesti
-#   ada currency sendiri — wizard desk tidak menyokong struktur legacy
-#   Trip Group Date / Trip Package.
+#   Offer mesti ada currency sendiri dan berpaut pada satu Travel Date
+#   (anchor tunggal tarikh) — wizard desk tidak menyokong struktur lama.
 #
 # Role on-behalf: role staf desk mestilah berada dalam
 # Travel Settings.on_behalf_roles (channel "Staff") supaya
@@ -57,12 +56,10 @@ def get_wizard_context() -> dict:
 	"""Bootstrap wizard booking desk (satu panggilan semasa buka halaman).
 
 	Pulangkan segala-galanya yang wizard perlukan SEBELUM pilihan produk
-	dibuat — flag struktur, kemampuan on-behalf session user, had kabin
-	per booking, dan dokumen T&C aktif (untuk tick persetujuan Step 4
-	dengan terms_reference yang SAH digate _confirm_booking_impl).
+	dibuat — kemampuan on-behalf session user, had kabin per booking,
+	dan dokumen T&C aktif (untuk tick persetujuan Step 4 dengan
+	terms_reference yang SAH digate _confirm_booking_impl).
 
-	- use_package_offers: wizard desk OFFER-ONLY — bila flag OFF, wizard
-	  disekat dengan mesej jelas (bukan gagal senyap semasa submit).
 	- on_behalf.ok: FALSE bila role session user belum berada dalam
 	  Travel Settings.on_behalf_roles — wizard memaparkan banner sekatan
 	  (gate OTP server akan throw kalau dipaksakan).
@@ -74,14 +71,12 @@ def get_wizard_context() -> dict:
 
 	from travel_booking.api.constants import get_max_cabins
 	from travel_booking.api.terms import get_active_terms_record
-	from travel_booking.utils.flags import use_package_offers
 
 	actor = resolve_booking_actor()
 	terms = get_active_terms_record()
 	settings = frappe.get_cached_doc("Travel Settings")
 
 	return {
-		"use_package_offers": bool(use_package_offers()),
 		"max_cabins": get_max_cabins(),
 		# Terma deposit global (fallback bila offer tiada override) — mirror
 		# _effective_payment_terms: offer.deposit_percent/final_payment_days
@@ -151,10 +146,6 @@ def list_sellable_offers(trip: Optional[str] = None, q: Optional[str] = None,
 			"name", "offer_name", "package", "trip", "travel_date",
 			"currency", "departure_date", "return_date", "ship_name",
 			"cruise_schedule", "deposit_percent", "final_payment_days",
-			# Nama warisan untuk parity panggilan portal — voucher ber-scope
-			# (validate_voucher) & price-rule ctx berjalan atas nama legacy
-			# Trip Package / TGD (identik dengan booknow.js offer-mode).
-			"legacy_trip_package", "legacy_tgd",
 		],
 		order_by="departure_date asc, name asc",
 		limit=limit,
@@ -297,8 +288,8 @@ def create_desk_booking(package_offer: str, selections: str, billing: str,
 
 	TIADA booking_number (tiada re-confirm "Back dari checkout" di desk) dan
 	TIADA amount_paid/trip_package/travel_package (impl abaikan amount_paid;
-	wizard desk OFFER-ONLY — trip_group_date dinormalisasi server daripada
-	provenance offer). Pulangan serupa portal: booking_number, sales_order,
+	wizard desk OFFER-ONLY — travel_date diambil daripada provenance offer).
+	Pulangan serupa portal: booking_number, sales_order,
 	grand_total/net_total/amount_due, payment_url, addons_*, dll.
 	"""
 	_require_access()
@@ -306,14 +297,6 @@ def create_desk_booking(package_offer: str, selections: str, billing: str,
 	offer = (package_offer or "").strip()
 	if not offer:
 		frappe.throw(_("Package Offer is required for the desk booking wizard."))
-
-	from travel_booking.utils.flags import use_package_offers
-	if not use_package_offers():
-		frappe.throw(_(
-			"The new package-offer structure is switched off "
-			"(Travel Settings → Use Package Offers). Enable it to use the "
-			"desk booking wizard."
-		))
 
 	# Wizard desk OFFER-ONLY — offer mesti identiti-sendiri (ada currency
 	# sendiri; harga terus dari Price Matrix). Offer warisan (tanpa
@@ -326,9 +309,14 @@ def create_desk_booking(package_offer: str, selections: str, billing: str,
 			"and cannot be sold through the desk booking wizard."
 		).format(offer))
 
+	# Anchor Travel Date — server-authoritative daripada provenance offer
+	# (hierarki Trip >> Travel Date >> Package Offer; offer mesti anak
+	# satu Travel Date).
+	travel_date = frappe.db.get_value("Package Offer", offer, "travel_date") or ""
+
 	from travel_booking.api.booking_engine import _confirm_booking_impl
 	result = _confirm_booking_impl(
-		trip_group_date="",  # dinormalisasi server daripada provenance offer
+		travel_date=travel_date,
 		selections=selections,
 		billing=billing,
 		payment_type=payment_type,
@@ -337,7 +325,6 @@ def create_desk_booking(package_offer: str, selections: str, billing: str,
 		voucher_code=voucher_code,
 		affiliate_code=affiliate_code,
 		amount_paid=None,
-		trip_package=None,
 		sales_persons=sales_persons,
 		bank_transfer_ref=bank_transfer_ref,
 		bank_transfer_date=bank_transfer_date,

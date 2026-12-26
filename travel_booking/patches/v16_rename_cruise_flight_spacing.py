@@ -2,6 +2,8 @@ import frappe
 
 
 def execute():
+	if not frappe.db.table_exists("Trip Group Date"):
+		return  # cutover F5 — jadual TGD sudah digugur
 	# Tukar nilai package_type "Cruise+Flight" → "Cruise + Flight" (rephrase
 	# label dengan spacing sekitar "+"; kod dalaman "FC" kekal). Meliputi:
 	#   1. Trip Package.package_type (punca / enum sebenar)

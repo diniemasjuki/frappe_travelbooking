@@ -75,27 +75,71 @@ def get_payment_settings():
     # Pages that know the currency should use online_payment_by_currency instead.
     online_payment_enabled = any(online_payment_by_currency.values())
 
+    # Kaedah pembayaran manual yang dikonfigurasi dalam Travel Settings
+    manual_methods = []
+    for m in (settings.get("manual_payment_methods") or []):
+        if not getattr(m, "enabled", 1) or not getattr(m, "mode_of_payment", None):
+            continue
+        manual_methods.append({
+            "mode_of_payment":       m.mode_of_payment,
+            "display_label":         (m.display_label or m.mode_of_payment).strip(),
+            "show_bank_details":     bool(getattr(m, "show_bank_details", 0)),
+            "require_receipt":       bool(getattr(m, "require_receipt", 1)),
+            "cashback_eligible":     bool(getattr(m, "cashback_eligible", 0)),
+            "reference_placeholder": (getattr(m, "reference_placeholder", "") or "").strip(),
+        })
+    if not manual_methods:
+        manual_methods = [
+            {
+                "mode_of_payment": "Bank Transfer",
+                "display_label": "Bank Transfer / DuitNow",
+                "show_bank_details": True,
+                "require_receipt": True,
+                "cashback_eligible": True,
+                "reference_placeholder": "e.g. FPX1234567 / DuitNow Ref",
+            },
+            {
+                "mode_of_payment": "Cash",
+                "display_label": "Cash",
+                "show_bank_details": False,
+                "require_receipt": True,
+                "cashback_eligible": False,
+                "reference_placeholder": "e.g. Official Receipt No. / Cash Voucher",
+            },
+            {
+                "mode_of_payment": "Card Terminal",
+                "display_label": "Card Terminal (EDC)",
+                "show_bank_details": False,
+                "require_receipt": True,
+                "cashback_eligible": False,
+                "reference_placeholder": "e.g. Terminal Approval / Trace No.",
+            },
+            {
+                "mode_of_payment": "Other",
+                "display_label": "Other Manual Method",
+                "show_bank_details": False,
+                "require_receipt": True,
+                "cashback_eligible": False,
+                "reference_placeholder": "e.g. Cheque / Reference No.",
+            },
+        ]
+
     return {
         # dict {currency: {bank_name, account_name, account_number}} —
         # KOSONG ({}) untuk currency yang admin belum konfigurasikan
-        # Bank Account (Manual Transfer patut disembunyikan/dilumpuhkan
-        # di frontend untuk currency macam ni — rujuk dokumen reka
-        # bentuk, "sembunyikan pilihan payment, bukan fallback senyap").
+        # Bank Account.
         "bank_accounts":                    bank_accounts_by_currency,
         "cashback_enabled":                 bool(getattr(settings, "manual_transfer_cashback_enabled", 0)),
         "cashback_percent":                 float(getattr(settings, "manual_transfer_cashback_percent", 0) or 0),
         "default_deposit_percent":          float(getattr(settings, "default_deposit_percent", 20) or 20),
+        "default_final_payment_days":       int(getattr(settings, "default_final_payment_days", 30) or 0),
+        "payment_term_note":                (getattr(settings, "payment_term_note", "") or "").strip(),
+        "hold_expiry_hours":                int(getattr(settings, "hold_expiry_hours", 72) or 0),
+        "manual_payment_methods":           manual_methods,
         "support_email":                    getattr(settings, "support_email", "") or "",
         "support_phone":                    getattr(settings, "support_phone", "") or "",
-        # Online payment (Stripe) availability — hides/disables the Online
-        # Payment option at checkout when no Payment Gateway Account is
-        # configured in Travel Settings > Currency Accounts.
         "online_payment_enabled":           online_payment_enabled,
         "online_payment_by_currency":       online_payment_by_currency,
-        # Minimum chargeable amount (company currency) untuk Online Payment.
-        # Bila jumlah caj customer di bawah nilai ni, frontend sembunyikan
-        # pilihan Online Payment (fallback ke Manual/Held) dan guard server
-        # di create_payment_intent (stripe_checkout.py) reject. 0 = dilumpuhkan.
         "online_payment_min_amount":        float(getattr(settings, "online_payment_min_amount", 0) or 0),
     }
 
@@ -143,30 +187,48 @@ def get_my_sales_person():
 # ══════════════════════════════════════════════
 
 @frappe.whitelist(allow_guest=True)
-def get_wizard_confirmation(booking_number: str, pr: str = None):
-    """Data ringan untuk papar step Confirm selepas redirect dari checkout (Stripe).
+def get_wizard_confirmation(booking_number: str, pr: str = None, token: str = None):
+    """Data ringan untuk papar step Confirm selepas redirect dari checkout
+    (Stripe `/checkout`), manual payment (`/manual-payment`), atau Held Booking.
     Tiada data sensitif traveller — hanya untuk paparan status booking.
-    Loose-token check via 'pr' (Payment Request) untuk elak sesiapa teka booking_number.
+    Disahkan melalui 'pr' (Payment Request), 'token' (confirm/manual token),
+    atau sesi pemilik/staf bagi elak sesiapa teka booking_number."""
+    token = (token or "").strip()
+    pr = (pr or "").strip()
 
-    Approach: Baca terus dari Booking doctype — field trip_name, departure_date,
-    return_date, is_a_cruise_trip dah ada pada Booking sendiri!
-    """
-    # SECURITY FIX (P2/W1): 'pr' WAJIB — dulu opsyenal, jadi sesiapa boleh
-    # walk booking_number berurutan (cth BK2609009 → BK2609010) dan baca
-    # status + grand_total/advance_paid pelanggan lain TANPA token. Semakan
-    # pasangan pr↔booking ada di bawah (STEP 2: pr_so != primary_so →
-    # throw) tapi DILANGKAU bila 'pr' kosong. Wizard sentiasa hantar 'pr'
-    # (pollWizardConfirmation); kalau gagal, JS render dari snapshot.
-    if not pr:
+    token_authorized = False
+    if token and booking_number:
+        for cache_prefix in ("confirm_token_", "manual_pay_token_"):
+            cached = frappe.cache().get_value(cache_prefix + booking_number)
+            if isinstance(cached, dict) and cached.get("token") == token:
+                token_authorized = True
+                break
+
+    session_authorized = False
+    if not pr and not token_authorized and frappe.session.user != "Guest":
+        bk_auth = frappe.db.get_value(
+            "Booking", {"booking_number": booking_number},
+            ["booked_by", "cust_email"], as_dict=True
+        )
+        if bk_auth:
+            roles = set(frappe.get_roles(frappe.session.user))
+            if (roles & {"System Manager", "Tour Manager", "Tour Operator", "Sales User"}
+                    or bk_auth.booked_by == frappe.session.user
+                    or (bk_auth.cust_email or "").lower() == (frappe.session.user or "").lower()):
+                session_authorized = True
+
+    if not pr and not token_authorized and not session_authorized:
         frappe.throw("Invalid or missing payment reference.", frappe.PermissionError)
 
     # === STEP 1: Dapatkan Booking record dengan SEMUA field yang diperlukan ===
-    # NOTE: Booking guna 'cruise_start'/'cruise_end', BUKAN 'sailing_start'/'sailing_end'
     try:
         booking = frappe.db.get_value("Booking", {"booking_number": booking_number},
-            ["name", "booking_number", "status", "trip_package", "trip_date",
-             "trip_name", "departure_date", "return_date",
-             "cruise_start", "cruise_end", "is_a_cruise_trip", "is_cruise_only"],
+            ["name", "booking_number", "status", "package_offer",
+             "travel_date", "package_offer", "trip_name", "trip_title",
+             "departure_date", "return_date", "cruise_start", "cruise_end",
+             "is_a_cruise_trip", "is_cruise_only", "booked_pax",
+             "checkout_method", "hold_expires_on", "cust_email",
+             "payment_due_amount", "package_type"],
             as_dict=True)
     except Exception as e:
         frappe.throw(f"Booking not found: {e}")
@@ -174,37 +236,37 @@ def get_wizard_confirmation(booking_number: str, pr: str = None):
     if not booking:
         frappe.throw("Booking not found.")
 
-    # === STEP 2: Extract data dari Booking (field-field ni wujud pada Booking) ===
-    trip_name = booking.trip_name or ""
-    trip_group_name = ""
+    trip_name = booking.trip_title or booking.trip_name or ""
+    group_name = ""
     departure_date = str(booking.departure_date) if booking.departure_date else ""
     return_date = str(booking.return_date) if booking.return_date else ""
-    # Map cruise_start/end → sailing_start/end untuk frontend consistency
     sailing_start = str(booking.cruise_start) if getattr(booking, 'cruise_start', None) else ""
     sailing_end = str(booking.cruise_end) if getattr(booking, 'cruise_end', None) else ""
     is_cruise_trip = bool(booking.is_a_cruise_trip)
 
-    # === STEP 3: Dapatkan group name dari Trip Group Date (field ni tak ada di Booking) ===
-    if booking.trip_date:
+    # Anchor tunggal Travel Date (cutover F5) — nama paparan daripada
+    # travel_date_name.
+    if booking.travel_date:
         try:
-            tgd = frappe.db.get_value("Trip Group Date", booking.trip_date,
-                ["trip_group_name"], as_dict=True)
-            if tgd:
-                trip_group_name = tgd.trip_group_name or ""
+            td = frappe.db.get_value("Travel Date", booking.travel_date,
+                ["travel_date_name"], as_dict=True)
+            if td:
+                group_name = td.travel_date_name or ""
         except Exception:
-            pass  # Non-critical
+            pass
 
-    # === STEP 3: Dapatkan package type dari Trip Package ===
-    package_label = ""
-    if booking.trip_package:
+    package_label = booking.package_type or ""
+    # [Cutover F5] identiti pakej = Package Offer (doctype pakej warisan
+    # dipadam) — label paparan daripada offer_name.
+    if not package_label and booking.package_offer:
         try:
-            pkg_data = frappe.db.get_value("Trip Package", booking.trip_package,
-                                          ["package_type"],
+            offer_data = frappe.db.get_value("Package Offer", booking.package_offer,
+                                          ["offer_name"],
                                           as_dict=True)
-            if pkg_data:
-                package_label = pkg_data.package_type or ""
+            if offer_data:
+                package_label = offer_data.offer_name or ""
         except Exception:
-            pass  # Non-critical
+            pass
 
     primary_so = _get_primary_so(booking.name)
 
@@ -212,41 +274,74 @@ def get_wizard_confirmation(booking_number: str, pr: str = None):
         try:
             pr_so = frappe.db.get_value("Payment Request", pr, "reference_name")
         except Exception:
-            pr_so = None  # Payment Request mungkin dah di-delete selepas payment
+            pr_so = None
         if pr_so and pr_so != primary_so:
             frappe.throw("Invalid reference.", frappe.PermissionError)
 
-    # NOTA: "Disable Rounded Total" kini global (Selling Settings) — semua
-    # SO (wizard/addon) tak lagi guna rounded_total, standardize ke
-    # grand_total sahaja merentasi app (rujuk juga nota di confirm_booking()).
     grand_total = 0
     advance_paid = 0
+    so_currency = "MYR"
+    manual_payment_method = ""
+    manual_payment_amount = 0.0
     if primary_so:
         try:
             so = frappe.db.get_value("Sales Order", primary_so,
-                                     ["grand_total", "advance_paid"], as_dict=True)
+                                     ["grand_total", "advance_paid", "currency"], as_dict=True)
             if so:
                 grand_total  = float(so.grand_total or 0)
                 advance_paid = float(so.advance_paid or 0)
+                so_currency  = so.currency or "MYR"
+            # Semak Payment Entry manual draft terkini (untuk paparan skrin pengesahan manual)
+            draft_pe = frappe.db.sql("""
+                SELECT pe.mode_of_payment, pe.paid_amount, pe.reference_no, pe.reference_date
+                FROM `tabPayment Entry` pe
+                INNER JOIN `tabPayment Entry Reference` per ON per.parent = pe.name
+                WHERE per.reference_doctype = 'Sales Order'
+                  AND per.reference_name = %s
+                  AND pe.docstatus = 0
+                ORDER BY pe.creation DESC
+                LIMIT 1
+            """, primary_so, as_dict=True)
+            if draft_pe:
+                manual_payment_method = draft_pe[0].mode_of_payment or "Manual Payment"
+                manual_payment_amount = float(draft_pe[0].paid_amount or 0)
         except Exception as _so_err:
             frappe.log_error(f"SO lookup failed: {_so_err}", "Wizard Confirmation")
+
+    # ITEM 8: Bilangan keseluruhan bilik/kabin (unik cabin_no daripada Booking Item)
+    total_rooms = 0
+    try:
+        room_rows = frappe.db.sql("""
+            SELECT COUNT(DISTINCT cabin_no)
+            FROM `tabBooking Item`
+            WHERE booking = %s AND IFNULL(status, '') != 'Cancelled'
+              AND IFNULL(cabin_no, 0) > 0
+        """, booking.name)
+        total_rooms = int(room_rows[0][0] or 0) if room_rows else 0
+    except Exception:
+        total_rooms = 0
 
     return {
         "booking_number":  booking.booking_number,
         "booking_status":  booking.status,
-        # Data terus daripada Booking doctype (field dah wujud semasa create)
-        "trip_name":       booking.trip_name or "",
-        "group_name":      trip_group_name,  # Dari Trip Group Date (Step 2)
-        "departure_date":  str(booking.departure_date) if booking.departure_date else "",
-        "return_date":     str(booking.return_date) if booking.return_date else "",
+        "trip_name":       trip_name,
+        "group_name":      group_name,
+        "departure_date":  departure_date,
+        "return_date":     return_date,
         "sailing_start":   sailing_start,
         "sailing_end":     sailing_end,
-        "is_cruise_trip":  bool(booking.is_a_cruise_trip),
-        "package_label":   package_label,  # Dari Trip Package (Step 3)
-        # Flight info tak ada dalam doctype — frontend snapshot akan supply
+        "is_cruise_trip":  is_cruise_trip,
+        "package_label":   package_label,
+        "total_rooms":     total_rooms,
+        "total_guests":    int(booking.booked_pax or 0),
+        "checkout_method": booking.checkout_method or "",
+        "hold_expires_on": str(booking.hold_expires_on) if booking.hold_expires_on else "",
+        "cust_email":      booking.cust_email or "",
+        "currency":        so_currency,
+        "manual_payment_method": manual_payment_method,
+        "manual_payment_amount": manual_payment_amount,
         "flight_label":    "",
         "flight":          "",
-        # Payment info dari Sales Order
         "grand_total":     grand_total,
         "advance_paid":    advance_paid,
         "payment_status":  _compute_payment_status(advance_paid, grand_total),
@@ -256,7 +351,7 @@ def get_wizard_confirmation(booking_number: str, pr: str = None):
 def _get_booking_details_offer(offer_name: str):
     """Mod OFFER (F5 struktur baharu) untuk get_booking_details: baca kabin
     + harga daripada Package Offer — kontrak pulangan SERASI dengan aliran
-    legacy (trip / trip_group_date / cabins) supaya booknow.js Step 1 dan
+    wizard (trip / travel_date / cabins) supaya booknow.js Step 1 dan
     trip_detail.js tidak perlu diubah.
 
     Sumber: tarikh & trip daripada Travel Date (satu sumber kebenaran);
@@ -275,7 +370,7 @@ def _get_booking_details_offer(offer_name: str):
 
     td = frappe.db.get_value(
         "Travel Date", offer.travel_date,
-        ["name", "trip", "departure_date", "return_date",
+        ["name", "trip", "travel_date_name", "departure_date", "return_date",
          "sailing_start", "sailing_end", "ship_name", "ship_code"],
         as_dict=True,
     )
@@ -372,14 +467,14 @@ def _get_booking_details_offer(offer_name: str):
                 gallery_map.setdefault(f.attached_to_name, []).append(f.file_url)
 
     # Travel Price Rule — ctx daripada Travel Date (scoping trip/tarikh);
-    # scoping pakej/group-date legacy tidak terpakai untuk offer.
+    # anchor rule ialah nama Travel Date itu sendiri (cutover F5).
     from travel_booking.api.price_rule import (
         apply_price_rules, dominant_rule_info,
     )
     rule_ctx = {
         "trip": td.trip,
-        "trip_group_date": None,
-        "trip_package": None,
+        "travel_date": td.name,
+        "package_offer": None,
         "currency": offer.currency,
         "departure_date": td.departure_date,
     }
@@ -493,10 +588,9 @@ def _get_booking_details_offer(offer_name: str):
             "is_a_cruise_trip": bool(trip.is_a_cruise_trip),
             "trip_image":       trip.trip_image or "/assets/travel_booking/img/defaultaroya.jpg",
         },
-        "trip_group_date": {
+        "travel_date": {
             "name":             td.name,
-            "trip_group_name":  offer.offer_name or td.name,
-            "trip_group_code":  "",
+            "travel_date_name": td.travel_date_name or offer.offer_name or td.name,
             "departure_date":   str(td.departure_date) if td.departure_date else "",
             "return_date":      str(td.return_date)    if td.return_date    else "",
             "total_days":       (nights + 1) if nights else 0,
@@ -509,189 +603,15 @@ def _get_booking_details_offer(offer_name: str):
 
 
 @frappe.whitelist(allow_guest=True)
-def get_booking_details(trip_group_date: str, trip_package: str = None,
-                        package_offer: str = None):
-    """Return trip + sailing info + cabin categories with pricing.
-    Pricing dibaca dari Trip Package Price (child Trip Package), setiap
-    row berkait dengan satu Trip Price Category (kategori bilik/kabin).
-    Room Availability dibuang — inventori bilik diurus manual oleh admin.
+def get_booking_details(travel_date: str = None, package_offer: str = None):
+    """Return trip + sailing info + kategori kabin dengan harga —
+    sumber tunggal: Package Offer.price_matrix + kolam cabin_rates
+    schedule (cutover F5)."""
 
-    package_offer (F5 struktur baharu): bila dihantar, mod OFFER dijalankan
-    — kabin + harga dibaca terus daripada OFFER (Price Matrix child Trip
-    Package Price parenttype='Package Offer'), tarikh/ops daripada Travel
-    Date, availabiliti kabin daripada kolam cabin_rates Trip Cruise
-    Schedule. trip_group_date/trip_package (nama legacy) diabaikan.
-    """
-    if package_offer:
-        return _get_booking_details_offer(package_offer)
-    td = frappe.db.get_value(
-        "Trip Group Date", trip_group_date,
-        ["name", "trip", "trip_group_name", "trip_group_code", "status",
-         "departure_date", "return_date", "sailing_start", "sailing_end",
-         "ship_name", "ship_code", "total_days", "total_nights",
-         "embarkation_port", "disembarkation_port"],
-        as_dict=True
-    )
-    if not td:
-        frappe.throw("Trip Group Date not found.")
+    if not package_offer:
+        frappe.throw("package_offer is required (cutover F5 — harga warisan Trip Package dihapuskan).")
+    return _get_booking_details_offer(package_offer)
 
-    trip = frappe.db.get_value(
-        "Trip", td.trip,
-        ["name", "trip_name", "description", "is_a_cruise_trip", "trip_image"],
-        as_dict=True
-    )
-    if not trip:
-        frappe.throw("Trip not found.")
-
-    # Nama pakej tidak sah (cth nilai basi dari snapshot sesi lama dengan
-    # suffix varian "TP260913:1") — dahulu memulangkan 0 kabin secara
-    # senyap, kini error jelas supaya frontend/user tahu pilihan pakej
-    # perlu dibuat semula (booknow.js resolveTripPackageName() dah
-    # auto-betulkan nilai sebegini, throw ni perlindungan lapis kedua).
-    if trip_package and not frappe.db.exists("Trip Package", trip_package):
-        frappe.throw(
-            "Trip Package not found. Please go back and select your package again."
-        )
-
-    # Pricing rows dari Trip Package Price (child Trip Package), JOIN
-    # Trip Price Category untuk dapatkan maklumat kategori bilik/kabin.
-    pricing_rows = frappe.db.sql("""
-        SELECT
-            tpp.pricing_for_class AS room_category,
-            tpc.category_name,
-            tpc.category_group,
-            tpc.capacity,
-            tpc.max_capacity,
-            tpc.description,
-            tpc.room_profile,
-            tpc.read_more_url,
-            tpc.youtube_url,
-            tpp.price_adult_single,
-            tpp.price_adult,
-            tpp.price_upperberth,
-            tpp.price_children,
-            tpp.price_infant
-        FROM `tabTrip Package Price` tpp
-        JOIN `tabTrip Price Category` tpc ON tpc.name = tpp.pricing_for_class
-        WHERE tpp.parent = %s AND tpp.parenttype = 'Trip Package'
-        ORDER BY tpp.idx ASC
-	    """, trip_package, as_dict=True)
-
-    # Gallery kabin — slide gambar diambil dari Attachment Gallery kategori
-    # (rekod File yang dilampir pada Trip Price Category, sama sumber dengan
-    # field attachment_gallery_ktzn di Desk). Satu query untuk semua kategori
-    # supaya tiada N+1; hanya fail imej PUBLIC — fail private tak akan
-    # dapat dihubungi guest portal (URL /files/ perlu auth).
-    gallery_map = {}
-    cat_names = [r.room_category for r in pricing_rows]
-    if cat_names:
-        for f in frappe.get_all(
-            "File",
-            filters={
-                "attached_to_doctype": "Trip Price Category",
-                "attached_to_name": ["in", cat_names],
-                "is_folder": 0,
-                "is_private": 0,
-            },
-            fields=["attached_to_name", "file_url"],
-            order_by="creation asc",
-            limit_page_length=0,
-        ):
-            if f.file_url and f.file_url.lower().endswith(
-                (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif")
-            ):
-                gallery_map.setdefault(f.attached_to_name, []).append(f.file_url)
-
-    # Travel Price Rule (promosi price-slash): pricing yang dipulangkan
-    # adalah HARGA PROMO (harga jualan sebenar). Bila rule berkesan,
-    # original_pricing + price_rule disertakan supaya frontend boleh
-    # papar strikethrough harga asal + badge promosi.
-    from travel_booking.api.price_rule import (
-        apply_price_rules, resolve_ctx, dominant_rule_info,
-    )
-    rule_ctx = resolve_ctx(trip_package, trip_group_date)
-    eff_map, applied_info = apply_price_rules(
-        {r.room_category: r for r in pricing_rows}, rule_ctx
-    )
-
-    cabins = []
-    for row in pricing_rows:
-        # Room Availability doctype dibuang — semua kategori dianggap available.
-        # Kawalan bilik sebenar diurus admin (order batch dari Aroya).
-        available = 1
-
-        # Harga berkesan (promo) — fallback ke row asal bila tiada rule.
-        eff = eff_map.get(row.room_category) or row
-        applied = applied_info.get(row.room_category)
-
-        cabin = {
-            "room_category": row.room_category,
-            "room_name":     row.category_name or row.room_category,
-            "category_group": row.category_group,
-            "capacity":      row.capacity or 2,
-            # max_capacity == 0 eksplisit -> UNLIMITED (jangan fallback ke
-            # capacity). None/kosong -> fallback capacity (behavior sedia).
-            "max_capacity":  row.max_capacity if row.max_capacity is not None else (row.capacity or 2),
-            "description":   row.description or "",
-            "room_image":    row.room_profile or "",
-            # Senarai URL gambar dari Attachment Gallery kategori — sumber
-            # utama slide carousel kad kabin (booknow.js). room_image di atas
-            # kekal sebagai fallback bila kategori tiada gallery.
-            "room_gallery":  gallery_map.get(row.room_category, []),
-            "read_more_url": row.read_more_url or "",
-            # Link video bilik (YouTube). Di-booknow.js, gambar room_profile
-            # jadi POSTER/placeholder — klik untuk embed iframe YouTube.
-            "room_video_url": row.youtube_url or "",
-            "pricing": {
-                "price_adult_single":     float(eff.price_adult_single     or 0),
-                "price_adult":            float(eff.price_adult           or 0),
-                "price_upperberth": float(eff.price_upperberth or 0),
-                "price_children":         float(eff.price_children        or 0),
-                "price_infant":           float(eff.price_infant          or 0),
-            },
-            "available":    available,
-            "is_available": available > 0,
-        }
-        if applied:
-            cabin["original_pricing"] = {
-                "price_adult_single":     float(row.price_adult_single     or 0),
-                "price_adult":            float(row.price_adult            or 0),
-                "price_upperberth": float(row.price_upperberth or 0),
-                "price_children":         float(row.price_children         or 0),
-                "price_infant":           float(row.price_infant           or 0),
-            }
-            cabin["price_rule"] = dominant_rule_info(applied)
-        cabins.append(cabin)
-
-
-    return {
-        "trip": {
-            "name":             trip.name,
-            "trip_name":        trip.trip_name,
-            "description":      trip.description or "",
-            "is_a_cruise_trip": bool(trip.is_a_cruise_trip),
-            # Cover image untuk background hero banner wizard — fallback
-            # default SAMA dengan katalog (_enrich_trips di trip_catalog.py).
-            "trip_image":       trip.trip_image or "/assets/travel_booking/img/defaultaroya.jpg",
-        },
-        "trip_group_date": {
-            "name":             td.name,
-            "trip_group_name":  td.trip_group_name or "",
-            "trip_group_code":  td.trip_group_code or "",
-            "departure_date":   str(td.departure_date) if td.departure_date else "",
-            "return_date":      str(td.return_date)    if td.return_date    else "",
-            "total_days":       td.total_days or 0,
-            "total_nights":     td.total_nights or 0,
-            "ship_name":        td.ship_name or "",
-            "ship_code":        td.ship_code or "",
-        },
-        "cabins": cabins,
-    }
-
-
-# ══════════════════════════════════════════════
-# 6. PRICING — BACKEND CALCULATION
-# ══════════════════════════════════════════════
 
 def fmt_currency(amount, currency=None):
     """Format amount dengan symbol currency yang BETUL — SENGAJA baca
@@ -974,31 +894,9 @@ def _matrix_map(offer_name, parentfield):
 	return map_
 
 
-def _get_pricing_map(trip_package):
-    """Return {pricing_for_class: {...}} dari Trip Package Price (child
-    Trip Package). Setiap row berkait dengan satu Trip Price Category
-    (kategori bilik/kabin) melalui field 'pricing_for_class'.
-    """
-    # Guardrail migrasi currency: harga pakej yang berflag
-    # 'price_review_required' belum disemak/diisi semula dalam company
-    # currency. Halang SEBARANG kiraan harga (confirm_booking, voucher,
-    # addon) supaya booking tak jadi atas harga pra-migrasi yang salah.
-    # Admin uncheck flag selepas semak & isi semula harga (company currency).
-    if frappe.db.get_value("Trip Package", trip_package, "price_review_required"):
-        frappe.throw(
-            "Pricing for this package is currently under review. "
-            "Please contact the admin to complete the currency review."
-        )
-
-    rows = frappe.db.sql("""
-        SELECT pricing_for_class AS room_category,
-               price_adult_single, price_adult, price_upperberth,
-               price_children, price_toddler, price_infant
-        FROM `tabTrip Package Price`
-        WHERE parent = %s AND parenttype = 'Trip Package'
-    """, trip_package, as_dict=True)
-    return {r.room_category: r for r in rows}
-
+# [BUANG cutover F5] _get_pricing_map — harga warisan Trip Package
+# dihapuskan; sumber harga tunggal = _get_offer_pricing_map (Price
+# Matrix Package Offer).
 
 def _price_selection(price, main_guests, extra_beds, infants, is_cruise=True):
     """Kira harga satu selection.
@@ -1298,108 +1196,11 @@ def get_price_category_config(trip_type: str = "non_cruise"):
     return defaults
 
 
-@frappe.whitelist(allow_guest=True)
-def search_packages_by_date(start_date: str, end_date: str, trip: str = None):
-    """Cari packages berdasarkan sailing/departure dates.
-
-    Query guna sailing_start:sailing_end (cruise) atau
-    departure_date:return_date (non-cruise). Dipanggil oleh
-    trip_detail.js bila user pilih tarikh — bukan pre-loaded.
-    Filter `trip` (Trip doctype name) hadkan carian kepada trip yang aktif sahaja.
-
-    Currency listing (paksi multi-company — rantaian sama dengan page
-    katalog): hanya pakej Active dalam currency terpilih dipulangkan.
-    Fallback: bila tiada pakej currency itu pada tarikh tersebut, SEMUA
-    pakej native dipulangkan (elak tarikh mati di page detail).
-    """
-    if not start_date or not end_date:
-        return []
-
-    from travel_booking.www.trips import _get_currency_filter
-    currency = _get_currency_filter()
-
-    params = {"start": start_date, "end": end_date, "trip": trip, "currency": currency}
-    trip_clause = "AND tgd.trip = %(trip)s" if trip else ""
-    currency_clause = "AND tp.currency = %(currency)s"
-
-    packages = frappe.db.sql(
-        """
-        SELECT tp.name AS trip_package, sel.trip_group_date AS group_date,
-               tp.package_title, tp.package_type, tp.airport_form,
-               ap.airport_name, tp.currency, cur.symbol AS currency_symbol,
-               tgd.departure_date, tgd.return_date, tgd.sailing_start, tgd.sailing_end,
-               tgd.total_days, tgd.total_nights, tgd.is_cruise_only
-        FROM `tabTrip Package` AS tp
-        JOIN `tabTrip Package Group Date Select` AS sel ON sel.parent = tp.name
-        JOIN `tabTrip Group Date` AS tgd ON tgd.name = sel.trip_group_date
-        LEFT JOIN `tabFlight Airport` ap ON ap.name = tp.airport_form
-        LEFT JOIN `tabCurrency` cur ON cur.name = tp.currency
-        WHERE tp.status = 'Active'
-          {trip_clause}
-          {currency_clause}
-          AND (
-            (tgd.sailing_start = %(start)s AND tgd.sailing_end = %(end)s)
-            OR
-            (tgd.departure_date = %(start)s AND tgd.return_date = %(end)s)
-          )
-        ORDER BY tp.package_type ASC, tp.package_title ASC
-        LIMIT 100
-        """.format(trip_clause=trip_clause, currency_clause=currency_clause),
-        params,
-        as_dict=True,
-    )
-
-    # Fallback native: trip ni tiada pakej dalam currency pilihan pada
-    # tarikh tersebut — pulangkan semua pakej (currency native pakej,
-    # wizard tetap caj dalam currency native).
-    if not packages:
-        packages = frappe.db.sql(
-            """
-            SELECT tp.name AS trip_package, sel.trip_group_date AS group_date,
-                   tp.package_title, tp.package_type, tp.airport_form,
-                   ap.airport_name, tp.currency, cur.symbol AS currency_symbol,
-                   tgd.departure_date, tgd.return_date, tgd.sailing_start, tgd.sailing_end,
-                   tgd.total_days, tgd.total_nights, tgd.is_cruise_only
-            FROM `tabTrip Package` AS tp
-            JOIN `tabTrip Package Group Date Select` AS sel ON sel.parent = tp.name
-            JOIN `tabTrip Group Date` AS tgd ON tgd.name = sel.trip_group_date
-            LEFT JOIN `tabFlight Airport` ap ON ap.name = tp.airport_form
-            LEFT JOIN `tabCurrency` cur ON cur.name = tp.currency
-            WHERE tp.status = 'Active'
-              {trip_clause}
-              AND (
-                (tgd.sailing_start = %(start)s AND tgd.sailing_end = %(end)s)
-                OR
-                (tgd.departure_date = %(start)s AND tgd.return_date = %(end)s)
-              )
-            ORDER BY tp.package_type ASC, tp.package_title ASC
-            LIMIT 100
-            """.format(trip_clause=trip_clause),
-            params,
-            as_dict=True,
-        )
-
-    result = []
-    for p in packages:
-        flight_label = (p.airport_name or p.airport_form) if p.airport_form else "No Flight"
-        result.append({
-            "name": p.trip_package,
-            "trip_group_date": p.group_date,
-            "package_name": p.package_title or "",
-            "package_type": p.package_type or "",
-            "flight": p.airport_form or "",
-            "flight_label": flight_label,
-            "currency": p.currency or "MYR",
-            "currency_symbol": p.currency_symbol or (p.currency or "MYR"),
-            "departure_date": str(p.departure_date) if p.departure_date else "",
-            "return_date": str(p.return_date) if p.return_date else "",
-            "sailing_start": str(p.sailing_start) if p.sailing_start else "",
-            "sailing_end": str(p.sailing_end) if p.sailing_end else "",
-            "total_days": p.total_days,
-            "total_nights": p.total_nights,
-            "is_cruise_only": bool(p.is_cruise_only),
-        })
-    return result
+# [BUANG cutover F5] search_packages_by_date — helper pakej-per-sailing
+# yang JOIN jadual pakej warisan + jadual pilihan tarikh warisan.
+# Doctype-doctype itu telah DIPADAM; katalog & pemilihan tarikh kini
+# berpaut pada Travel Date + Package Offer
+# (rujuk package_catalog.py / pricing._get_booking_details_offer).
 
 
 @frappe.whitelist(allow_guest=True)

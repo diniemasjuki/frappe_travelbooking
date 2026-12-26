@@ -81,7 +81,7 @@
 				searchPlaceholder: 'Search booking / customer…',
 				emptyMsg: 'No bookings for this trip.',
 				filters: [
-					{ key: 'date', label: 'Travel date', of: (b) => b.trip_date || '—' },
+					{ key: 'date', label: 'Travel date', of: (b) => b.travel_date || '—' },
 					{ key: 'status', label: 'Status', of: (b) => b.status || '—' },
 					{ key: 'ym', label: 'Year-month',
 						of: (b) => (b.departure_date || '').slice(0, 7) || '—' },

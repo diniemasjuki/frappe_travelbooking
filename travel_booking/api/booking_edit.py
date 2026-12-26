@@ -39,18 +39,21 @@ from travel_booking.api.cabin_sharing import (
 from travel_booking.api.manage_trip_booking import _require_access
 from travel_booking.api.pricing import (
     _get_offer_pricing_map,
-    _get_pricing_map,
     _validate_selection_capacity,
 )
 from travel_booking.api.so_helpers import (
     _build_item_specs,
+    _cancel_proformas_for_so,
+    _enqueue_proforma_for_so,
     _get_all_booking_sales_orders,
     _get_or_create_travel_item,
     _get_primary_so,
     _link_booking_sales_order,
     _resolve_so_currency_and_rate,
     _so_items_from_specs,
+    _terms_payload_for_booking,
     _write_booking_items,
+    sales_partner_for_booking,
     sales_team_rows_for_booking,
 )
 
@@ -85,7 +88,7 @@ def _load_booking(booking: str) -> frappe._dict:
     return frappe.db.get_value(
         "Booking", name,
         ["name", "booking_number", "status", "payment_status", "booked_pax",
-         "trip_package", "package_offer", "trip_date", "customer",
+         "package_offer", "travel_date", "customer",
          "is_a_cruise_trip", "booking_channel", "voucher"],
         as_dict=True,
     )
@@ -645,11 +648,8 @@ def _category_rates(price, rows: list):
 def _offer_pool_available(booking: frappe._dict, room_category: str) -> int | None:
     """Baca ketersediaan kolam cabin_rates offer untuk kategori (preview
     TANPA lock — gate berlock sebenar check_offer_capacity berlaku masa
-    change). None = tiada kolam (offer darat / legacy) — tiada had."""
+    change). None = tiada kolam (offer darat) — tiada had."""
     if not booking.package_offer:
-        return None
-    from travel_booking.utils.flags import use_package_offers
-    if not use_package_offers():
         return None
     schedule = frappe.db.get_value("Package Offer", booking.package_offer, "cruise_schedule")
     if not schedule:
@@ -772,11 +772,9 @@ def change_booking_cabin_category(booking: str, cabin_no: int,
     )
 
     if b.package_offer:
-        from travel_booking.utils.flags import use_package_offers
-        if use_package_offers():
-            from travel_booking.utils.offer_factory import check_offer_capacity
-            check_offer_capacity(b.package_offer,
-                                 [dict(comp, room_category=new_category)])
+        from travel_booking.utils.offer_factory import check_offer_capacity
+        check_offer_capacity(b.package_offer,
+                             [dict(comp, room_category=new_category)])
 
     # ── Padan baris SO ikut kabin (segmen description) ────────────────
     so_items = frappe.db.get_all(
@@ -1007,11 +1005,9 @@ def create_cabin_upgrade_order(booking: str, cabin_no: int,
     )
 
     if b.package_offer:
-        from travel_booking.utils.flags import use_package_offers
-        if use_package_offers():
-            from travel_booking.utils.offer_factory import check_offer_capacity
-            check_offer_capacity(b.package_offer,
-                                 [dict(comp, room_category=new_category)])
+        from travel_booking.utils.offer_factory import check_offer_capacity
+        check_offer_capacity(b.package_offer,
+                             [dict(comp, room_category=new_category)])
 
     # ── Padan baris SO ikut kabin (delta vs kadar BER-BILLED) ──────────
     so_items = frappe.db.get_all(
@@ -1068,7 +1064,7 @@ def create_cabin_upgrade_order(booking: str, cabin_no: int,
     trip_name = (frappe.db.get_value("Trip", trip, "trip_name")
                  if trip else "") or ""
     group_label = (frappe.db.get_value(
-        "Trip Group Date", b.trip_date, "trip_group_name") or "")
+        "Travel Date", b.travel_date, "travel_date_name") or "")
 
     upgrade_label = "Upgrade ({0} \u2192 {1})".format(old_category, new_category)
     fare_note = ("new fare {0} less billed {1}".format(new_total, billed_total))
@@ -1093,9 +1089,10 @@ def create_cabin_upgrade_order(booking: str, cabin_no: int,
     try:
         so_currency, so_company, so_price_list, conversion_rate = \
             _resolve_so_currency_and_rate(so_state["currency"])
-        # Atribusi salesperson diwarisi dari SO utama booking — order
-        # upgrade mesti membawa salesperson yang sama (prestasi jualan).
+        # Atribusi salesperson & sales partner + T&C diwarisi dari booking
         _upgrade_sales_team = sales_team_rows_for_booking(b.name)
+        _upgrade_partner = sales_partner_for_booking(b.name)
+        _upgrade_terms = _terms_payload_for_booking(b.name)
         so = frappe.get_doc({
             "doctype":                "Sales Order",
             "customer":               b.customer,
@@ -1108,11 +1105,14 @@ def create_cabin_upgrade_order(booking: str, cabin_no: int,
             "currency":               so_currency,
             "conversion_rate":        conversion_rate,
             "disable_rounded_total":  1,
+            **({"sales_partner": _upgrade_partner} if _upgrade_partner else {}),
             **({"sales_team": _upgrade_sales_team} if _upgrade_sales_team else {}),
+            **_upgrade_terms,
         })
         so.insert(ignore_permissions=True)
         so.flags.ignore_permissions = True
         so.submit()
+        _enqueue_proforma_for_so(so.name)
 
         # [Nov 2026] SO upgrade didaftarkan pada registri
         # Booking.sales_orders — purpose "Upgrade" (enum sedia ada).
@@ -1210,7 +1210,7 @@ def _reschedule_guards(b, primary_so: str) -> list:
 
 
 def _booking_trip(b) -> str | None:
-    return frappe.db.get_value("Trip Group Date", b.trip_date, "trip") if b.trip_date else None
+    return frappe.db.get_value("Travel Date", b.travel_date, "trip") if b.travel_date else None
 
 
 def _booking_selections(b, primary_so: str) -> list:
@@ -1244,45 +1244,37 @@ def _booking_selections(b, primary_so: str) -> list:
     return [cabins[k] for k in sorted(cabins.keys())]
 
 
-def _target_pricing_map(b, package_offer, trip_package) -> dict:
-    """Peta harga pakej SASARAN — offer-mode: Price Matrix offer +
-    price rule + surcaj (cermin _booking_pricing_map); legacy: Trip
-    Package Price. Kekal berasingan daripada _booking_pricing_map
-    (booking SEMASA) kerana sasaran berbeza."""
-    if package_offer:
-        from travel_booking.utils.flags import use_package_offers
-        if use_package_offers():
-            from travel_booking.api.cabin_sharing import _booking_pricing_map as _bpm
-            # _booking_pricing_map bina ctx booking — untuk sasaran,
-            # replika cabang offer sahaja (rule ctx ikut offer sasaran).
-            pricing_map = _get_offer_pricing_map(package_offer)
-            from travel_booking.api.pricing import (
-                _get_offer_addon_totals, _apply_addon_totals,
-            )
-            from travel_booking.api.price_rule import apply_price_rules
-            td = (frappe.db.get_value(
-                "Package Offer", package_offer,
-                ["legacy_tgd", "travel_date"], as_dict=True))
-            dep = None
-            if td and td.travel_date:
-                dep = frappe.db.get_value("Travel Date", td.travel_date, "departure_date")
-            elif td and td.legacy_tgd:
-                dep = frappe.db.get_value("Trip Group Date", td.legacy_tgd, "departure_date")
-            rule_ctx = {
-                "trip": _booking_trip(b),
-                "trip_group_date": None,
-                "trip_package": None,
-                "currency": frappe.db.get_value("Package Offer", package_offer, "currency"),
-                "departure_date": dep,
-            }
-            eff_map, _applied = apply_price_rules(pricing_map, rule_ctx)
-            addon_totals = _get_offer_addon_totals(package_offer)
-            if addon_totals:
-                if eff_map is not pricing_map:
-                    _apply_addon_totals(eff_map, addon_totals)
-                _apply_addon_totals(pricing_map, addon_totals)
-            return eff_map
-    return _get_pricing_map(trip_package) if trip_package else {}
+def _target_pricing_map(b, package_offer) -> dict:
+	"""Peta harga pakej SASARAN — Price Matrix offer + price rule + surcaj
+	(cermin _booking_pricing_map; sasaran berbeza). Cutover F5: sumber
+	tunggal Package Offer — harga warisan Trip Package dihapuskan."""
+	if not package_offer:
+		return {}
+	# _booking_pricing_map bina ctx booking — untuk sasaran, replika
+	# cabang offer sahaja (rule ctx ikut offer sasaran).
+	pricing_map = _get_offer_pricing_map(package_offer)
+	from travel_booking.api.pricing import (
+		_get_offer_addon_totals, _apply_addon_totals,
+	)
+	from travel_booking.api.price_rule import apply_price_rules
+	td_travel_date = frappe.db.get_value(
+		"Package Offer", package_offer, "travel_date")
+	dep = (frappe.db.get_value("Travel Date", td_travel_date, "departure_date")
+		   if td_travel_date else None)
+	rule_ctx = {
+		"trip": _booking_trip(b),
+		"travel_date": td_travel_date,
+		"package_offer": package_offer,
+		"currency": frappe.db.get_value("Package Offer", package_offer, "currency"),
+		"departure_date": dep,
+	}
+	eff_map, _applied = apply_price_rules(pricing_map, rule_ctx)
+	addon_totals = _get_offer_addon_totals(package_offer)
+	if addon_totals:
+		if eff_map is not pricing_map:
+			_apply_addon_totals(eff_map, addon_totals)
+		_apply_addon_totals(pricing_map, addon_totals)
+	return eff_map
 
 
 def _reschedule_estimate(pricing_map: dict, selections: list):
@@ -1311,8 +1303,9 @@ def _reschedule_estimate(pricing_map: dict, selections: list):
 
 @frappe.whitelist()
 def get_booking_reschedule_options(booking: str) -> dict:
-    """Senarai tarikh + pakej sasaran (trip sama, currency sama) dengan
-    anggaran jumlah untuk komposisi semasa — untuk dialog Reschedule."""
+    """Senarai Travel Date + pakej sasaran (trip sama, currency sama)
+    dengan anggaran jumlah untuk komposisi semasa — untuk dialog
+    Reschedule."""
     _require_access()
     b = _load_booking(booking)
     primary_so = _get_primary_so(b.name)
@@ -1325,30 +1318,32 @@ def get_booking_reschedule_options(booking: str) -> dict:
 
     dates = []
     if not blocked and trip and selections:
-        from travel_booking.utils.flags import use_package_offers
-        if use_package_offers():
-            from travel_booking.utils.new_catalog import get_bundle_new
-            _trips, tgds, pkgs, _flags = get_bundle_new()
-        else:
-            from travel_booking.utils.trip_catalog import get_ready_bundle
-            _trips, tgds, pkgs, _flags = get_ready_bundle()
         today = frappe.utils.getdate()
-        for g in (tgds.get(trip) or []):
-            if g.get("name") == b.trip_date:
+        # Sasaran = Travel Date (trip sama, belum berangkat, bukan
+        # Cancelled) — bundle per trip.
+        for td in frappe.get_all("Travel Date",
+                filters={"trip": trip,
+                         "status_editorial": ["!=", "Cancelled"]},
+                fields=["name", "travel_date_name", "departure_date"],
+                order_by="departure_date asc, name asc"):
+            if td.name == b.travel_date:
                 continue
-            if g.get("departure_date") and frappe.utils.getdate(g["departure_date"]) < today:
+            if td.departure_date and frappe.utils.getdate(td.departure_date) < today:
                 continue
-            pkgs_for_date = pkgs.get(g["name"]) or []
-            if not pkgs_for_date:
+            offers = frappe.get_all("Package Offer",
+                filters={"travel_date": td.name, "status_editorial": "Active"},
+                fields=["name", "offer_name", "currency", "package"],
+                order_by="name")
+            if not offers:
                 continue
             pkg_options = []
-            for p in pkgs_for_date:
+            for p in offers:
                 reason = ""
                 eligible = True
-                if p.get("currency") != so_currency:
-                    eligible, reason = False, "Different currency ({0})".format(p.get("currency"))
+                if p.currency != so_currency:
+                    eligible, reason = False, "Different currency ({0})".format(p.currency)
                 else:
-                    pmap = _target_pricing_map(b, p.get("offer"), p.get("name"))
+                    pmap = _target_pricing_map(b, p.name)
                     est, missing = _reschedule_estimate(pmap, selections)
                     if missing:
                         eligible, reason = False, "No rate: {0}".format(", ".join(sorted(set(missing))[:3]))
@@ -1364,34 +1359,32 @@ def get_booking_reschedule_options(booking: str) -> dict:
                                 continue
                             needed[sel["room_category"]] = needed.get(sel["room_category"], 0) + 1
                         for cat, n in needed.items():
-                            pool = _offer_pool_available(b, cat) if p.get("offer") else None
+                            pool = None
                             # _offer_pool_available baca kolam offer BOOKING
                             # — untuk sasaran, resolve schedule offer sasaran.
-                            if p.get("offer"):
-                                sched = frappe.db.get_value("Package Offer", p["offer"], "cruise_schedule")
-                                if sched:
-                                    row = frappe.db.get_value(
-                                        "Trip Package Price",
-                                        {"parent": sched, "parenttype": "Trip Cruise Schedule",
-                                         "pricing_for_class": cat},
-                                        ["cabin_allotment", "cabin_occupancy"], as_dict=True)
-                                    pool = (int(row.cabin_allotment or 0) - int(row.cabin_occupancy or 0)) if row else 0
-                                else:
-                                    pool = None
+                            sched = frappe.db.get_value("Package Offer", p.name, "cruise_schedule")
+                            if sched:
+                                row = frappe.db.get_value(
+                                    "Trip Package Price",
+                                    {"parent": sched, "parenttype": "Trip Cruise Schedule",
+                                     "pricing_for_class": cat},
+                                    ["cabin_allotment", "cabin_occupancy"], as_dict=True)
+                                pool = (int(row.cabin_allotment or 0) - int(row.cabin_occupancy or 0)) if row else 0
                             if pool is not None and pool < n:
                                 eligible, reason = False, "Only {0} cabin(s) left on this sailing".format(max(0, pool))
                                 break
+                template = p.offer_name or ""
                 pkg_options.append({
-                    "package": p.get("name"),
-                    "package_type": p.get("package_type") or "",
-                    "offer": p.get("offer") or "",
+                    "package": p.name,
+                    "package_type": template or p.offer_name or "",
+                    "offer": p.name,
                     "estimate_total": est if eligible else None,
                     "eligible": eligible, "reason": reason,
                 })
             dates.append({
-                "trip_group_date": g["name"],
-                "departure_date": g.get("departure_date"),
-                "group_name": g.get("trip_group_name") or "",
+                "travel_date": td.name,
+                "departure_date": td.departure_date,
+                "travel_date_name": td.travel_date_name or "",
                 "packages": pkg_options,
             })
 
@@ -1399,15 +1392,15 @@ def get_booking_reschedule_options(booking: str) -> dict:
         "booking": b.name,
         "booking_number": b.booking_number,
         "blocked": blocked,
-        "current_trip_date": b.trip_date,
+        "current_travel_date": b.travel_date,
         "current_currency": so_currency,
         "dates": dates,
     }
 
 
 @frappe.whitelist()
-def reschedule_booking(booking: str, new_trip_group_date: str,
-                       new_package_offer: str = "", new_trip_package: str = "",
+def reschedule_booking(booking: str, new_travel_date: str,
+                       new_package_offer: str = "",
                        reason: str = "") -> dict:
     """Reschedule — pindah booking (unpaid) ke tarikh/pakej lain dalam
     trip yang sama, SO baharu pada harga semasa:
@@ -1420,7 +1413,7 @@ def reschedule_booking(booking: str, new_trip_group_date: str,
          confirm_booking (payment schedule termasuk), submit.
       3. Booking Item: baris lama → Cancelled; baris baharu ber-stamp
          SO baharu.
-      4. Booking: trip_date/trip_package (+ stamp offer-mode) → save
+      4. Booking: travel_date/package_offer (+ stamp offer-mode) → save
          (fetched fields auto-segar); snapshot diskaun basi di-reset
          (voucher dilepaskan); payment_due_amount = jumlah baharu.
 
@@ -1432,7 +1425,7 @@ def reschedule_booking(booking: str, new_trip_group_date: str,
     reason = (reason or "").strip()
     if not reason:
         frappe.throw(_("A reason is required for rescheduling."))
-    new_trip_group_date = (new_trip_group_date or "").strip()
+    travel_target = (new_travel_date or "").strip()
 
     primary_so = _get_primary_so(b.name)
     blocked = _reschedule_guards(b, primary_so)
@@ -1441,57 +1434,37 @@ def reschedule_booking(booking: str, new_trip_group_date: str,
 
     old_so_doc = frappe.get_doc("Sales Order", primary_so)
     old_currency = old_so_doc.currency
-    old_tgd = b.trip_date
-    old_pkg = b.trip_package
+    old_td = b.travel_date
 
-    # ── Resolve konteks sasaran (cermin cabang F5 confirm_booking) ────
-    travel_package = ""
+    # ── Resolve konteks sasaran (sasaran = Travel Date) ────────────────
     package_offer = (new_package_offer or "").strip()
-    trip_package = (new_trip_package or "").strip()
 
     if package_offer:
-        from travel_booking.utils.flags import use_package_offers
-        if use_package_offers():
-            offer = frappe.db.get_value(
-                "Package Offer", package_offer,
-                ["currency", "legacy_tgd", "legacy_trip_package", "travel_date"],
-                as_dict=True)
-            if not offer:
-                frappe.throw(_("Package Offer {0} not found.").format(package_offer))
-            if offer.currency:
-                trip_group_date = (offer.legacy_tgd or frappe.db.get_value(
-                    "Travel Date", offer.travel_date, "legacy_tgd") or "")
-                trip_package = offer.legacy_trip_package or None
-            else:
-                from travel_booking.utils.offer_factory import resolve_legacy_from_offer
-                trip_group_date, trip_package = resolve_legacy_from_offer(
-                    package_offer, new_trip_package or "")
-            travel_package = frappe.db.get_value(
-                "Package Offer", package_offer, "package") or ""
-    if not package_offer or not trip_group_date:
-        trip_group_date = new_trip_group_date
-    if not trip_package:
-        trip_package = (new_trip_package or "").strip() or None
+        offer = frappe.db.get_value(
+            "Package Offer", package_offer,
+            ["currency", "travel_date"],
+            as_dict=True)
+        if not offer:
+            frappe.throw(_("Package Offer {0} not found.").format(package_offer))
+        travel_target = travel_target or (offer.travel_date or "")
 
-    if not trip_group_date or not frappe.db.exists("Trip Group Date", trip_group_date):
+    if not travel_target or not frappe.db.exists("Travel Date", travel_target):
         frappe.throw(_("Target departure date not found."))
-    if trip_package and not frappe.db.exists("Trip Package", trip_package):
-        frappe.throw(_("Target package {0} not found.").format(trip_package))
 
     # Guard konteks
-    tgd = frappe.db.get_value(
-        "Trip Group Date", trip_group_date,
-        ["trip", "departure_date", "trip_group_name"], as_dict=True)
-    if tgd.trip != _booking_trip(b):
+    td = frappe.db.get_value(
+        "Travel Date", travel_target,
+        ["trip", "departure_date", "travel_date_name"], as_dict=True)
+    if td.trip != _booking_trip(b):
         frappe.throw(_("Reschedule is only available within the same trip."))
-    if (trip_group_date == old_tgd and (trip_package or "") == (old_pkg or "")
+    if (travel_target == old_td
             and (package_offer or "") == (b.package_offer or "")):
         frappe.throw(_("Booking is already on this date and package."))
-    if tgd.departure_date and frappe.utils.getdate(tgd.departure_date) < frappe.utils.getdate():
+    if td.departure_date and frappe.utils.getdate(td.departure_date) < frappe.utils.getdate():
         frappe.throw(_("Target departure date is in the past."))
 
     # ── Harga sasaran + validasi komposisi ─────────────────────────────
-    pricing_map = _target_pricing_map(b, package_offer or None, trip_package)
+    pricing_map = _target_pricing_map(b, package_offer or None)
     if not pricing_map:
         frappe.throw(_("No current pricing found for the target package."))
     selections = _booking_selections(b, primary_so)
@@ -1503,8 +1476,7 @@ def reschedule_booking(booking: str, new_trip_group_date: str,
                        "missing {0}.").format(", ".join(sorted(set(missing)))))
 
     target_currency = (frappe.db.get_value("Package Offer", package_offer, "currency")
-                       if package_offer
-                       else frappe.db.get_value("Trip Package", trip_package, "default_currency"))
+                       if package_offer else None)
     target_currency = target_currency or old_currency
     if target_currency != old_currency:
         frappe.throw(
@@ -1512,17 +1484,15 @@ def reschedule_booking(booking: str, new_trip_group_date: str,
               "cross-currency reschedule is not supported yet.").format(
                   target_currency, old_currency))
 
-    is_cruise = bool(frappe.db.get_value("Trip Group Date", trip_group_date, "is_a_cruise_trip"))
+    is_cruise = bool(frappe.db.get_value("Travel Date", travel_target, "is_a_cruise_trip"))
     _cabin_info = {}
     for sel in selections:
         _cabin_info.update(_cabin_info_map(sel["room_category"]))
     _validate_selection_capacity(selections, _cabin_info, is_cruise)
 
     if package_offer:
-        from travel_booking.utils.flags import use_package_offers
-        if use_package_offers():
-            from travel_booking.utils.offer_factory import check_offer_capacity
-            check_offer_capacity(package_offer, selections)
+        from travel_booking.utils.offer_factory import check_offer_capacity
+        check_offer_capacity(package_offer, selections)
 
     # ── 1. Cancel SO lama ─────────────────────────────────────────────
     from travel_booking.api.booking_engine import _cancel_payment_requests_for_so
@@ -1530,6 +1500,7 @@ def reschedule_booking(booking: str, new_trip_group_date: str,
     frappe.local.session.user = "Administrator"
     try:
         _cancel_payment_requests_for_so(primary_so)
+        _cancel_proformas_for_so(primary_so)
         old_so_doc.flags.ignore_permissions = True
         old_so_doc.cancel()
 
@@ -1537,7 +1508,7 @@ def reschedule_booking(booking: str, new_trip_group_date: str,
         specs = _build_item_specs(selections, pricing_map, is_cruise)
         so_items = _so_items_from_specs(specs, _booking_trip(b) and
                                         frappe.db.get_value("Trip", _booking_trip(b), "trip_name") or "",
-                                        tgd.trip_group_name or "")
+                                        td.travel_date_name or "")
         so_currency, so_company, so_price_list, conversion_rate = \
             _resolve_so_currency_and_rate(target_currency)
 
@@ -1547,6 +1518,8 @@ def reschedule_booking(booking: str, new_trip_group_date: str,
         # fallback derive dari booked_by staf. Reschedule bukan kehilangan
         # attribution.
         _re_sales_team = sales_team_rows_for_booking(b.name)
+        _re_partner = sales_partner_for_booking(b.name)
+        _re_terms = _terms_payload_for_booking(b.name)
         new_so = frappe.get_doc({
             "doctype": "Sales Order",
             "customer": b.customer,
@@ -1559,7 +1532,9 @@ def reschedule_booking(booking: str, new_trip_group_date: str,
             "currency": so_currency,
             "conversion_rate": conversion_rate,
             "disable_rounded_total": 1,
+            **({"sales_partner": _re_partner} if _re_partner else {}),
             **({"sales_team": _re_sales_team} if _re_sales_team else {}),
+            **_re_terms,
         })
         new_so.insert(ignore_permissions=True)
 
@@ -1579,7 +1554,7 @@ def reschedule_booking(booking: str, new_trip_group_date: str,
                 package_offer if package_offer else None)
             _sched = _compute_schedule_rows(
                 new_so.grand_total, _deposit_pct, _final_days,
-                tgd.departure_date, new_so.transaction_date)
+                td.departure_date, new_so.transaction_date)
             if _sched:
                 new_so.payment_schedule = []
                 for _row in _sched:
@@ -1593,6 +1568,7 @@ def reschedule_booking(booking: str, new_trip_group_date: str,
 
         new_so.flags.ignore_permissions = True
         new_so.submit()
+        _enqueue_proforma_for_so(new_so.name)
         del frappe.message_log[_msg_log_len:]
 
         # ── 3. Booking Item: lama Cancelled + baharu ──────────────────
@@ -1607,10 +1583,10 @@ def reschedule_booking(booking: str, new_trip_group_date: str,
 
         # ── 4. Booking context + snapshot reset ──────────────────────
         bdoc = frappe.get_doc("Booking", b.name)
-        bdoc.trip_date = trip_group_date
-        bdoc.trip_package = trip_package
+        bdoc.travel_date = travel_target
         if package_offer:
-            bdoc.travel_package = travel_package or None
+            # [cutover v76] Booking.travel_package digugurkan — stamp
+            # offer sahaja.
             bdoc.package_offer = package_offer
         # Voucher dilepaskan (penggunaan lama tak sah untuk harga baharu)
         if bdoc.voucher:
@@ -1632,10 +1608,10 @@ def reschedule_booking(booking: str, new_trip_group_date: str,
         b.name,
         title="Booking Rescheduled",
         reason=reason,
-        details=("Date {0} → {1}; package {2} → {3}. New SO {4} "
-                 "({5} {6}); old SO {7} cancelled.")
-                .format(old_tgd, trip_group_date, old_pkg or "-",
-                        trip_package or package_offer or "-",
+        details=("Date {0} → {1}; package → {2}. New SO {3} "
+                 "({4} {5}); old SO {6} cancelled.")
+                .format(old_td, travel_target,
+                        package_offer or "-",
                         new_so.name, so_currency, new_so.grand_total,
                         primary_so),
         credit_balance=None,
@@ -1645,14 +1621,14 @@ def reschedule_booking(booking: str, new_trip_group_date: str,
         "success": True,
         "booking": b.name,
         "booking_number": b.booking_number,
-        "old_trip_date": old_tgd,
-        "new_trip_date": trip_group_date,
-        "new_package": trip_package or package_offer,
+        "old_travel_date": old_td,
+        "new_travel_date": travel_target,
+        "new_package": package_offer,
         "old_sales_order": primary_so,
         "new_sales_order": new_so.name,
         "grand_total": float(new_so.grand_total or 0),
         "currency": so_currency,
-        "departure_date": str(tgd.departure_date) if tgd.departure_date else "",
+        "departure_date": str(td.departure_date) if td.departure_date else "",
     }
 
 
@@ -1760,33 +1736,35 @@ def _solo_match_context(b, primary_so) -> dict:
 
 
 @frappe.whitelist()
-def _roommate_candidate_tgds(b) -> list:
-    """Senarai TGD calon roommate untuk booking ini.
+def _roommate_candidate_travel_dates(b) -> list:
+    """Senarai Travel Date calon roommate untuk booking ini.
 
-    Laluan lama (tiada batch): TGD sendiri sahaja. Bila TGD booking
-    berpaut Travel Batch: calon = SEMUA ahli batch yang berkongsi
-    SAILING FIZIKAL sama — cruise: cruise_schedule sama (dua tarikh
-    berbeza dalam satu batch boleh jadi satu pergi kapal yang sama);
-    land: semua ahli batch trip sama (merged departure). Padanan bilik
-    merentas kapal/tarikh berasingan TIDAK dibenarkan."""
-    if not b.trip_date:
+    Laluan lama (tiada batch): tarikh sendiri sahaja. Bila Travel Date
+    booking berpaut Travel Batch: calon = SEMUA ahli batch
+    (Travel Date.batch) yang berkongsi SAILING FIZIKAL sama — cruise:
+    cruise_schedule sama (dua tarikh berbeza dalam satu batch boleh jadi
+    satu pergi kapal yang sama); land: semua ahli batch trip sama
+    (merged departure). Padanan bilik merentas kapal/tarikh berasingan
+    TIDAK dibenarkan."""
+    if not b.travel_date:
         return []
-    tgd = frappe.db.get_value(
-        "Trip Group Date", b.trip_date,
+    td = frappe.db.get_value(
+        "Travel Date", b.travel_date,
         ["batch", "cruise_schedule", "is_a_cruise_trip"], as_dict=True)
-    if not tgd or not tgd.batch:
-        return [b.trip_date]
+    if not td or not td.batch:
+        return [b.travel_date]
 
-    from travel_booking.module_trip_management.doctype.travel_batch.travel_batch import get_member_tgds
-    peers = get_member_tgds(tgd.batch)
-    if tgd.is_a_cruise_trip and tgd.cruise_schedule:
-        sched = {p: frappe.db.get_value("Trip Group Date", p, "cruise_schedule")
+    peers = frappe.get_all("Travel Date", filters={"batch": td.batch},
+                           pluck="name")
+    if td.is_a_cruise_trip and td.cruise_schedule:
+        sched = {p: frappe.db.get_value("Travel Date", p, "cruise_schedule")
                  for p in peers}
         peers = [p for p in peers
-                 if p == b.trip_date or sched.get(p) == tgd.cruise_schedule]
-    return peers or [b.trip_date]
+                 if p == b.travel_date or sched.get(p) == td.cruise_schedule]
+    return peers or [b.travel_date]
 
 
+@frappe.whitelist()
 def get_roommate_match_state(booking: str) -> dict:
     """State untuk dialog 'Roommate Matched' (L3 Travel Manager):
     kelayakan booking ini + pralihat refund (kadar single → twin semasa)
@@ -1830,11 +1808,12 @@ def get_roommate_match_state(booking: str) -> dict:
     candidates = []
     if eligible:
         # [Batch] calon merentas ahli batch yang berkongsi sailing fizikal
-        # (rujuk _roommate_candidate_tgds) — bukan lagi TGD sendiri sahaja.
-        peer_tgds = _roommate_candidate_tgds(b)
+        # (rujuk _roommate_candidate_travel_dates) — bukan tarikh sendiri
+        # sahaja.
+        peer_dates = _roommate_candidate_travel_dates(b)
         for cand in frappe.get_all(
                 "Booking",
-                filters={"trip_date": ["in", peer_tgds or [b.trip_date]],
+                filters={"travel_date": ["in", peer_dates or [b.travel_date]],
                          "status": ["not in", ("Cancelled", "Abandoned")],
                          "name": ["!=", b.name]},
                 pluck="name"):
@@ -2021,9 +2000,9 @@ def apply_roommate_match(booking: str, partner_booking: str,
     ctx_owner = _solo_match_context(b_owner, primary_owner)
     ctx_joiner = _solo_match_context(b_joiner, primary_joiner)
 
-    # [Batch] "sailing sama" = TGD sama ATAU ahli batch yang berkongsi
+    # [Batch] "sailing sama" = tarikh sama ATAU ahli batch yang berkongsi
     # sailing fizikal (cruise_schedule sama / batch land trip sama).
-    if b_joiner.trip_date not in _roommate_candidate_tgds(b_owner):
+    if b_joiner.travel_date not in _roommate_candidate_travel_dates(b_owner):
         frappe.throw(_("Both bookings must be on the same sailing."))
     if ctx_owner["room_category"] != ctx_joiner["room_category"]:
         frappe.throw(_("Both travellers must be in the same room category "

@@ -1,17 +1,18 @@
 # travel_booking/utils/trip_catalog.py
 #
 # Lapisan data KONGSI untuk "ready trip" — sumber kebenaran tunggal
-# antara wizard booking (www/booking.py) dan katalog awam (www/trips.py).
+# antara wizard booking (/booknow) dan katalog awam (www/trips.py).
 #
-# "Ready" = Trip Active DAN ada sekurang-kurangnya SATU Trip Group Date
-# yang juga Active, tarikh akan datang, DAN ada Trip Package Active untuk
-# group date tu. Trip yang belum lengkap disetup SENGAJA tak dipapar —
-# elak dead-end di step seterusnya (booking) / card kosong (katalog).
+# "Ready" = Trip Active DAN ada sekurang-kurangnya SATU Travel Date
+# aktif (status_editorial = 'Active') tarikhnya akan datang dengan
+# Package Offer Active yang jual. Trip yang belum lengkap disetup
+# SENGAJA tak dipapar — elak dead-end di step seterusnya (booking) /
+# card kosong (katalog).
 #
-# booking.py guna get_ready_bundle() (medan MINIMUM — name, trip_name,
-# is_a_cruise_trip — supaya payload wizard kekal ringkas). trips.py guna
-# get_catalog_trips() (medan DIPERKAYA — image, kategori, destinasi, harga
-# mula, tarikh seterusnya — untuk card katalog).
+# Cutover F5: katalog TUNGGAL ialah utils/new_catalog (Travel Date +
+# Package Offer). Fungsi di sini kekal sebagai pintu masuk lama
+# (get_catalog_trips / get_trip_detail) — delegasi terus ke
+# get_bundle_new / get_trip_detail_new di bawah.
 
 import frappe
 from frappe.utils import cint
@@ -20,200 +21,18 @@ from travel_booking.utils.website_config import web_date
 from travel_booking.api._helpers import get_company_currency
 
 
-def get_ready_bundle() -> tuple[list, dict, dict, dict]:
-	"""Teras data "ready trip" yang dikongsi. KEMBALI tuple:
-
-	    (trips, trip_group_dates, trip_packages, trip_is_cruise)
-
-	- trips:             list[{name, trip_name, is_a_cruise_trip}]
-	- trip_group_dates:  {trip_name: [group_date_dict, ...]}
-	- trip_packages:     {group_date_name: [package_dict, ...]}
-	- trip_is_cruise:    {trip_name: bool}
-
-	Sebarang perubahan definisi "ready" di sini sekali gus berkesan untuk
-	booking wizard DAN katalog. Jangan duplikasi SQL di tempat lain.
-	"""
-	# --- Trip (header) — wujud sekurang-kurangnya satu group date ready ---
-	trips = frappe.db.sql(
-		"""
-		SELECT DISTINCT t.name, t.trip_name, t.is_a_cruise_trip
-		FROM `tabTrip` t
-		WHERE t.status = 'Active'
-		  AND EXISTS (
-		      SELECT 1
-		      FROM `tabTrip Group Date` td
-		      WHERE td.trip = t.name
-		        AND td.status = 'Active'
-		        AND td.departure_date >= CURDATE()
-		        AND EXISTS (
-		            SELECT 1
-		            FROM `tabTrip Package Group Date Select` sel
-		            JOIN `tabTrip Package` tp ON tp.name = sel.parent
-		            WHERE sel.trip_group_date = td.name
-		              AND tp.status = 'Active'
-		        )
-		  )
-		ORDER BY t.trip_name
-		""",
-		as_dict=True,
-	)
-
-	trip_is_cruise = {t.name: bool(t.is_a_cruise_trip) for t in trips}
-
-	trip_group_dates: dict = {}
-	trip_packages: dict = {}
-	if not trips:
-		return trips, trip_group_dates, trip_packages, trip_is_cruise
-
-	trip_names = [t.name for t in trips]
-
-	# --- Group dates per-trip (dengan cascade "ready" + seats_left) ---
-	dates = frappe.db.sql(
-		"""
-		SELECT td.name, td.trip, td.trip_group_name, td.trip_group_code,
-		       td.departure_date, td.return_date, td.total_days, td.total_nights,
-		       td.sailing_start, td.sailing_end, td.cruise_schedule,
-		       td.embarkation_port, td.disembarkation_port,
-		       td.max_participants, td.current_participants,
-		       td.is_cruise_only
-		FROM `tabTrip Group Date` td
-		WHERE td.trip IN %(trips)s
-		  AND td.status = 'Active'
-		  AND td.departure_date >= CURDATE()
-		  AND EXISTS (
-		      SELECT 1
-		      FROM `tabTrip Package Group Date Select` sel
-		      JOIN `tabTrip Package` tp ON tp.name = sel.parent
-		      WHERE sel.trip_group_date = td.name
-		        AND tp.status = 'Active'
-		  )
-		ORDER BY td.departure_date ASC
-		""",
-		{"trips": trip_names},
-		as_dict=True,
-	)
-
-	# seats_left berasaskan SUM(booked_pax) merentasi SEMUA booking
-	# tak-cancelled — SEPADAN dengan gate overbooking di confirm_booking
-	# (yang juga guna booked_pax, bukan current_participants).
-	booked_pax_by_date: dict = {}
-	if dates:
-		pax_rows = frappe.db.sql(
-			"""
-			SELECT b.trip_date, COALESCE(SUM(b.booked_pax), 0) AS pax
-			FROM `tabBooking` b
-			WHERE b.trip_date IN %(dates)s AND b.status != 'Cancelled'
-			GROUP BY b.trip_date
-			""",
-			{"dates": [d.name for d in dates]},
-			as_dict=True,
-		)
-		booked_pax_by_date = {r.trip_date: int(r.pax or 0) for r in pax_rows}
-
-	for d in dates:
-		trip_group_dates.setdefault(d.trip, [])
-		max_pax = int(d.max_participants or 0)
-		booked = int(booked_pax_by_date.get(d.name, 0))
-		# max_participants == 0 -> UNLIMITED (None -> frontend "Available").
-		seats_left = None if max_pax == 0 else max(0, max_pax - booked)
-		trip_group_dates[d.trip].append(
-			{
-				"name": d.name,
-				"trip_group_name": d.trip_group_name or "",
-				"trip_group_code": d.trip_group_code or "",
-				"departure_date": str(d.departure_date) if d.departure_date else "",
-				"return_date": str(d.return_date) if d.return_date else "",
-				"sailing_start": str(d.sailing_start) if d.sailing_start else "",
-				"sailing_end": str(d.sailing_end) if d.sailing_end else "",
-				"cruise_schedule": d.cruise_schedule or "",
-				"embarkation_port": d.embarkation_port or "",
-				"disembarkation_port": d.disembarkation_port or "",
-				"total_days": d.total_days or 0,
-				"total_nights": d.total_nights or 0,
-				"is_cruise_only": bool(d.is_cruise_only),
-				"max_participants": max_pax,
-				"seats_left": seats_left,
-			}
-		)
-
-	# Susun semula per-trip: cruise ikut SAILING date (sailing_start),
-	# lain-lain ikut departure_date. Cruise cuma papar sailing terawal —
-	# dan dalam sailing yang sama, TGD cruise_only didahulukan supaya
-	# kad katalog ambil duration sailing sebenar (Cruise + Flight TGD membawa
-	# hari penerbangan, durationnya lebih panjang).
-	for _trip_name, _groups in trip_group_dates.items():
-		if trip_is_cruise.get(_trip_name):
-			_groups.sort(
-				key=lambda g: (
-					g["sailing_start"] or g["departure_date"],
-					not g["is_cruise_only"],
-				)
-			)
-		else:
-			_groups.sort(key=lambda g: g["departure_date"])
-
-	# --- Packages per group date ---
-	if dates:
-		date_names = [d.name for d in dates]
-		pkgs = frappe.db.sql(
-			"""
-			SELECT tp.name, sel.trip_group_date, tp.package_title, tp.package_type,
-			       tp.airport_form, ap.airport_name, tp.currency, cur.symbol AS currency_symbol,
-			       td.departure_date, td.return_date, td.sailing_start, td.sailing_end,
-			       td.total_days, td.total_nights, td.is_cruise_only
-			FROM `tabTrip Package` tp
-			JOIN `tabTrip Package Group Date Select` sel ON sel.parent = tp.name
-			JOIN `tabTrip Group Date` td ON td.name = sel.trip_group_date
-			LEFT JOIN `tabFlight Airport` ap ON ap.name = tp.airport_form
-			LEFT JOIN `tabCurrency` cur ON cur.name = tp.currency
-			WHERE sel.trip_group_date IN %(dates)s
-			  AND tp.status = 'Active'
-			ORDER BY tp.package_type ASC, tp.package_title ASC
-			""",
-			{"dates": date_names},
-			as_dict=True,
-		)
-
-		for p in pkgs:
-			trip_packages.setdefault(p.trip_group_date, [])
-			flight_label = (p.airport_name or p.airport_form) if p.airport_form else "No Flight"
-			trip_packages[p.trip_group_date].append(
-				{
-					"name": p.name,
-					"trip_group_date": p.trip_group_date,
-					"package_name": p.package_title or "",
-					"package_type": p.package_type or "",
-					"flight": p.airport_form or "",
-					"flight_label": flight_label,
-					"currency": p.currency or "MYR",
-					"currency_symbol": p.currency_symbol or (p.currency or "MYR"),
-				# ── Detail TGD pautan pakej (tarikh penerbangan / sailing,
-				# durasi) — untuk baris detail pakej
-				# dalam modal pemilihan /cruise-schedule. str() wajib:
-				# medan date tak boleh lalu json.dumps (pageData wizard).
-					"departure_date": str(p.departure_date) if p.departure_date else "",
-					"return_date": str(p.return_date) if p.return_date else "",
-					"sailing_start": str(p.sailing_start) if p.sailing_start else "",
-					"sailing_end": str(p.sailing_end) if p.sailing_end else "",
-					"total_days": p.total_days or 0,
-					"total_nights": p.total_nights or 0,
-					"is_cruise_only": bool(p.is_cruise_only),
-				}
-			)
-
-	return trips, trip_group_dates, trip_packages, trip_is_cruise
-
-
 def _enrich_trips(trips: list) -> None:
 	"""Tambah medan paparan (in-place) ke setiap trip dict: trip_image,
-	trip_categories, route, trip_organizer, destinations (nama + negara +
-	bendera). Dipanggil get_catalog_trips() sahaja — bukan booking wizard."""
+	route, trip_organizer, destinations (nama + negara + bendera).
+	Dipanggil get_catalog_trips() sahaja — bukan booking wizard.
+	[pembersihan] Trip.trip_categories dibuang — kategori trip diisi
+	get_catalog_trips daripada Travel Date.trip_category."""
 	if not trips:
 		return
 	names = [t.name for t in trips]
 	meta = frappe.db.sql(
 		"""
-		SELECT name, trip_image, trip_categories, route, trip_organizer, published
+		SELECT name, trip_image, route, trip_organizer, published
 		FROM `tabTrip`
 		WHERE name IN %(names)s
 		""",
@@ -224,7 +43,6 @@ def _enrich_trips(trips: list) -> None:
 	for t in trips:
 		m = by_trip.get(t.name, {})
 		t["trip_image"] = m.get("trip_image") or "/assets/travel_booking/img/defaultaroya.jpg"
-		t["trip_categories"] = m.get("trip_categories") or ""
 		t["route"] = m.get("route") or ""
 		t["trip_organizer"] = m.get("trip_organizer") or ""
 		t["published"] = bool(m.get("published"))
@@ -264,112 +82,11 @@ def _enrich_trips(trips: list) -> None:
 		t["destinations"] = dest_map.get(t.name, [])
 
 
-def _add_starting_price(trips: list, currency: str | None = None) -> None:
-	"""Harga terendah "from" setiap trip = MIN price_adult merentasi SEMUA
-	package Active trip tu, DALAM currency yang diberi (model multi-currency:
-	harga pakej disimpan dalam currency native pakej). None kalau tiada
-	pricing dalam currency itu. Currency None = tiada tapisan currency
-	(behavior lama, merentasi semua currency — JANGAN guna untuk listing
-	yang menapis ikut currency, harga akan bercampur).
-
-	Travel Price Rule: bila ada rule promosi aktif, "from" dikira atas
-	harga PROMO (berkesan) per pakej × kategori × group date pakej.
-	original_starting_from_price + promo_label disertakan bila harga
-	"from" yang menang betul-betul diskaun (untuk paparan strikethrough).
-	"""
-	if not trips:
-		return
-	cond = ""
-	if currency:
-		cond = "AND tp.currency = %(currency)s"
-
-	from travel_booking.api.price_rule import (
-		effective_unit_price, get_active_price_rules,
-	)
-
-	# Fast path — tiada rule aktif: kekal MIN(price_adult) terus (sedia ada).
-	if not get_active_price_rules():
-		rows = frappe.db.sql(
-			"""
-			SELECT tp.trip_link AS trip, MIN(pr.price_adult) AS min_price
-			FROM `tabTrip Package` tp
-			JOIN `tabTrip Package Price` pr ON pr.parent = tp.name
-			WHERE tp.trip_link IN %(names)s AND tp.status = 'Active' {cond}
-			GROUP BY tp.trip_link
-			""".format(cond=cond),
-			{"names": [t.name for t in trips], "currency": currency},
-			as_dict=True,
-		)
-		price_map = {r.trip: (float(r.min_price) if r.min_price else None) for r in rows}
-		for t in trips:
-			t["starting_from_price"] = price_map.get(t.name)
-			t["original_starting_from_price"] = None
-			t["promo_label"] = None
-		return
-
-	# Dengan rule aktif: nilai berkesan per pakej — kena iterate kategori
-	# harga + group date pakej (rule boleh discoped ke group date tertentu).
-	rows = frappe.db.sql(
-		"""
-		SELECT tp.name AS pkg, tp.trip_link AS trip, tp.currency,
-		       tpp.pricing_for_class AS room_category, tpp.price_adult
-		FROM `tabTrip Package` tp
-		JOIN `tabTrip Package Price` tpp ON tpp.parent = tp.name
-		WHERE tp.trip_link IN %(names)s AND tp.status = 'Active' {cond}
-		""".format(cond=cond),
-		{"names": [t.name for t in trips], "currency": currency},
-		as_dict=True,
-	)
-	pkg_gd_map: dict = {}
-	if rows:
-		gd_rows = frappe.db.sql(
-			"""
-			SELECT sel.parent AS pkg, sel.trip_group_date, td.departure_date
-			FROM `tabTrip Package Group Date Select` sel
-			JOIN `tabTrip Group Date` td ON td.name = sel.trip_group_date
-			WHERE sel.parent IN %(pkgs)s
-			""",
-			{"pkgs": list({r.pkg for r in rows})},
-			as_dict=True,
-		)
-		for g in gd_rows:
-			pkg_gd_map.setdefault(g.pkg, []).append(g)
-
-	# trip -> (eff_price, original_or_None, label_or_None)
-	best: dict = {}
-	for r in rows:
-		base = float(r.price_adult or 0)
-		if base <= 0:
-			continue
-		gds = pkg_gd_map.get(r.pkg) or [None]
-		for g in gds:
-			ctx = {
-				"trip": r.trip,
-				"trip_group_date": g.trip_group_date if g else None,
-				"trip_package": r.pkg,
-				"currency": r.currency,
-				"departure_date": g.departure_date if g else None,
-			}
-			eff, label = effective_unit_price(base, ctx, r.room_category, "price_adult")
-			if eff is None or eff <= 0:
-				continue
-			cur = best.get(r.trip)
-			if cur is None or eff < cur[0]:
-				original = base if label else None
-				best[r.trip] = (eff, original, label)
-
+def _add_next_departure(trips: list, travel_dates: dict) -> None:
+	"""Tarikh keberangkatan terdekat setiap trip (tarikh pertama,
+	ikut susunan yang dah dibina oleh get_bundle_new)."""
 	for t in trips:
-		b = best.get(t.name)
-		t["starting_from_price"] = b[0] if b else None
-		t["original_starting_from_price"] = b[1] if b else None
-		t["promo_label"] = b[2] if b else None
-
-
-def _add_next_departure(trips: list, trip_group_dates: dict) -> None:
-	"""Tarikh keberangkatan terdekat setiap trip (group date pertama,
-	ikut susunan cruise/non-cruise yang dah dibina di get_ready_bundle)."""
-	for t in trips:
-		groups = trip_group_dates.get(t.name) or []
+		groups = travel_dates.get(t.name) or []
 		if not groups:
 			t["next_departure"] = ""
 			t["next_departure_label"] = ""
@@ -389,7 +106,7 @@ def get_catalog_trips(filters: dict | None = None) -> dict:
 	"""Katalog awam: ready trips DIPERKAYA + ditapis ikut `filters`.
 
 	KEMBALI dict:
-	    {trips, trip_group_dates, trip_packages, trip_is_cruise,
+	    {trips, travel_dates, trip_packages, trip_is_cruise,
 	     company_currency, company_symbol}
 
 	`filters` (semua opsyenal, dari query string /trips):
@@ -420,41 +137,19 @@ def get_catalog_trips(filters: dict | None = None) -> dict:
 	if not currency or currency not in declared:
 		currency = get_default_currency()
 
-	# ── F5 dwi-baca: flag use_package_offers ON → katalog dibina daripada
-	# struktur baharu (Travel Date + Package Offer); trip legacy yang
-	# belum ada offer sah di-UNION balik daripada bacaan legacy supaya
-	# katalog tidak menyorok trip lama sepanjang tempoh cutover. ──
-	from travel_booking.utils.flags import use_package_offers
-	if use_package_offers():
-		from travel_booking.utils.new_catalog import (
-			get_bundle_new, _add_starting_price_from_offers,
-		)
-		trips, trip_group_dates, trip_packages, trip_is_cruise = get_bundle_new()
-		# _enrich_trips + _add_starting_price_from_offers guna akses
-		# ATRIBUT (t.name) — bungkus item bundle (dict biasa) dengan
-		# frappe._dict yang menyokong kedua-dua akses attr + item.
-		trips = [frappe._dict(t) for t in trips]
-		_enrich_trips(trips)
-		_add_starting_price_from_offers(trips, currency)
-		# Union trip legacy tanpa offer sah — enrich + harga legacy
-		# (Trip Package Price) di atas senarai tambahan itu sahaja.
-		_lt, _ltgd, _lpkg, _lcruise = get_ready_bundle()
-		_have = {t["name"] for t in trips}
-		_extra = [t for t in _lt if t["name"] not in _have]
-		if _extra:
-			_enrich_trips(_extra)
-			_add_starting_price(_extra, currency)
-			trips.extend(_extra)
-			for _name, _groups in (_ltgd or {}).items():
-				trip_group_dates.setdefault(_name, _groups)
-			for _name, _pkgs in (_lpkg or {}).items():
-				trip_packages.setdefault(_name, _pkgs)
-			trip_is_cruise.update(_lcruise or {})
-	else:
-		trips, trip_group_dates, trip_packages, trip_is_cruise = get_ready_bundle()
-		_enrich_trips(trips)
-		_add_starting_price(trips, currency)
-	_add_next_departure(trips, trip_group_dates)
+	# ── Katalog TUNGGAL (cutover F5): struktur baharu Travel Date +
+	# Package Offer melalui get_bundle_new (utils/new_catalog). ──
+	from travel_booking.utils.new_catalog import (
+		get_bundle_new, _add_starting_price_from_offers,
+	)
+	trips, travel_dates, trip_packages, trip_is_cruise = get_bundle_new()
+	# _enrich_trips + _add_starting_price_from_offers guna akses
+	# ATRIBUT (t.name) — bungkus item bundle (dict biasa) dengan
+	# frappe._dict yang menyokong kedua-dua akses attr + item.
+	trips = [frappe._dict(t) for t in trips]
+	_enrich_trips(trips)
+	_add_starting_price_from_offers(trips, currency)
+	_add_next_departure(trips, travel_dates)
 
 	q = (filters.get("q") or "").strip()
 	destination = (filters.get("destination") or "").strip()
@@ -470,10 +165,29 @@ def get_catalog_trips(filters: dict | None = None) -> dict:
 	sort = (filters.get("sort") or "date").strip()
 
 	# --- Penapis destinasi + item_group + carian + cruise/normal ---
+	# Kategori trip (model baharu) — nama Trip Category daripada
+	# Travel Date.trip_category setiap tarikh trip [pembersihan:
+	# Trip.trip_categories dibuang].
+	cat_names_by_doc = {
+		c.name: (c.category_name or c.name)
+		for c in frappe.get_all("Trip Category", fields=["name", "category_name"])
+	}
+	cats_by_trip: dict = {}
+	for trip_name, groups in travel_dates.items():
+		cats = cats_by_trip.setdefault(trip_name, set())
+		for g in groups:
+			cn = cat_names_by_doc.get(g.get("trip_category") or "")
+			if cn:
+				cats.add(cn)
+	# Lekatkan kategori (nama, dipisah koma) — pelanggan kad katalog
+	# (cruise_schedule dsb.) masih baca t["trip_categories"].
+	for t in trips:
+		t["trip_categories"] = ", ".join(sorted(cats_by_trip.get(t.name, set())))
+
 	def _trip_matches(t: dict) -> bool:
 		if q and q.lower() not in (t.get("trip_name") or "").lower():
 			return False
-		if item_group and t.get("trip_categories") != item_group:
+		if item_group and item_group not in cats_by_trip.get(t.get("name") or "", set()):
 			return False
 		if cruise in ("1", "0") and str(int(t.get("is_a_cruise_trip") or 0)) != cruise:
 			return False
@@ -483,13 +197,13 @@ def get_catalog_trips(filters: dict | None = None) -> dict:
 				return False
 		return True
 
-	# --- Penapis julat/bulan/tahun tarikh pada group dates setiap trip ---
+	# --- Penapis julat/bulan/tahun tarikh pada travel dates setiap trip ---
 	def _date_in_range(g: dict) -> bool:
 		base = g.get("sailing_start") or g.get("departure_date")
 		if not base:
 			return True
-		# base ISO "YYYY-MM-DD" (sailing_start/disbursement di-str() di
-		# get_ready_bundle) — slice terus ikut kedudukan aksara.
+		# base ISO "YYYY-MM-DD" (sailing_start/departure_date di-str() di
+		# get_bundle_new) — slice terus ikut kedudukan aksara.
 		if month and int(base[5:7]) != month:
 			return False
 		if year and int(base[:4]) != year:
@@ -500,12 +214,12 @@ def get_catalog_trips(filters: dict | None = None) -> dict:
 			return False
 		return True
 
-	# TGD yang ada sekurang-kurangnya satu pakej Active dalam currency
-	# pilihan — polisi yang sama dengan get_trip_detail ("group date tanpa
-	# pakej currency itu dikeluarkan"): sailing yang tak boleh dibayar dalam
-	# currency listing tidak dipapar (kad / modal / next departure).
-	tgds_with_currency_pkg = {
-		p["trip_group_date"]
+	# Travel Date yang ada sekurang-kurangnya satu pakej Active dalam
+	# currency pilihan — polisi yang sama dengan get_trip_detail ("tarikh
+	# tanpa pakej currency itu dikeluarkan"): sailing yang tak boleh dibayar
+	# dalam currency listing tidak dipapar (kad / modal / next departure).
+	tds_with_currency_pkg = {
+		p["travel_date"]
 		for pkgs in trip_packages.values()
 		for p in pkgs
 		if p.get("currency") == currency
@@ -514,32 +228,32 @@ def get_catalog_trips(filters: dict | None = None) -> dict:
 	keep = []
 	for t in trips:
 		# Katalog awam: jangan papar trip tidak published — elak card link ke
-		# detail 404. (Booking wizard guna get_ready_bundle terus, tak ditapis
+		# detail 404. (Booking wizard guna get_bundle_new terus, tak ditapis
 		# di sini — operator masih boleh tempah trip pre-launch via wizard.)
 		if not t.get("published"):
-			trip_group_dates.pop(t.name, None)
+			travel_dates.pop(t.name, None)
 			continue
 		if not _trip_matches(t):
-			trip_group_dates.pop(t.name, None)
+			travel_dates.pop(t.name, None)
 			continue
 		# Penapis currency (paksi multi-currency): trip tanpa pakej Active
 		# dalam currency pilihan DISEMBUNYIKAN — harga "from" tiada makna
 		# dalam currency itu dan booking tak boleh jana SO company betul.
 		if currency and t.get("starting_from_price") is None:
-			trip_group_dates.pop(t.name, None)
+			travel_dates.pop(t.name, None)
 			continue
-		# tapis group dates ikut julat/bulan/tahun + kewujudan pakej currency
+		# tapis travel dates ikut julat/bulan/tahun + kewujudan pakej currency
 		gs = [
-			g for g in (trip_group_dates.get(t.name) or [])
-			if _date_in_range(g) and g["name"] in tgds_with_currency_pkg
+			g for g in (travel_dates.get(t.name) or [])
+			if _date_in_range(g) and g["name"] in tds_with_currency_pkg
 		]
 		if not gs:
 			# tiada sailing yang boleh dibayar dalam currency ini (dalam
 			# julat tarikh dipilih) -> buang trip (elak dead-end)
-			trip_group_dates.pop(t.name, None)
+			travel_dates.pop(t.name, None)
 			continue
-		trip_group_dates[t.name] = gs
-		# next_departure ikut group dates yang tinggal
+		travel_dates[t.name] = gs
+		# next_departure ikut travel dates yang tinggal
 		g = gs[0]
 		base = g.get("sailing_start") or g.get("departure_date")
 		t["next_departure"] = base or ""
@@ -549,16 +263,16 @@ def get_catalog_trips(filters: dict | None = None) -> dict:
 		keep.append(t)
 	trips = keep
 
-	# Pakej dipapar juga HANYA dalam currency terpilih — untuk TGD yang
-	# masih kekal (konsisten dengan penapis TGD di atas; modal pemilihan
-	# pakej & template lain yang guna trip_packages auto ikut).
+	# Pakej dipapar juga HANYA dalam currency terpilih — untuk Travel Date
+	# yang masih kekal (konsisten dengan penapis tarikh di atas; modal
+	# pemilihan pakej & template lain yang guna trip_packages auto ikut).
 	trip_packages = {
 		g["name"]: [
 			p for p in (trip_packages.get(g["name"]) or [])
 			if p.get("currency") == currency
 		]
 		for t in trips
-		for g in (trip_group_dates.get(t.name) or [])
+		for g in (travel_dates.get(t.name) or [])
 	}
 
 	# --- Susunan ---
@@ -567,7 +281,7 @@ def get_catalog_trips(filters: dict | None = None) -> dict:
 	elif sort == "duration":
 		trips.sort(
 			key=lambda t: -(
-				((trip_group_dates.get(t.name) or [{}])[0]).get("total_days") or 0
+				((travel_dates.get(t.name) or [{}])[0]).get("total_days") or 0
 			)
 		)
 	else:  # "date"
@@ -586,7 +300,7 @@ def get_catalog_trips(filters: dict | None = None) -> dict:
 
 	return {
 		"trips": trips,
-		"trip_group_dates": trip_group_dates,
+		"travel_dates": travel_dates,
 		"trip_packages": trip_packages,
 		"trip_is_cruise": trip_is_cruise,
 		"company_currency": company_currency,
@@ -609,45 +323,48 @@ def get_filter_options(cruise: int | None = None) -> dict:
 	cruise: 1 = destinasi yang dipakai trip cruise aktif sahaja (homepage
 	        /cruise); 0 = destinasi tour/bukan-cruise aktif (homepage /tour);
 	        None (default) = semua destinasi mana-mana trip (gunaan /trips).
+
+	[pembersihan] sumber lama `tabTrip Destination Point Select` (child
+	orphan — semua parent Trip telah dipadam) diganti sumber model baharu:
+	destinasi daripada Trip Itinerary.destination_point, kategori daripada
+	Travel Date.trip_category.
 	"""
-	if cruise is None:
-		destinations = frappe.db.sql(
-			"""
-			SELECT DISTINCT dp.name, dp.destination_name, dp.destination_country
-			FROM `tabTrip Destination Point` dp
-			WHERE EXISTS (
-			    SELECT 1 FROM `tabTrip Destination Point Select` sel
-			    WHERE sel.select_destination_point = dp.name
-			)
-			ORDER BY dp.destination_name
-			""",
-			as_dict=True,
-		)
-	else:
-		destinations = frappe.db.sql(
-			"""
-			SELECT DISTINCT dp.name, dp.destination_name, dp.destination_country
-			FROM `tabTrip Destination Point` dp
-			WHERE EXISTS (
-			    SELECT 1
-			    FROM `tabTrip Destination Point Select` sel
-			    JOIN `tabTrip` t ON t.name = sel.parent
-			    WHERE sel.select_destination_point = dp.name
-			      AND t.status = 'Active'
-			      AND t.is_a_cruise_trip = %(cruise)s
-			)
-			ORDER BY dp.destination_name
-			""",
-			{"cruise": cruise},
-			as_dict=True,
-		)
-	item_groups = frappe.db.sql(
-		"""
-		SELECT DISTINCT t.trip_categories AS name
-		FROM `tabTrip` t
-		WHERE t.trip_categories IS NOT NULL AND t.trip_categories != ''
-		ORDER BY t.trip_categories
+	cond_cruise = ""
+	params = {}
+	if cruise is not None:
+		cond_cruise = "AND t.is_a_cruise_trip = %(cruise)s"
+		params["cruise"] = cruise
+
+	destinations = frappe.db.sql(
+		f"""
+		SELECT DISTINCT dp.name, dp.destination_name, dp.destination_country
+		FROM `tabTrip Destination Point` dp
+		JOIN `tabTrip Itinerary` it ON it.destination_point = dp.name
+		JOIN `tabTrip` t ON t.name = it.parent
+		WHERE it.parenttype = 'Trip'
+		  AND it.destination_point IS NOT NULL AND it.destination_point != ''
+		  AND t.status = 'Active'
+		  AND t.published = 1
+		  {cond_cruise}
+		ORDER BY dp.destination_name
 		""",
+		params,
+		as_dict=True,
+	)
+	item_groups = frappe.db.sql(
+		f"""
+		SELECT DISTINCT tc.category_name AS name
+		FROM `tabTrip Category` tc
+		JOIN `tabTravel Date` td ON td.trip_category = tc.name
+		JOIN `tabTrip` t ON t.name = td.trip
+		WHERE td.status_editorial = 'Active'
+		  AND td.departure_date >= CURDATE()
+		  AND t.status = 'Active'
+		  AND t.published = 1
+		  {cond_cruise}
+		ORDER BY tc.category_name
+		""",
+		params,
 		as_dict=True,
 	)
 	return {
@@ -658,443 +375,18 @@ def get_filter_options(cruise: int | None = None) -> dict:
 
 def get_trip_detail(trip_name: str, currency: str | None = None) -> dict:
 	"""Data untuk page DETAIL trip /trip/<slug>. SCOPE ke satu trip sahaja
-	(jangan query semua ready trip macam get_ready_bundle — page detail
-	dipanggil per-trip, jadi elak overhead merentasi trip lain).
+	(page detail dipanggil per-trip — elak overhead merentasi trip lain).
 
 	currency (opsyenal, model multi-currency): currency pilihan customer.
-	Pakej ditapis ikut currency ni (termasuk group date tanpa pakej
-	currency itu dikeluarkan). Kalau trip tiada langsung pakej dalam
-	currency itu, fallback papar SEMUA pakej native (direct URL trip MYR
-	semasa browse SGD — jangan tunjuk page kosong; template papar badge
-	currency pakej). Default: currency company default.
+	Pakej ditapis ikut currency ni (tarikh tanpa pakej currency itu
+	dikeluarkan). Kalau trip tiada langsung pakej dalam currency itu,
+	fallback papar SEMUA pakej native (currency_native_only — template
+	papar badge currency pakej). Default: currency company default.
 
-	Definisi "ready" group date SEPADAN dengan get_ready_bundle: Trip Group
-	Date Active + tarikh akan datang + ada Trip Package Active. seats_left
-	dari SUM(booked_pax) booking tak-cancelled (sepadan gate overbooking).
-
-	KEMBALI:
-	    {group_dates, trip_packages, starting_from_price, destinations,
-	     is_cruise, currency, currency_native_only}
-
-	- group_dates:        list[dict] ready group dates trip ni (cruise disusun
-	                      ikut sailing_start)
-	- trip_packages:      {group_date_name: [package_dict, ...]}
-	- starting_from_price: MIN price_adult merentasi package Active trip ni
-	                      dalam currency terpilih, None kalau tiada pricing
-	- destinations:       [{name, destination_name, country}]
-	- is_cruise:          bool
-	- currency:           currency yang diguna untuk page ni
-	- currency_native_only: True bila fallback native dipakai (trip tiada
-	                      pakej dalam currency pilihan)
+	Cutover F5: SATU SUMBER = utils/new_catalog.get_trip_detail_new
+	(Travel Date + Package Offer). Delegasi terus — kontrak pulangan
+	( group_dates, trip_packages, starting_from_price, destinations,
+	is_cruise, currency, ... ) dikekalkan.
 	"""
-	trip = frappe.db.get_value(
-		"Trip", trip_name,
-		["name", "trip_name", "is_a_cruise_trip"],
-		as_dict=True,
-	)
-	if not trip:
-		return {
-			"group_dates": [],
-			"group_date_groups": [],
-			"trip_packages": {},
-			"departure_tgds": {},
-			"starting_from_price": None,
-			"destinations": [],
-			"is_cruise": False,
-			"currency": currency,
-			"currency_native_only": False,
-		}
-	is_cruise = bool(trip.is_a_cruise_trip)
-
-	# ── F5 dwi-baca: flag use_package_offers ON → baca struktur baharu
-	# (Travel Date + Package Offer; kontrak pulangan serasi — rujuk
-	# new_catalog.get_trip_detail_new). Trip yang tiada offer sah (belum
-	# dipindah / data legacy sahaja) fallback ke bacaan legacy di bawah —
-	# kekal berfungsi sepanjang tempoh cutover. ──
-	from travel_booking.utils.flags import use_package_offers
-	if use_package_offers():
-		from travel_booking.utils.new_catalog import get_trip_detail_new
-		d_new = get_trip_detail_new(trip_name, currency=currency)
-		if d_new["group_dates"]:
-			return d_new
-
-	# Normalize currency listing (default = currency company default axis).
-	from travel_booking.api.currency_axis import get_default_currency
-	if not currency:
-		currency = get_default_currency()
-
-	# Ada pakej Active trip ni dalam currency pilihan? Kalau tiada,
-	# fallback papar SEMUA pakej native (currency_native_only=True —
-	# template papar badge currency setiap pakej).
-	pkg_currency_count = frappe.db.sql(
-		"""
-		SELECT tp.currency, COUNT(*) AS n
-		FROM `tabTrip Package` tp
-		WHERE tp.trip_link = %(t)s AND tp.status = 'Active'
-		GROUP BY tp.currency
-		""",
-		{"t": trip_name},
-		as_dict=True,
-	)
-	has_pkg_in_currency = any(r.currency == currency for r in pkg_currency_count)
-	currency_native_only = not has_pkg_in_currency
-
-	# --- ready group dates untuk trip ni sahaja ---
-	dates = frappe.db.sql(
-		"""
-		SELECT td.name, td.trip, td.trip_group_name, td.trip_group_code,
-		       td.departure_date, td.return_date, td.total_days, td.total_nights,
-		       td.sailing_start, td.sailing_end, td.cruise_schedule,
-		       td.embarkation_port, td.disembarkation_port,
-		       td.max_participants, td.is_cruise_only
-		FROM `tabTrip Group Date` td
-		WHERE td.trip = %(t)s
-		  AND td.status = 'Active'
-		  AND td.departure_date >= CURDATE()
-		  AND EXISTS (
-		      SELECT 1
-		      FROM `tabTrip Package Group Date Select` sel
-		      JOIN `tabTrip Package` tp ON tp.name = sel.parent
-		      WHERE sel.trip_group_date = td.name
-		        AND tp.status = 'Active'
-		  )
-		ORDER BY td.departure_date ASC
-			""",
-			{"t": trip_name},
-			as_dict=True,
-		)
-
-		# --- info cruise_schedule (ship + sail date) untuk grouping cruise ---
-	cruise_sched: dict = {}
-	if is_cruise and dates:
-		_cs = list({d.cruise_schedule for d in dates if d.cruise_schedule})
-		if _cs:
-			cruise_sched = {
-				r.name: r for r in frappe.db.get_values(
-					"Trip Cruise Schedule", _cs,
-					["name", "ship_name", "sail_start", "sail_end"],
-					as_dict=True,
-				)
-			}
-
-	# seats_left: SUM(booked_pax) booking tak-cancelled per group date
-	booked: dict = {}
-	if dates:
-		rows = frappe.db.sql(
-			"""
-			SELECT b.trip_date, COALESCE(SUM(b.booked_pax), 0) AS pax
-			FROM `tabBooking` b
-			WHERE b.trip_date IN %(ds)s AND b.status != 'Cancelled'
-			GROUP BY b.trip_date
-			""",
-			{"ds": [d.name for d in dates]},
-			as_dict=True,
-		)
-		booked = {r.trip_date: int(r.pax or 0) for r in rows}
-
-	# Bina SATU entri group date bagi SETIAP baris `dates` — SELURUH blok
-	# bawah (termasuk group_dates.append) MESTI berada dalam for loop.
-	# Bug silam: hanya `mx = ...` yang dalam loop; baki blok laksana sekali
-	# dengan baris TERAKHIR — page detail papar satu sailing date sahaja.
-	group_dates: list = []
-	for d in dates:
-		mx = int(d.max_participants or 0)
-		bk = int(booked.get(d.name, 0))
-		# max_participants == 0 -> UNLIMITED (None -> frontend "Available").
-		# Cruise: tentukan kunci/label grouping sailing (cluster group date
-		# yang kongsi cruise_schedule/sailing date sama) untuk <optgroup>.
-		sailing_group = ""
-		sailing_label = ""
-		if is_cruise:
-			cs = d.cruise_schedule
-			info = cruise_sched.get(cs) if cs else None
-			sail_date = (
-				str(info.sail_start) if info and info.sail_start else ""
-			) or (str(d.sailing_start) if d.sailing_start else "")
-			sailing_group = (cs or ("sail:" + sail_date)) if sail_date else ""
-			ship = info.ship_name if info else ""
-			sailing_label = ("Sailing " + sail_date) if sail_date else ""
-			if ship:
-				sailing_label += " · " + ship
-		group_dates.append(
-			{
-				"name": d.name,
-				"trip_group_name": d.trip_group_name or "",
-				"trip_group_code": d.trip_group_code or "",
-				"departure_date": str(d.departure_date) if d.departure_date else "",
-				"return_date": str(d.return_date) if d.return_date else "",
-				"sailing_start": str(d.sailing_start) if d.sailing_start else "",
-				"sailing_end": str(d.sailing_end) if d.sailing_end else "",
-				"embarkation_port": d.embarkation_port or "",
-				"disembarkation_port": d.disembarkation_port or "",
-				"cruise_schedule": d.cruise_schedule or "",
-				"total_days": d.total_days or 0,
-				"total_nights": d.total_nights or 0,
-				"max_participants": mx,
-				"seats_left": None if mx == 0 else max(0, mx - bk),
-				"sailing_group": sailing_group,
-				"sailing_label": sailing_label,
-			}
-		)
-	# trip_category per TGD — sumber sebenarnya Travel Date (bayang
-	# migrasi: Travel Date.legacy_tgd → TGD) sebab TGD legacy tiada medan
-	# kategori. Trip yang belum migrasi kekal "" — frontend trip_detail.js
-	# tidak aktifkan tapisan kategori bila tarikh tiada kategori.
-	if is_cruise and group_dates:
-		_gd_names = [g["name"] for g in group_dates]
-		_td_cats = {
-			r.legacy_tgd: (r.trip_category or "")
-			for r in frappe.get_all(
-				"Travel Date",
-				filters={"legacy_tgd": ["in", _gd_names]},
-				fields=["legacy_tgd", "trip_category"],
-			)
-		}
-		for g in group_dates:
-			g["trip_category"] = _td_cats.get(g["name"], "")
-	# Cruise disusun ikut departure_date. SATU option tarikh per TGD —
-	# TIADA dedupe merentasi group date (dedupe sailing lama menyembunyikan
-	# varian berlepas sama hari; dedupe departure pula mencampurkan TGD
-	# berbeza durasi bawah satu radio).
-	if is_cruise and group_dates:
-		group_dates.sort(key=lambda g: g["departure_date"] or g["sailing_start"])
-
-	# Satu kumpulan per TGD (kontrak optgroup lama — tiada consumer aktif,
-	# kekal untuk keserasian bentuk. Bukan-cruise: kosong).
-	group_date_groups: list = []
-	if is_cruise and group_dates:
-		group_date_groups = [
-			{
-				"key": g["name"],
-				"label": "Departure "
-					+ (g.get("departure_date") or g.get("sailing_start") or ""),
-				"dates": [g],
-			}
-			for g in group_dates
-		]
-
-	# --- packages per group date (trip ni sahaja) ---
-	# PENTING: trip_packages dikey ikut TGD SEBENAR pautan pakej (sel.trip_group_date)
-	# — setiap radio tarikh membawa pakej TGD-nya sendiri, frontend baca terus
-	# ikut kunci (tiada union merentasi tarikh).
-	trip_packages: dict = {}
-	if dates:
-		# Filter currency pakej: hanya pakej dalam currency terpilih;
-		# fallback semua native (currency_native_only). Group date tanpa
-		# pakej dalam currency itu akan terkeluar semula dari dates di
-		# bawah (EXISTS query atas belum tahu currency — tapis di sini).
-		pkg_currency_cond = ""
-		if not currency_native_only:
-			pkg_currency_cond = "AND tp.currency = %(currency)s"
-		pkgs = frappe.db.sql(
-			"""
-			SELECT tp.name, sel.trip_group_date, tp.package_title, tp.package_type,
-			       tp.airport_form, ap.airport_name, tp.currency, cur.symbol AS currency_symbol,
-			       td.departure_date, td.return_date, td.sailing_start, td.sailing_end,
-			       td.total_days, td.total_nights, td.is_cruise_only
-			FROM `tabTrip Package` tp
-			JOIN `tabTrip Package Group Date Select` sel ON sel.parent = tp.name
-			JOIN `tabTrip Group Date` td ON td.name = sel.trip_group_date
-			LEFT JOIN `tabFlight Airport` ap ON ap.name = tp.airport_form
-			LEFT JOIN `tabCurrency` cur ON cur.name = tp.currency
-			WHERE sel.trip_group_date IN %(ds)s
-			  AND tp.status = 'Active'
-			  {pkg_currency_cond}
-			ORDER BY td.departure_date ASC, tp.package_type ASC, tp.package_title ASC
-			""".format(pkg_currency_cond=pkg_currency_cond),
-			{"ds": [d.name for d in dates], "currency": currency},
-			as_dict=True,
-		)
-		for p in pkgs:
-			flight_label = (p.airport_name or p.airport_form) if p.airport_form else "No Flight"
-			trip_packages.setdefault(p.trip_group_date, []).append(
-				{
-					"name": p.name,
-					"trip_group_date": p.trip_group_date,
-					"package_name": p.package_title or "",
-					"package_type": p.package_type or "",
-					"flight": p.airport_form or "",
-					"flight_label": flight_label,
-					"currency": p.currency or "MYR",
-					"currency_symbol": p.currency_symbol or (p.currency or "MYR"),
-				# Info TGD sebenar pakej — untuk nota "Departs" pada butang
-				# pakej bukan-cruise-only, blok meta pakej (departure/return/
-				# duration) dan resolusi TGD di /booknow.
-					"departure_date": str(p.departure_date) if p.departure_date else "",
-					"return_date": str(p.return_date) if p.return_date else "",
-					"sailing_start": str(p.sailing_start) if p.sailing_start else "",
-					"sailing_end": str(p.sailing_end) if p.sailing_end else "",
-					"total_days": p.total_days,
-					"total_nights": p.total_nights,
-					"is_cruise_only": bool(p.is_cruise_only),
-				}
-				)
-
-	# ── Peta departure date → SEMUA group date (SEBELUM dedupe) ──
-	# Frontend guna ni untuk (a) union pakej bagi tarikh berlepas yang dipilih
-	# di page trip, dan (b) tentukan kandidat TGD ikut (pakej + tarikh) semasa
-	# klik [Book Now]. Kumpulan ikut DEPARTURE DATE (bukan sailing) — varian
-	# dengan tarikh penerbangan berbeza dalam sailing sama jadi pilihan
-	# sendiri. Fallback kunci ke sailing_start bila departure_date kosong.
-	departure_tgds: dict = {}
-	if is_cruise:
-		for d in dates:
-			dep = (
-				str(d.departure_date) if d.departure_date
-				else (str(d.sailing_start) if d.sailing_start else "")
-			)
-			if not dep:
-				continue
-			departure_tgds.setdefault(dep, []).append(
-				{
-					"name": d.name,
-					"departure_date": str(d.departure_date) if d.departure_date else "",
-					"trip_group_name": d.trip_group_name or "",
-					"is_cruise_only": bool(d.is_cruise_only),
-				}
-			)
-
-	# --- starting_from_price: MIN price_adult dalam currency terpilih
-	# (fallback: merentasi SEMUA pakej native bila currency_native_only).
-	# MESTI di peringkat function — bukan dalam `if is_cruise:` (bug
-	# UnboundLocalError untuk trip bukan-cruise). GROUP BY currency +
-	# ORDER BY mn supaya nilai MIN + CURRENCY sebenar harga itu kembali
-	# bersama (native_only: MIN merentasi currency bercampur tidak boleh
-	# dipaparkan dengan satu simbol). ---
-	#
-	# Travel Price Rule: bila ada rule aktif, MIN dikira atas harga PROMO
-	# per pakej × kategori × group date; original + label promo dibawa
-	# bersama untuk paparan strikethrough di page detail.
-	sp_cond = "" if currency_native_only else "AND tp.currency = %(cur)s"
-	from travel_booking.api.price_rule import (
-		effective_unit_price, get_active_price_rules,
-	)
-
-	original_starting_from_price = None
-	promo_label = None
-	best = None  # (eff_price, currency, original, label)
-	if not get_active_price_rules():
-		sp = frappe.db.sql(
-			"""
-			SELECT tp.currency AS cur, MIN(pr.price_adult) AS mn
-			FROM `tabTrip Package` tp
-			JOIN `tabTrip Package Price` pr ON pr.parent = tp.name
-			WHERE tp.trip_link = %(t)s AND tp.status = 'Active' {sp_cond}
-			GROUP BY tp.currency
-			ORDER BY mn
-			LIMIT 1
-			""".format(sp_cond=sp_cond),
-			{"t": trip_name, "cur": currency},
-			as_dict=True,
-		)
-		starting_from_price = float(sp[0].mn) if sp and sp[0].mn else None
-		starting_from_currency = (sp[0].cur if sp else None) or currency
-	else:
-		sp_rows = frappe.db.sql(
-			"""
-			SELECT tp.name AS pkg, tp.currency AS cur,
-			       tpp.pricing_for_class AS room_category, tpp.price_adult
-			FROM `tabTrip Package` tp
-			JOIN `tabTrip Package Price` tpp ON tpp.parent = tp.name
-			WHERE tp.trip_link = %(t)s AND tp.status = 'Active' {sp_cond}
-			""".format(sp_cond=sp_cond),
-			{"t": trip_name, "cur": currency},
-			as_dict=True,
-		)
-		pkg_gd_map: dict = {}
-		if sp_rows:
-			gd_rows = frappe.db.sql(
-				"""
-				SELECT sel.parent AS pkg, sel.trip_group_date, td.departure_date
-				FROM `tabTrip Package Group Date Select` sel
-				JOIN `tabTrip Group Date` td ON td.name = sel.trip_group_date
-				WHERE sel.parent IN %(pkgs)s
-				""",
-				{"pkgs": list({r.pkg for r in sp_rows})},
-				as_dict=True,
-			)
-			for g in gd_rows:
-				pkg_gd_map.setdefault(g.pkg, []).append(g)
-		for r in sp_rows:
-			base = float(r.price_adult or 0)
-			if base <= 0:
-				continue
-			gds = pkg_gd_map.get(r.pkg) or [None]
-			for g in gds:
-				ctx = {
-					"trip": trip_name,
-					"trip_group_date": g.trip_group_date if g else None,
-					"trip_package": r.pkg,
-					"currency": r.cur,
-					"departure_date": g.departure_date if g else None,
-				}
-				eff, label = effective_unit_price(base, ctx, r.room_category, "price_adult")
-				if eff is None or eff <= 0:
-					continue
-				if best is None or eff < best[0]:
-					best = (eff, r.cur, base if label else None, label)
-		starting_from_price = best[0] if best else None
-		starting_from_currency = (best[1] if best else None) or currency
-		if best:
-			original_starting_from_price = best[2]
-			promo_label = best[3]
-	starting_from_symbol = (
-		frappe.db.get_value("Currency", starting_from_currency, "symbol")
-		or starting_from_currency
-	)
-
-    # --- destinasi: ambil terus dari destination yang tersenarai dalam
-    # itinerary (Trip Itinerary.destination_point -> master Trip
-    # Destination Point) — sumber sama dengan timeline Itinerary di bawah.
-    # Destination yang sama boleh muncul beberapa hari (cth: pulang ke
-    # port asal) — dedup, kekal kemunculan HARI TERAWAL supaya urutan
-    # strip rc-planning-route = urutan lawatan sebenar ikut itinerary.
-	dest_rows = frappe.db.sql(
-        """
-        SELECT dp.name, dp.destination_name, dp.destination_country,
-               MIN(it.day) AS first_day
-        FROM `tabTrip Itinerary` it
-        JOIN `tabTrip Destination Point` dp ON dp.name = it.destination_point
-        WHERE it.parent = %(t)s AND it.parenttype = 'Trip'
-          AND it.destination_point IS NOT NULL AND it.destination_point != ''
-        GROUP BY dp.name, dp.destination_name, dp.destination_country
-        ORDER BY first_day
-        """,
-        {"t": trip_name},
-        as_dict=True,
-    )
-	destinations = [
-        {
-            "name": r.name,
-            "destination_name": r.destination_name or r.name,
-            "country": r.destination_country or "",
-        }
-        for r in dest_rows
-    ]
-
-	# Flag pakej khas per tarikh (auto-derive dari addon matrix offer,
-	# Travel Date.legacy_tgd → TGD) — medan TAMBAHAN pada kontrak
-	# (is_special + inclusions); caller lama tidak terjejas.
-	from travel_booking.utils.catalog_extras import attach_special_flags
-	return attach_special_flags({
-		"group_dates": group_dates,
-		"group_date_groups": group_date_groups,
-		"trip_packages": trip_packages,
-		"departure_tgds": departure_tgds,
-		"starting_from_price": starting_from_price,
-		"original_starting_from_price": original_starting_from_price,
-		"promo_label": promo_label,
-		"destinations": destinations,
-		"is_cruise": is_cruise,
-		"currency": currency,
-		"currency_native_only": currency_native_only,
-		# Simbol currency LISTING aktif (pilihan customer) — page detail
-		# suntik ke context untuk trip_card dsb. (pola sama get_catalog_trips).
-		"currency_symbol": (
-			frappe.db.get_value("Currency", currency, "symbol") or currency
-		),
-		# Currency + simbol SEBENAR harga "from" (sama dengan currency listing
-		# secara normal; currency native pakej termurah bila native_only).
-		"starting_from_currency": starting_from_currency,
-		"starting_from_symbol": starting_from_symbol,
-	})
+	from travel_booking.utils.new_catalog import get_trip_detail_new
+	return get_trip_detail_new(trip_name, currency=currency)

@@ -70,11 +70,11 @@ def get_booking_kanban(status: str = None, trip: str = None, date_from: str = No
 	if trip:
 		filters.append(['trip_name', '=', trip])
 	
-	# Date range filter (based on departure_date / trip_date)
+	# Date range filter (based on departure_date / travel_date)
 	if date_from:
-		filters.append(['trip_date', '>=', date_from])
+		filters.append(['travel_date', '>=', date_from])
 	if date_to:
-		filters.append(['trip_date', '<=', date_to])
+		filters.append(['travel_date', '<=', date_to])
 	
 	# Search filter (search across multiple fields)
 	if search:
@@ -120,8 +120,8 @@ def get_booking_kanban(status: str = None, trip: str = None, date_from: str = No
 					'customer_name': customer_name,
 					'cust_email': getattr(booking_doc, 'cust_email', '') or '',
 					'trip_name': getattr(booking_doc, 'trip_name', '') or '',
-					'trip_date': getattr(booking_doc, 'trip_date', '') or '',
-					'trip_package': getattr(booking_doc, 'trip_package', '') or '',
+					'travel_date': getattr(booking_doc, 'travel_date', '') or '',
+					'package_offer': getattr(booking_doc, 'package_offer', '') or '',
 					'departure_date': str(getattr(booking_doc, 'departure_date', None) or ''),
 					'return_date': str(getattr(booking_doc, 'return_date', None) or ''),
 					'status': booking_doc.status or 'Pending',
@@ -222,8 +222,8 @@ def get_booking_list(search: str = None, status: str = None, limit: int = 50) ->
 					'customer_name': customer_name,
 					'cust_email': getattr(doc, 'cust_email', '') or '',
 					'trip_name': getattr(doc, 'trip_name', '') or '',
-					'trip_package': getattr(doc, 'trip_package', '') or '',
-					'trip_date': str(getattr(doc, 'trip_date', None) or ''),
+					'package_offer': getattr(doc, 'package_offer', '') or '',
+					'travel_date': str(getattr(doc, 'travel_date', None) or ''),
 					'departure_date': str(getattr(doc, 'departure_date', None) or ''),
 					'return_date': str(getattr(doc, 'return_date', None) or ''),
 					'status': doc.status or 'Pending',
@@ -278,8 +278,8 @@ def get_booking_detail(booking_name: str) -> dict:
 			'customer_name': customer_name,
 			'cust_email': getattr(booking, 'cust_email', '') or '',
 			'trip_name': getattr(booking, 'trip_name', '') or '',
-			'package_name': getattr(booking, 'trip_package', '') or '',
-			'trip_date': str(getattr(booking, 'trip_date', None) or ''),
+			'package_name': getattr(booking, 'package_offer', '') or '',
+			'travel_date': str(getattr(booking, 'travel_date', None) or ''),
 			'departure_date': str(getattr(booking, 'departure_date', None) or ''),
 			'return_date': str(getattr(booking, 'return_date', None) or ''),
 			'status': booking.status,
@@ -1222,108 +1222,6 @@ def get_addon_orders(limit: int = 30, booking: str = None) -> list:
 
 
 @frappe.whitelist()
-def get_addon_catalog(trip: str = None) -> list:
-	"""
-	Return available addons catalog.
-	Optional filter by trip.
-	"""
-	filters = {'disable': 0}
-	
-	try:
-		addons = frappe.get_all(
-			'Addon',
-			fields=[
-				'name', 'addon_title', 'addon_type', 'description',
-				'base_price', 'currency', 'scope', 'disable'
-			],
-			filters=filters,
-			order_by='addon_type, addon_title'
-		)
-		
-		return addons
-		
-	except Exception as e:
-		frappe.log_error(frappe.get_traceback(), 'Get Addon Catalog Error')
-		return []
-
-
-@frappe.whitelist()
-def create_addon_order(booking_name: str, addon_items: str) -> dict:
-	"""
-	Create new addon order untuk a booking.
-    
-	Args:
-		booking_name: Name of the Booking document
-		addon_items: List of [{addon: name, qty: number}]
-	"""
-	# SECURITY: Creates financial documents — require Booking Hub role
-	_require_booking_manager()
-	if not booking_name:
-		frappe.throw(_('Booking name is required'))
-	
-	if not addon_items:
-		frappe.throw(_('Addon items are required'))
-	
-	try:
-		import json
-		if isinstance(addon_items, str):
-			addon_items = json.loads(addon_items)
-		
-		booking = frappe.get_doc('Booking', booking_name)
-		
-		# Create Addon Order header
-		addon_order = frappe.get_doc({
-			'doctype': 'Booking Addon',
-			'booking': booking_name,
-			'customer': booking.customer,
-			'trip_package': booking.trip_package,
-			'trip_date': booking.trip_date,
-		})
-		
-		total_amount = 0
-		
-		for item in addon_items:
-			addon_name = item.get('addon')
-			qty = item.get('qty', 1)
-			
-			if not addon_name:
-				continue
-			
-			# Get addon details
-			addon = frappe.get_doc('Addon', addon_name)
-			
-			unit_price = addon.base_price or 0
-			amount = unit_price * qty
-			total_amount += amount
-			
-			# Add line item
-			addon_order.append('addons', {
-				'addon': addon_name,
-				'addon_package': '',  # Can be extended later
-				'addon_title': addon.addon_title,
-				'qty': qty,
-				'unit_price': unit_price,
-				'amount': amount,
-			})
-		
-		addon_order.total_amount = total_amount
-		addon_order.insert(ignore_permissions=True)
-		addon_order.submit()
-		frappe.db.commit()
-		
-		return {
-			'success': True,
-			'message': _('Addon order created successfully'),
-			'order_name': addon_order.name,
-			'total_amount': total_amount,
-		}
-		
-	except Exception as e:
-		frappe.log_error(frappe.get_traceback(), 'Create Addon Order Error')
-		frappe.throw(_('Failed to create addon order: {0}').format(str(e)))
-
-
-@frappe.whitelist()
 def get_trip_list() -> list:
 	"""
 	Return list of active trips untuk filter dropdown.
@@ -1411,8 +1309,7 @@ def resync_booking(booking_name: str, force: int = 0) -> dict:
 	   fully paid (per-SO, corak reconcile_missing_invoices()).
 	6. Booking Addon: refresh payment_status/status setiap order addon.
 	7. Downstream: backfill snapshot kewangan reservation yang kosong,
-	   refresh Trip Group Date (current_participants), cabin availability
-	   Trip Cruise Schedule, dan seat Flight.
+	   cabin availability Trip Cruise Schedule, dan seat Flight.
 
 	Kegagalan satu langkah TIDAK menghalang langkah lain — ralat dikumpul
 	dalam result['warnings'] + Error Log. Audit trail dicatat sebagai
@@ -1465,7 +1362,6 @@ def resync_booking(booking_name: str, force: int = 0) -> dict:
 		'invoices_created': [],
 		'addons_refreshed': [],
 		'reservations_money_filled': 0,
-		'trip_group_date_refreshed': None,
 		'cruise_schedules_refreshed': [],
 		'flights_refreshed': [],
 		'force': force,
@@ -1617,8 +1513,10 @@ def resync_booking(booking_name: str, force: int = 0) -> dict:
 				_resync_warn(warnings, _('Addon refresh {0}').format(addon_name), e)
 
 	# ── 7. Downstream — snapshot kewangan reservation yang kosong
-	# (fill-empty-only, corak validate() reservation) + kiraan pax,
-	# cabin availability dan seat flight yang bergantung padanya.
+	# (fill-empty-only, corak validate() reservation) + cabin availability
+	# dan seat flight yang bergantung padanya. (Occupancy trip kini
+	# dikira live daripada kolam kabin offer — tiada refresh kiraan
+	# peringkat tarikh.)
 	res_names = frappe.get_all('Booking Reservation',
 		filters={'booking': booking_name}, pluck='name')
 	money_fields = ('booking_currency', 'booking_total_amount',
@@ -1636,13 +1534,6 @@ def resync_booking(booking_name: str, force: int = 0) -> dict:
 			frappe.db.set_value('Booking Reservation', res_name,
 				{f: res.get(f) for f in money_fields}, update_modified=False)
 			result['reservations_money_filled'] += 1
-
-	if booking.trip_date and frappe.db.exists('Trip Group Date', booking.trip_date):
-		try:
-			frappe.get_doc('Trip Group Date', booking.trip_date).refresh_bookings()
-			result['trip_group_date_refreshed'] = booking.trip_date
-		except Exception as e:
-			_resync_warn(warnings, _('Trip Group Date refresh'), e)
 
 	for schedule in {r for r in frappe.get_all('Booking Reservation',
 			filters={'booking': booking_name}, pluck='trip_cruise_schedule') if r}:

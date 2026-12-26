@@ -44,6 +44,10 @@ def after_install():
 	tanpa cipta duplikat. Tidak sentuh schema DocType langsung.
 	"""
 	_create_customer_portal_role()
+	# [v79] Module Affiliate (dipindah daripada app "affiliate") — Role
+	# "Affiliate" (desk_access=0) untuk pendaftaran self-service portal.
+	from travel_booking.affiliate.install import after_install as _affiliate_after_install
+	_affiliate_after_install()
 	_create_travel_item()
 	_create_default_travel_settings()
 	_create_default_travel_website()
@@ -52,6 +56,7 @@ def after_install():
 	_seed_email_notification_settings()
 	_create_print_format()
 	_ensure_on_behalf_roles()
+	_ensure_manual_payment_methods()
 
 
 # ══════════════════════════════════════════════
@@ -795,26 +800,29 @@ _PF_RECEIPT_HTML = """\
 """
 
 _PF_PROFORMA_HTML = """\
-<div style="font-family: sans-serif; max-width: 700px; margin: 0 auto; padding: 16px;">
-  <div style="text-align:center;border-bottom:3px solid #C9A84C;padding-bottom:12px;margin-bottom:8px;">
-    <div style="font-family:'DM Serif Display',serif;font-size:26px;color:#C9A84C;">Rarecruise</div>
-    <div style="font-size:18px;font-weight:bold;letter-spacing:2px;margin-top:8px;">PROFORMA INVOICE</div>
+<div style="font-family: sans-serif; max-width: 720px; margin: 0 auto; padding: 18px; color: #1E1C18;">
+  <div style="text-align:center;border-bottom:3px solid #C9A84C;padding-bottom:12px;margin-bottom:10px;">
+    <div style="font-family:'DM Serif Display',serif;font-size:26px;color:#C9A84C;">{{ doc.company or 'Rarecation' }}</div>
+    <div style="font-size:18px;font-weight:bold;letter-spacing:2px;margin-top:6px;">PROFORMA INVOICE</div>
     <div style="font-size:11px;color:#991B1B;font-weight:bold;margin-top:4px;">THIS IS NOT A TAX INVOICE</div>
   </div>
 
-  <table style="width:100%;font-size:13px;margin:16px 0;">
+  <table style="width:100%;font-size:12.5px;margin:14px 0;border-collapse:collapse;">
     <tr>
-      <td style="vertical-align:top;width:50%;padding:0;">
+      <td style="vertical-align:top;width:52%;padding:0 12px 0 0;">
         <strong>Bill To:</strong><br/>
         {{ doc.customer_name or doc.customer }}
+        {% if doc.address_display %}<div style="font-size:11.5px;color:#57534E;margin-top:3px;">{{ doc.address_display }}</div>{% endif %}
       </td>
-      <td style="vertical-align:top;width:50%;padding:0;">
-        <strong>Proforma No:</strong> {{ doc.name }}<br/>
-        <strong>Date:</strong> {{ frappe.format_date(doc.transaction_date) }}<br/>
+      <td style="vertical-align:top;width:48%;padding:0;">
+        <strong>Proforma No:</strong> {{ doc.proforma_no or doc.name }}<br/>
+        <strong>Sales Order:</strong> {{ doc.name }}<br/>
+        <strong>Date:</strong> {{ frappe.format_date(doc.proforma_date or doc.transaction_date) }}<br/>
         {% set _bk = frappe.db.get_value("Booking Sales Order", {"sales_order": doc.name, "parenttype": "Booking"}, "parent") %}
         {% if _bk %}
-        {% set booking_no = frappe.db.get_value("Booking", _bk, "booking_number") %}
-        {% if booking_no %}<strong>Booking Ref:</strong> {{ booking_no }}<br/>{% endif %}
+        {% set _bk_info = frappe.db.get_value("Booking", _bk, ["booking_number", "departure_date", "return_date", "terms_reference"], as_dict=True) %}
+        {% if _bk_info and _bk_info.booking_number %}<strong>Booking Ref:</strong> {{ _bk_info.booking_number }}<br/>{% endif %}
+        {% if _bk_info and _bk_info.departure_date %}<strong>Travel Date:</strong> {{ frappe.format_date(_bk_info.departure_date) }}{% if _bk_info.return_date %} &ndash; {{ frappe.format_date(_bk_info.return_date) }}{% endif %}<br/>{% endif %}
         {% endif %}
         <strong>Currency:</strong> {{ doc.currency }}
       </td>
@@ -825,24 +833,29 @@ _PF_PROFORMA_HTML = """\
     <thead>
       <tr style="background:#C9A84C;color:#fff;">
         <th style="padding:8px;text-align:left;">Description</th>
-        <th style="padding:8px;text-align:center;">Qty</th>
-        <th style="padding:8px;text-align:right;">Rate</th>
+        {% if not doc.hide_item_qty %}<th style="padding:8px;text-align:center;">Qty</th>{% endif %}
+        {% if not doc.hide_item_qty %}<th style="padding:8px;text-align:right;">Rate</th>{% endif %}
         <th style="padding:8px;text-align:right;">Amount</th>
       </tr>
     </thead>
     <tbody>
       {% for item in doc.items %}
       <tr style="border-bottom:1px solid #E8E5DF;">
-        <td style="padding:8px;">{{ item.item_name }}</td>
-        <td style="padding:8px;text-align:center;">{{ item.qty|int }}</td>
-        <td style="padding:8px;text-align:right;">{{ frappe.format_value(item.rate, currency=doc.currency) }}</td>
+        <td style="padding:8px;">
+          <strong>{{ item.item_name }}</strong>
+          {% if item.description and (item.description | striptags) != item.item_name %}
+          <div style="font-size:11px;color:#6E6A5F;margin-top:2px;">{{ item.description }}</div>
+          {% endif %}
+        </td>
+        {% if not doc.hide_item_qty %}<td style="padding:8px;text-align:center;">{{ item.qty|int }}</td>{% endif %}
+        {% if not doc.hide_item_qty %}<td style="padding:8px;text-align:right;">{{ frappe.format_value(item.rate, currency=doc.currency) }}</td>{% endif %}
         <td style="padding:8px;text-align:right;">{{ frappe.format_value(item.amount, currency=doc.currency) }}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
 
-  <table style="width:100%;font-size:13px;margin-top:12px;">
+  <table style="width:100%;font-size:12.5px;margin-top:12px;border-collapse:collapse;">
     <tr>
       <td style="text-align:right;padding:4px 0;width:70%;"><strong>Grand Total:</strong></td>
       <td style="text-align:right;padding:4px 0;"><strong>{{ frappe.format_value(doc.grand_total, currency=doc.currency) }}</strong></td>
@@ -859,11 +872,50 @@ _PF_PROFORMA_HTML = """\
     {% endif %}
   </table>
 
-  <p style="font-size:11px;color:#7D7A70;margin-top:20px;line-height:1.6;">
-    This proforma invoice is issued for booking and payment reference purposes only.
-    A formal tax invoice will be issued upon payment confirmation.
+  {% if doc.payment_schedule %}
+  <div style="margin-top:16px;padding:10px 12px;background:#F7F5F0;border:1px solid #E8E5DF;border-radius:6px;">
+    <div style="font-size:11px;font-weight:bold;text-transform:uppercase;letter-spacing:0.8px;color:#4A4740;margin-bottom:6px;">Payment Schedule</div>
+    <table style="width:100%;font-size:11.5px;border-collapse:collapse;">
+      <thead>
+        <tr style="border-bottom:1px solid #DDD8CE;color:#6E6A5F;">
+          <th style="padding:4px 0;text-align:left;">Term</th>
+          <th style="padding:4px 0;text-align:left;">Due Date</th>
+          <th style="padding:4px 0;text-align:right;">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ps in doc.payment_schedule %}
+        <tr>
+          <td style="padding:4px 0;">{{ ps.description or ps.payment_term or 'Installment' }}</td>
+          <td style="padding:4px 0;">{{ frappe.format_date(ps.due_date) }}</td>
+          <td style="padding:4px 0;text-align:right;font-weight:600;">{{ frappe.format_value(ps.payment_amount, currency=doc.currency) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  <p style="font-size:11px;color:#7D7A70;margin-top:14px;line-height:1.6;">
+    This proforma invoice is issued for booking and advance payment reference purposes only.
+    A formal tax invoice will be issued upon full payment confirmation.
     Prices are quoted in {{ doc.currency }} and are valid for this booking only.
   </p>
+
+  {% set _terms_html = doc.terms %}
+  {% if not _terms_html and _bk and _bk_info and _bk_info.terms_reference %}
+    {% set _terms_html = frappe.db.get_value("Terms and Conditions", _bk_info.terms_reference, "terms") %}
+  {% endif %}
+  {% if _terms_html %}
+  <div style="margin-top:18px;padding-top:12px;border-top:1px solid #E8E5DF;page-break-inside:avoid;">
+    <div style="font-size:11px;font-weight:bold;text-transform:uppercase;letter-spacing:0.8px;color:#4A4740;margin-bottom:6px;">
+      Terms &amp; Conditions{% if doc.tc_name %} &mdash; {{ doc.tc_name }}{% endif %}
+    </div>
+    <div style="font-size:10.5px;color:#57534E;line-height:1.55;">
+      {{ _terms_html }}
+    </div>
+  </div>
+  {% endif %}
 </div>
 """
 
@@ -908,6 +960,77 @@ def _ensure_on_behalf_roles():
 			"access_scope": "All Bookings",
 		})
 		created.append(role)
-	if created:
-		settings.save(ignore_permissions=True)
-	return created
+		if created:
+			settings.save(ignore_permissions=True)
+		return created
+
+
+def _ensure_manual_payment_methods():
+	"""Seed Mode of Payment standard ERPNext (Bank Transfer, Cash, Card Terminal,
+	Other) dan baris lalai Travel Settings.manual_payment_methods sekiranya
+	jadual masih kosong. Idempoten — tidak menimpa konfigurasi admin sedia ada."""
+	modes_to_seed = [
+		("Bank Transfer", "Bank"),
+		("Cash", "Cash"),
+		("Card Terminal", "Bank"),
+		("Other", "General"),
+	]
+	for mop_name, mop_type in modes_to_seed:
+		if not frappe.db.exists("Mode of Payment", mop_name):
+			frappe.get_doc({
+				"doctype": "Mode of Payment",
+				"mode_of_payment": mop_name,
+				"type": mop_type,
+				"enabled": 1,
+			}).insert(ignore_permissions=True)
+
+	if not frappe.db.exists("DocType", "Travel Manual Payment Method"):
+		return []
+
+	settings = frappe.get_doc("Travel Settings")
+	if settings.get("manual_payment_methods"):
+		return []
+
+	defaults = [
+		{
+			"mode_of_payment": "Bank Transfer",
+			"display_label": "Bank Transfer / DuitNow",
+			"enabled": 1,
+			"show_bank_details": 1,
+			"require_receipt": 1,
+			"cashback_eligible": 1,
+			"reference_placeholder": "e.g. FPX1234567 / DuitNow Ref",
+		},
+		{
+			"mode_of_payment": "Cash",
+			"display_label": "Cash",
+			"enabled": 1,
+			"show_bank_details": 0,
+			"require_receipt": 1,
+			"cashback_eligible": 0,
+			"reference_placeholder": "e.g. Official Receipt No. / Cash Voucher",
+		},
+		{
+			"mode_of_payment": "Card Terminal",
+			"display_label": "Card Terminal (EDC)",
+			"enabled": 1,
+			"show_bank_details": 0,
+			"require_receipt": 1,
+			"cashback_eligible": 0,
+			"reference_placeholder": "e.g. Terminal Approval / Trace No.",
+		},
+		{
+			"mode_of_payment": "Other",
+			"display_label": "Other Manual Method",
+			"enabled": 1,
+			"show_bank_details": 0,
+			"require_receipt": 1,
+			"cashback_eligible": 0,
+			"reference_placeholder": "e.g. Cheque / Reference No.",
+		},
+	]
+	for row in defaults:
+		settings.append("manual_payment_methods", row)
+	settings.save(ignore_permissions=True)
+	return [r["mode_of_payment"] for r in defaults]
+

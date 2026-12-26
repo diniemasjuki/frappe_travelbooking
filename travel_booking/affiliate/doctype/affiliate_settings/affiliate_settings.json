@@ -1,0 +1,243 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 1,
+ "allow_rename": 1,
+ "creation": "2026-07-21 11:28:46.940566",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+  "field_order": [
+   "referral_code_name_length",
+   "default_commission_percent",
+   "minimum_cashout",
+   "payout_schedule_section",
+   "default_payout_mode",
+   "column_break_psched",
+   "monthly_payout_day",
+   "last_monthly_batch_run",
+   "commission_calculation_section",
+   "commission_base",
+   "commission_on_addons",
+   "column_break_ccalc",
+   "clawback_on_refund",
+   "commission_approval_section",
+   "approve_commission_on_so_status",
+   "approve_commission_on_si_status",
+   "ai_integration_section",
+   "enable_ai_integration",
+   "ai_provider",
+   "ai_api_key",
+   "column_break_ai",
+   "ai_base_url",
+   "ai_model",
+   "ai_features_section",
+   "enable_id_extraction",
+   "column_break_aifeat",
+   "enable_ai_verification"
+  ],
+ "fields": [
+  {
+   "description": "Number of characters taken from the affiliate's full name when auto-generating a referral code, up to 8 (the referral_code field's max length). Shorter names are right-padded with 0. Leave 0/blank for the full 8.",
+   "fieldname": "referral_code_name_length",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Referral Code Name Length"
+  },
+  {
+   "default": "2",
+   "fieldname": "default_commission_percent",
+   "fieldtype": "Percent",
+   "label": "Default Commission Percent"
+  },
+  {
+   "description": "Minimum available balance before an affiliate can request a payout. Applied per payout currency: each currency's own balance must reach this threshold, since a payout can only ever combine commissions of a single currency.",
+   "fieldname": "minimum_cashout",
+   "fieldtype": "Currency",
+   "label": "Minimum Cashout"
+  },
+  {
+   "fieldname": "payout_schedule_section",
+   "fieldtype": "Section Break",
+   "label": "Payout Schedule"
+  },
+  {
+   "default": "Manual Claim",
+   "description": "Payout mode pre-selected for newly registered affiliates. Existing affiliates keep whatever they chose themselves in their portal settings.",
+   "fieldname": "default_payout_mode",
+   "fieldtype": "Select",
+   "label": "Default Payout Mode",
+   "options": "Manual Claim\nMonthly"
+  },
+  {
+   "fieldname": "column_break_psched",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Day of the month (1-28) on which the monthly payout batch is generated for affiliates whose payout mode is Monthly. Leave 0/blank to disable monthly payouts entirely. A batch that couldn't run on the day itself (e.g. downtime) is generated automatically on the first day the scheduler runs afterwards - each period only ever runs once.",
+   "fieldname": "monthly_payout_day",
+   "fieldtype": "Int",
+   "label": "Monthly Payout Day"
+  },
+  {
+   "description": "Date the monthly payout batch last ran. Auto-tracked by the scheduler - do not edit. Used to make the monthly batch idempotent: each scheduled period only ever generates one batch, even across restarts or catch-up days.",
+   "fieldname": "last_monthly_batch_run",
+   "fieldtype": "Date",
+   "label": "Last Monthly Batch Run",
+   "read_only": 1
+  },
+  {
+   "fieldname": "commission_calculation_section",
+   "fieldtype": "Section Break",
+   "label": "Commission Calculation"
+  },
+  {
+   "default": "Gross",
+   "description": "Gross = commission on the pre-discount total (sum of positive line items, before referral/voucher discounts). Nett = ERPNext's native total_commission field, which requires the linked travel items to have \"Grant Commission\" enabled.",
+   "fieldname": "commission_base",
+   "fieldtype": "Select",
+   "label": "Commission Base",
+   "options": "Gross\nNett"
+  },
+  {
+   "default": 0,
+   "description": "If checked, Sales Orders for addons (Travel Addon / Travel Insurance) created from a booking also carry the booking's Sales Partner, so the affiliate earns commission on addon sales too. When unchecked, only the primary package Sales Order is attributed.",
+   "fieldname": "commission_on_addons",
+   "fieldtype": "Check",
+   "label": "Commission on Addons"
+  },
+  {
+   "fieldname": "column_break_ccalc",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": 1,
+   "description": "When a commission already Paid is later voided (Sales Order/Invoice cancelled, returned, or credit-noted), automatically create a reversing commission (negative amount) to claw back the payout from the affiliate's balance. If unchecked, clawback is left entirely to manual admin handling.",
+   "fieldname": "clawback_on_refund",
+   "fieldtype": "Check",
+   "label": "Auto Clawback on Refund/Cancel"
+  },
+  {
+   "fieldname": "commission_approval_section",
+   "fieldtype": "Section Break",
+   "label": "Commission Approval Rules"
+  },
+  {
+   "default": "Completed",
+   "description": "A Sales Order reaching this status marks the linked commission as \"Approved\" (eligible for the affiliate to cash out) - but only while no Sales Invoice exists yet. Once a Sales Invoice is linked, the SI rule below takes over instead. ",
+   "fieldname": "approve_commission_on_so_status",
+   "fieldtype": "Select",
+   "label": "Approve Commission When Sales Order Status Is",
+   "options": "Draft\nOn Hold\nTo Deliver and Bill\nTo Bill\nTo Deliver\nCompleted",
+   "reqd": 1
+  },
+  {
+   "default": "Paid",
+   "description": "A Sales Invoice reaching this status marks the linked commission as \"Approved\" (eligible for the affiliate to cash out) - this takes priority over the Sales Order rule above once an invoice exists. ",
+   "fieldname": "approve_commission_on_si_status",
+   "fieldtype": "Select",
+   "label": "Approve Commission When Sales Invoice Status Is",
+   "options": "Draft\nSubmitted\nUnpaid\nPartly Paid\nOverdue\nUnpaid and Discounted\nOverdue and Discounted\nPaid",
+   "reqd": 1
+  },
+  {
+   "description": "AI service used for ID document OCR (extracting name, IC number, birthdate, gender, address from the uploaded ID) and for verifying the affiliate's entered details against that document. Both providers use the same OpenAI-compatible chat API - only the base URL, model and key differ.",
+   "fieldname": "ai_integration_section",
+   "fieldtype": "Section Break",
+   "label": "AI Integration (ID OCR & Verification)"
+  },
+  {
+   "default": "0",
+   "description": "Master switch for every AI feature below. When unchecked, the whole AI integration is off: no API key is needed, the portal hides the AI panels, and this section can never block saving. Check it to reveal the provider settings, then pick the features you want - a key is only demanded once a feature that uses one is enabled.",
+   "fieldname": "enable_ai_integration",
+   "fieldtype": "Check",
+   "label": "Enable AI Integration"
+  },
+  {
+   "default": "OpenAI",
+   "depends_on": "eval:doc.enable_ai_integration",
+   "description": "Mandatory only while AI Integration is on and a feature that needs it is enabled - enforced in validate() so the requirement never blocks a save when AI is switched off.",
+   "fieldname": "ai_provider",
+   "fieldtype": "Select",
+   "label": "AI Provider",
+   "options": "OpenAI\nGLM"
+  },
+  {
+   "depends_on": "eval:doc.enable_ai_integration",
+   "description": "Secret API key for the selected provider (platform.openai.com for OpenAI, z.ai / open.bigmodel.cn for GLM). Stored as a password - it is never sent back to the browser.",
+   "fieldname": "ai_api_key",
+   "fieldtype": "Password",
+   "label": "AI API Key"
+  },
+  {
+   "depends_on": "eval:doc.enable_ai_integration",
+   "fieldname": "column_break_ai",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "eval:doc.enable_ai_integration",
+   "description": "OpenAI-compatible chat completions endpoint root. Leave blank for the provider default (OpenAI: https://api.openai.com/v1, GLM: https://api.z.ai/api/paas/v4). Only change this for a proxy or a different compatible provider.",
+   "fieldname": "ai_base_url",
+   "fieldtype": "Data",
+   "label": "AI Base URL"
+  },
+  {
+   "depends_on": "eval:doc.enable_ai_integration",
+   "description": "Vision-capable chat model. Leave blank for the provider default (OpenAI: gpt-4o-mini, GLM: glm-4v-flash). GLM alternatives: glm-4.5v, glm-4v-plus.",
+   "fieldname": "ai_model",
+   "fieldtype": "Data",
+   "label": "AI Model"
+  },
+  {
+   "depends_on": "eval:doc.enable_ai_integration",
+   "fieldname": "ai_features_section",
+   "fieldtype": "Section Break",
+   "label": "AI Features"
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.enable_ai_integration",
+   "description": "When the affiliate uploads their ID document in the portal wizard, run AI OCR over it and show the detected details (full name, national ID, birthdate, gender, address) so they can apply them to their profile with one click.",
+   "fieldname": "enable_id_extraction",
+   "fieldtype": "Check",
+   "label": "Extract ID Data with AI (OCR)"
+  },
+  {
+   "depends_on": "eval:doc.enable_ai_integration",
+   "fieldname": "column_break_aifeat",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "depends_on": "eval:doc.enable_ai_integration",
+   "description": "When the affiliate submits wizard step 2, compare the details they filled in against the uploaded ID document with AI. The verdict (Match / Mismatch and why) is stored on the Affiliate Profile for the approving admin to review. A mismatch warns the affiliate but never blocks the submission - the admin makes the final call.",
+   "fieldname": "enable_ai_verification",
+   "fieldtype": "Check",
+   "label": "Verify Filled Details with AI"
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-10-31 15:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Affiliate",
+ "name": "Affiliate Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

@@ -1,23 +1,23 @@
 # travel_booking/api/batch_manager.py
 #
-# BATCH MANAGER — Travel Batch berangka (BT-YYYY-####) menggantikan
-# label teks bebas Trip Group Date.group_batch (Dis 2026).
+# BATCH MANAGER — Travel Batch berangka (BT-YYYY-####).
 #
-# Satu batch = sekumpulan tarikh pergi (TGD) yang diurus bersama:
+# Satu batch = sekumpulan tarikh pergi (Travel Date) yang diurus bersama:
 #   - Merged Departure  — satu pergi fizikal (bilik/krew dikongsi);
 #   - Admin Grouping    — tarikh berasingan, krew & pelan dikongsi.
 #
-# Anchor keahlian = Trip Group Date (universal — setiap Booking membawa
-# trip_date). Semua fitur skop-batch sedia ada (get_group_bookings /
-# travellers / rooming / flights / addons — parameter trip_groups)
+# Anchor keahlian = Travel Date (universal — setiap Booking membawa
+# travel_date). Semua fitur skop-batch sedia ada (get_group_bookings /
+# travellers / rooming / flights / addons — parameter travel_dates)
 # terus berfungsi dengan senarai ahli batch.
+#
+# Cutover F5: anchor legacy Trip Group Date telah dihapuskan.
 #
 # Endpoints:
 #   get_batches        — senarai batch (autocomplete / rujukan)
 #   create_batch       — batch baharu (+ ahli awal pilihan)
 #   update_batch       — nama / status / mod / nota
-#   assign_batch       — masukkan / keluarkan TGD daripada batch
-#                        (pengganti assign_group_batch teks lama)
+#   assign_batch       — masukkan / keluarkan Travel Date daripada batch
 #   get_batch_detail   — ahli + agregat + ringkasan krew & padanan bilik
 #   get_batch_pairing  — syor padanan roommate merentas ahli batch
 #                        (solo "Open Sharing" sama sailing + kategori +
@@ -97,9 +97,9 @@ def get_batches(search: str = None, status: str = None, limit: int = 0) -> dict:
 
 @frappe.whitelist()
 def create_batch(batch_name: str = None, batch_mode: str = "Admin Grouping",
-				 notes: str = None, trip_groups: list = None) -> dict:
-	"""Batch baharu (no. dijana BT-YYYY-####). trip_groups pilihan —
-	ahli awal terus dimasukkan (kebenaran tulis setiap TGD disemak)."""
+				 notes: str = None, travel_dates: list = None) -> dict:
+	"""Batch baharu (no. dijana BT-YYYY-####). travel_dates pilihan —
+	ahli awal terus dimasukkan (kebenaran tulis setiap Travel Date disemak)."""
 	_require_access()
 
 	doc = frappe.get_doc({
@@ -108,9 +108,9 @@ def create_batch(batch_name: str = None, batch_mode: str = "Admin Grouping",
 		"batch_mode": batch_mode or "Admin Grouping",
 		"notes": notes or None,
 	})
-	for name in (_parse_groups(None, trip_groups) if trip_groups else []):
-		_require_tgd_write(name)
-		doc.append("members", {"trip_group_date": name})
+	for name in (_parse_groups(None, travel_dates) if travel_dates else []):
+		_require_travel_date_write(name)
+		doc.append("members", {"travel_date": name})
 	doc.insert(ignore_permissions=False)
 	return {"name": doc.name, "batch_name": doc.batch_name or ""}
 
@@ -143,64 +143,50 @@ def update_batch(batch: str, batch_name: str = None, status: str = None,
 
 # ── Keahlian ───────────────────────────────────────────────────────
 
-def _require_tgd_write(name: str) -> None:
-	"""Gate tulis per-TGD — cermin semantik assign_group_batch lama."""
-	if not frappe.has_permission("Trip Group Date", "write", doc=name):
+def _require_travel_date_write(name: str) -> None:
+	"""Gate tulis per-Travel Date."""
+	if not frappe.has_permission("Travel Date", "write", doc=name):
 		frappe.throw(
-			_("No permission to write Trip Group Date {0}").format(name),
+			_("No permission to write Travel Date {0}").format(name),
 			frappe.PermissionError,
 		)
 
 
 @frappe.whitelist()
-def assign_batch(trip_groups: list = None, batch: str = None,
-				 group_batch: str = None) -> dict:
-	"""Assign (atau keluarkan) TGD ke Travel Batch — LALUAN TULIS TUNGGAL
-	keahlian batch. Controller TravelBatch menyinkron pautan balik
-	(TGD.batch / Travel Date.batch) + julat tarikh.
+def assign_batch(travel_dates: list = None, batch: str = None) -> dict:
+	"""Assign (atau keluarkan) Travel Date ke Travel Batch — LALUAN TULIS
+	TUNGGAL keahlian batch. Controller TravelBatch menyinkron pautan balik
+	(Travel Date.batch) + julat tarikh.
 
 	batch       — docname Travel Batch sasaran.
-	group_batch — label teks (wrapper lama assign_group_batch): resolve
-	              kepada batch sedia ada ikut batch_name, CIPTA bila tiada.
-	kedua-dua kosong — KELUARKAN TGD daripada batch masing-masing.
+	kosong      — KELUARKAN Travel Date daripada batch masing-masing.
 	"""
 	_require_access()
-	names = _parse_groups(None, trip_groups)
-
-	if not batch and (group_batch or "").strip():
-		label = group_batch.strip().upper()
-		batch = frappe.db.get_value("Travel Batch", {"batch_name": label}, "name")
-		if not batch:
-			doc = frappe.get_doc({
-				"doctype": "Travel Batch",
-				"batch_name": label,
-			})
-			doc.insert(ignore_permissions=True)
-			batch = doc.name
+	names = _parse_groups(None, travel_dates)
 
 	if batch:
 		if not frappe.db.exists("Travel Batch", batch):
 			frappe.throw(_("Travel Batch {0} not found").format(batch))
 		doc = frappe.get_doc("Travel Batch", batch)
-		current = {m.trip_group_date for m in doc.members}
+		current = {m.travel_date for m in doc.members}
 		for name in names:
-			_require_tgd_write(name)
+			_require_travel_date_write(name)
 			if name not in current:
-				doc.append("members", {"trip_group_date": name})
+				doc.append("members", {"travel_date": name})
 		doc.save(ignore_permissions=True)
 		return {"updated": names, "batch": doc.name,
 				"batch_name": doc.batch_name or ""}
 
 	# Keluarkan daripada batch masing-masing (ahli dipadam → controller
-	# kosongkan pautan balik TGD/Travel Date).
+	# kosongkan pautan balik Travel Date).
 	touched = []
 	for name in names:
-		_require_tgd_write(name)
-		current = frappe.db.get_value("Trip Group Date", name, "batch")
+		_require_travel_date_write(name)
+		current = frappe.db.get_value("Travel Date", name, "batch")
 		if current:
 			doc = frappe.get_doc("Travel Batch", current)
 			doc.members = [m for m in doc.members
-						   if m.trip_group_date != name]
+						   if m.travel_date != name]
 			doc.save(ignore_permissions=True)
 			touched.append(name)
 	return {"updated": names, "removed": touched, "batch": "",
@@ -220,42 +206,41 @@ def get_batch_detail(batch: str) -> dict:
 	doc = frappe.get_doc("Travel Batch", batch)
 	fmt = {"batch": batch, "excl": list(EXCLUDED_BOOKING_STATUSES)}
 	members = frappe.db.sql("""
-		SELECT tgd.name, tgd.trip, tgd.trip_name, tgd.trip_group_name,
-		       tgd.status AS group_status, tgd.departure_date, tgd.return_date,
-		       tgd.sailing_start, tgd.sailing_end, tgd.ship_name,
-		       tgd.cruise_schedule, tgd.is_a_cruise_trip,
-		       tgd.max_participants, tgd.current_participants,
+		SELECT td.name, td.trip, td.trip_name, td.travel_date_name,
+		       td.status AS group_status, td.departure_date, td.return_date,
+		       td.sailing_start, td.sailing_end, td.ship_name,
+		       td.cruise_schedule, td.is_a_cruise_trip,
 		       bk.booking_count, resv.pax
-		FROM `tabTrip Group Date` tgd
+		FROM `tabTravel Date` td
 		LEFT JOIN (
-			SELECT b.trip_date AS grp, COUNT(*) AS booking_count
+			SELECT b.travel_date AS grp, COUNT(*) AS booking_count
 			FROM tabBooking b
 			WHERE b.status NOT IN %(excl)s
-			GROUP BY b.trip_date
-		) bk ON bk.grp = tgd.name
+			GROUP BY b.travel_date
+		) bk ON bk.grp = td.name
 		LEFT JOIN (
-			SELECT b.trip_date AS grp, COUNT(*) AS pax
+			SELECT b.travel_date AS grp, COUNT(*) AS pax
 			FROM `tabBooking Reservation` br
 			INNER JOIN tabBooking b ON b.name = br.booking
 				AND b.status NOT IN %(excl)s
 			WHERE br.status != 'Cancelled'
-			GROUP BY b.trip_date
-		) resv ON resv.grp = tgd.name
-		WHERE tgd.batch = %(batch)s
-		ORDER BY COALESCE(tgd.departure_date, tgd.sailing_start) ASC
+			GROUP BY b.travel_date
+		) resv ON resv.grp = td.name
+		WHERE td.batch = %(batch)s
+		ORDER BY COALESCE(td.departure_date, td.sailing_start) ASC
 	""", fmt, as_dict=True)
 
 	member_names = [m.name for m in members]
 
-	# Slot krew: berpaut batch ATAU mana-mana ahli (slot lama per-TGD) —
-	# or_filters (list-of-lists bersarang "or" tidak disokong get_all).
+	# Slot krew: berpaut batch ATAU mana-mana ahli — or_filters
+	# (list-of-lists bersarang "or" tidak disokong get_all).
 	if member_names:
 		slots = frappe.get_all(
 			"Crew Slot",
 			or_filters=[["batch", "=", batch],
-						["trip_group_date", "in", member_names]],
+						["travel_date", "in", member_names]],
 			fields=["name", "status", "start_date", "end_date", "max_crew",
-					"current_crew", "notes", "batch", "trip_group_date"],
+					"current_crew", "notes", "batch", "travel_date"],
 			order_by="start_date asc",
 		)
 	else:
@@ -263,7 +248,7 @@ def get_batch_detail(batch: str) -> dict:
 			"Crew Slot",
 			filters={"batch": batch},
 			fields=["name", "status", "start_date", "end_date", "max_crew",
-					"current_crew", "notes", "batch", "trip_group_date"],
+					"current_crew", "notes", "batch", "travel_date"],
 			order_by="start_date asc",
 		)
 
@@ -299,15 +284,13 @@ def get_batch_detail(batch: str) -> dict:
 			"name": m.name,
 			"trip": m.trip or "",
 			"trip_name": m.trip_name or "",
-			"trip_group_name": m.trip_group_name or m.name,
+			"travel_date_name": m.travel_date_name or m.name,
 			"status": m.group_status or "",
 			"departure_date": str(m.departure_date or m.sailing_start or ""),
 			"return_date": str(m.return_date or m.sailing_end or ""),
 			"ship_name": m.ship_name or "",
 			"cruise_schedule": m.cruise_schedule or "",
 			"is_a_cruise_trip": bool(m.is_a_cruise_trip),
-			"max_participants": m.max_participants or 0,
-			"current_participants": m.current_participants or 0,
 			"booking_count": m.booking_count or 0,
 			"pax": m.pax or 0,
 		} for m in members],
@@ -321,7 +304,7 @@ def get_batch_detail(batch: str) -> dict:
 				"current_crew": s.current_crew or 0,
 				"notes": s.notes or "",
 				"batch": s.batch or "",
-				"trip_group_date": s.trip_group_date or "",
+				"travel_date": s.travel_date or "",
 				"allocations": [{
 					"crew": a.crew,
 					"crew_name": a.crew_name or a.crew,
@@ -352,26 +335,26 @@ def get_batch_pairing(batch: str) -> dict:
 	if not frappe.db.exists("Travel Batch", batch):
 		frappe.throw(_("Travel Batch {0} not found").format(batch))
 
-	from travel_booking.module_trip_management.doctype.travel_batch.travel_batch import get_member_tgds
-	members = get_member_tgds(batch)
+	from travel_booking.module_trip_management.doctype.travel_batch.travel_batch import get_member_travel_dates
+	members = get_member_travel_dates(batch)
 	if not members:
 		return {"batch": batch, "groups": [], "total_singles": 0,
 				"total_pairs": 0}
 
-	tgd_info = {t.name: t for t in frappe.get_all(
-		"Trip Group Date",
+	td_info = {t.name: t for t in frappe.get_all(
+		"Travel Date",
 		filters={"name": ["in", members]},
 		fields=["name", "trip", "cruise_schedule", "is_a_cruise_trip"],
 	)}
 
 	solos = []
-	for tgd in members:
-		info = tgd_info.get(tgd)
+	for td in members:
+		info = td_info.get(td)
 		if not info:
 			continue
 		for bname in frappe.get_all(
 				"Booking",
-				filters={"trip_date": tgd,
+				filters={"travel_date": td,
 						 "status": ["not in", list(EXCLUDED_BOOKING_STATUSES)]},
 				pluck="name"):
 			b = _load_booking(bname)
@@ -388,7 +371,7 @@ def get_batch_pairing(batch: str) -> dict:
 				"customer": b.customer or "",
 				"traveller_name": (ctx["reservation"].traveller_full_name
 								   or ctx["reservation"].guest_label or ""),
-				"tgd": tgd,
+				"travel_date": td,
 				"trip": info.trip or "",
 				"cruise_schedule": info.cruise_schedule or "",
 				"room_category": ctx["room_category"],

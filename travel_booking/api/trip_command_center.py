@@ -120,56 +120,57 @@ def get_trips_list(search: str = None, status: str = None, is_cruise: str = None
 		# Single optimized SQL query dengan LEFT JOIN
 		# Menggunakan parameter binding untuk keselamatan
 		sql_query = """
+		SELECT
+			t.name,
+			t.trip_name,
+			t.trip_organizer,
+			t.route,
+			t.published,
+			t.featured_trip,
+			t.status,
+			t.is_a_cruise_trip,
+			t.trip_image,
+			t.creation,
+			t.modified,
+
+			-- Count active departure dates (Travel Date — anchor cutover F5)
+			COUNT(DISTINCT CASE WHEN gd.status = 'Active' THEN gd.name END) AS dates_count,
+
+			-- Get minimum price across all active offers of the trip
+			MIN(pp.min_pkg_price) AS min_price
+
+		FROM `tabTrip` t
+
+		-- LEFT JOIN travel dates (count only)
+		LEFT JOIN `tabTravel Date` gd ON gd.trip = t.name
+
+		-- LEFT JOIN offers dengan subquery untuk dapatkan min price per trip
+		-- (harga daripada Price Matrix Package Offer — cutover F5)
+		LEFT JOIN (
 			SELECT
-				t.name,
-				t.trip_name,
-				t.trip_organizer,
-				t.route,
-				t.published,
-				t.featured_trip,
-				t.status,
-				t.is_a_cruise_trip,
-				t.trip_image,
-				t.creation,
-				t.modified,
+				o.trip,
+				LEAST(
+					COALESCE(MIN(CASE WHEN ppp.price_adult > 0 THEN ppp.price_adult END), 999999999),
+					COALESCE(MIN(CASE WHEN ppp.price_adult_single > 0 THEN ppp.price_adult_single END), 999999999),
+					COALESCE(MIN(CASE WHEN ppp.price_children > 0 THEN ppp.price_children END), 999999999)
+				) AS min_pkg_price
+			FROM `tabPackage Offer` o
+			LEFT JOIN `tabTrip Package Price` ppp ON ppp.parent = o.name
+				AND ppp.parenttype = 'Package Offer'
+				AND ppp.parentfield = 'price_matrix'
+			WHERE o.status_editorial = 'Active'
+			GROUP BY o.trip
+		) pp ON pp.trip = t.name
 
-				-- Count active departure dates
-				COUNT(DISTINCT CASE WHEN gd.status = 'Active' THEN gd.name END) AS dates_count,
+		{where_clause}
 
-				-- Get minimum price across all packages
-				MIN(pp.min_pkg_price) AS min_price
+		GROUP BY t.name, t.trip_name, t.trip_organizer, t.route,
+		         t.published, t.featured_trip, t.status,
+		         t.is_a_cruise_trip, t.trip_image, t.creation, t.modified
 
-			FROM `tabTrip` t
+		ORDER BY t.creation DESC
 
-			-- LEFT JOIN trip group dates (count only)
-			LEFT JOIN `tabTrip Group Date` gd ON gd.trip = t.name
-
-			-- LEFT JOIN packages dengan subquery untuk dapatkan min price per package
-			LEFT JOIN (
-				SELECT
-					tp.trip_link,
-					tp.name as pkg_name,
-					-- Minimum price dalam satu package (adult/single/children)
-					LEAST(
-						COALESCE(MIN(CASE WHEN ppp.price_adult > 0 THEN ppp.price_adult END), 999999999),
-						COALESCE(MIN(CASE WHEN ppp.price_adult_single > 0 THEN ppp.price_adult_single END), 999999999),
-						COALESCE(MIN(CASE WHEN ppp.price_children > 0 THEN ppp.price_children END), 999999999)
-					) AS min_pkg_price
-				FROM `tabTrip Package` tp
-				LEFT JOIN `tabTrip Package Price` ppp ON ppp.parent = tp.name
-				WHERE tp.status = 'Active'
-				GROUP BY tp.name, tp.trip_link
-			) pp ON pp.trip_link = t.name
-
-			{where_clause}
-
-			GROUP BY t.name, t.trip_name, t.trip_organizer, t.route,
-			         t.published, t.featured_trip, t.status,
-			         t.is_a_cruise_trip, t.trip_image, t.creation, t.modified
-
-			ORDER BY t.creation DESC
-
-			LIMIT %s
+		LIMIT %s
 		""".format(where_clause=where_clause)
 
 		# Add limit sebagai parameter terakhir
@@ -211,7 +212,7 @@ def get_trips_list(search: str = None, status: str = None, is_cruise: str = None
 @frappe.whitelist()
 def get_trip_dates(trip_name: str) -> dict:
 	"""
-	Get all group dates for a specific trip.
+	Get all travel dates for a specific trip (anchor tunggal — cutover F5).
 	"""
 	_require_command_center_access()
 	try:
@@ -220,7 +221,7 @@ def get_trip_dates(trip_name: str) -> dict:
 			return {'trip': {}, 'dates': []}
 
 		# Defensive: Validate trip_name is not a doctype name (common bug)
-		if trip_name in ('Trip', 'Trip Group Date', 'Trip Package', 'Trip Package Price'):
+		if trip_name in ('Trip',):
 			frappe.log_error(f'TripCmd: Invalid trip_name received: {trip_name}', 'TripCmd: Invalid Trip Name')
 			return {'trip': {}, 'dates': [], 'error': f'Invalid trip identifier: {trip_name}'}
 
@@ -230,13 +231,13 @@ def get_trip_dates(trip_name: str) -> dict:
 			return {'trip': {}, 'dates': [], 'error': f'Trip {trip_name} not found'}
 
 		trip = frappe.get_doc('Trip', trip_name)
-		
+
 		dates = frappe.get_all(
-				'Trip Group Date',
+				'Travel Date',
 				fields=[
-					'name', 'departure_date', 'return_date',
+					'name', 'travel_date_name', 'departure_date', 'return_date',
 					'sailing_start', 'sailing_end',  # ← Tambah sailing dates untuk cruise
-					'ship_name', 'ship_code', 'max_participants', 'current_participants',
+					'ship_name', 'ship_code',
 					'is_cruise_only', 'embarkation_port', 'disembarkation_port',
 					'total_days', 'total_nights', 'status'
 				],
@@ -266,7 +267,10 @@ def get_trip_dates(trip_name: str) -> dict:
 @frappe.whitelist()
 def get_trip_packages(trip_name: str) -> dict:
 	"""
-	Get all packages for a specific trip dengan pricing summary.
+	Get all package offers for a specific trip dengan pricing summary.
+	[Cutover F5] doctype Trip Package telah dipadam — "packages" kini
+	ialah Package Offer anak Travel Date trip; harga daripada Price
+	Matrix offer (child Trip Package Price parenttype='Package Offer').
 	"""
 	_require_command_center_access()
 	try:
@@ -274,23 +278,18 @@ def get_trip_packages(trip_name: str) -> dict:
 		if not trip_name or not trip_name.strip():
 			return {'packages': []}
 
-		# Defensive: Validate trip_name is not a doctype name (common bug)
-		if trip_name in ('Trip', 'Trip Group Date', 'Trip Package', 'Trip Package Price'):
-			frappe.log_error(f'TripCmd: Invalid trip_name received: {trip_name}', 'TripCmd: Invalid Trip Name')
-			return {'packages': [], 'error': f'Invalid trip identifier: {trip_name}'}
-
 		# Check if trip actually exists before querying packages
 		if not frappe.db.exists('Trip', trip_name):
 			frappe.log_error(f'TripCmd: Trip not found: {trip_name}', 'TripCmd: Trip Not Found')
 			return {'packages': [], 'error': f'Trip {trip_name} not found'}
 
 		packages = frappe.get_all(
-			'Trip Package',
+			'Package Offer',
 			fields=[
-				'name', 'package_title', 'package_type', 'airport_form',
-				'currency', 'status'
+				'name', 'offer_name', 'travel_date',
+				'currency', 'status_editorial'
 			],
-			filters={'trip_link': trip_name},
+			filters={'trip': trip_name},
 			order_by='creation'
 		)
 
@@ -300,11 +299,12 @@ def get_trip_packages(trip_name: str) -> dict:
 			if not p or not p.name:
 				continue
 
-			# Get minimum price from package price table
+			# Get minimum price from the offer Price Matrix
 			prices = frappe.get_all(
 				'Trip Package Price',
 				fields=['price_adult', 'price_adult_single', 'price_children'],
-				filters={'parent': p.name}
+				filters={'parent': p.name, 'parenttype': 'Package Offer',
+						 'parentfield': 'price_matrix'}
 			)
 
 			min_price = None
@@ -316,12 +316,14 @@ def get_trip_packages(trip_name: str) -> dict:
 					if min_price is None or candidate_min < min_price:
 						min_price = candidate_min
 
-			# Safely convert package to dict
+			# Safely convert package to dict — keys kompatibel dengan
+			# pemanggil lama (package_title daripada offer_name).
 			if hasattr(p, '__dict__') and p.__dict__:
 				pkg_dict = {k: v for k, v in p.__dict__.items() if not k.startswith('_')}
 			else:
 				pkg_dict = dict(p) if p else {}
 
+			pkg_dict['package_title'] = p.offer_name or p.name
 			pkg_dict['min_price'] = min_price or 0
 			result.append(pkg_dict)
 
@@ -329,7 +331,6 @@ def get_trip_packages(trip_name: str) -> dict:
 
 	except Exception as e:
 		frappe.log_error(frappe.get_traceback(), f'TripCmd: Get Packages Error for {trip_name}')
-		return {'packages': []}
 		return {'packages': []}
 
 

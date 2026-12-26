@@ -1,29 +1,26 @@
 {
  "actions": [],
  "allow_bulk_edit": 1,
- "allow_rename": 1,
  "creation": "2026-07-14 09:00:06.512280",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
   "tab_config",
-  "bank_accounts_section",
-  "bank_name",
-  "account_name",
-  "account_number",
-  "column_break_acfc",
-  "manual_transfer_paid_to_account",
   "multi_currency_account_section",
   "currency_accounts",
   "deposit_and_payment_section",
-  "payment_gateway",
   "default_deposit_percent",
   "default_final_payment_days",
+  "payment_term_note",
   "online_payment_min_amount",
   "column_break_zykz",
   "manual_transfer_cashback_enabled",
   "cashback_discount_account",
   "manual_transfer_cashback_percent",
+  "section_break_kdna",
+  "manual_payment_methods_section",
+  "default_currency",
+  "manual_payment_methods",
   "otp_and_security_section",
   "otp_expiry_minutes",
   "email_verified_session_minutes",
@@ -33,10 +30,13 @@
   "max_cabins_per_booking",
   "hold_expiry_hours",
   "enable_payment_reminders",
+  "auto_generate_proforma_invoice",
   "referral_and_voucher_section",
   "default_referral_discount_percent",
   "price_category_section",
   "price_category_labels",
+  "guest_link_section",
+  "guest_link_expiry_hours",
   "ai_receipt_ocr_section",
   "enable_ai_receipt_ocr",
   "column_break_aiocr",
@@ -47,57 +47,9 @@
   "email_notification_section",
   "email_notifications",
   "email_templates_section",
-  "email_templates_html",
-  "tab_information",
-  "data_flow_information_section",
-  "column_break_hpzn",
-  "selling_operation_data_table",
-  "section_break_whxn",
-  "html_apxx",
-  "section_break_kdna",
-  "trip_package",
-  "use_package_offers"
+  "email_templates_html"
  ],
  "fields": [
-  {
-   "fieldname": "bank_accounts_section",
-   "fieldtype": "Section Break",
-   "hidden": 1,
-   "label": "Bank Accounts (legacy)"
-  },
-  {
-   "fieldname": "bank_name",
-   "fieldtype": "Link",
-   "hidden": 1,
-   "in_list_view": 1,
-   "label": "Bank Name",
-   "options": "Bank Account"
-  },
-  {
-   "fetch_from": "bank_name.account_name",
-   "fieldname": "account_name",
-   "fieldtype": "Data",
-   "hidden": 1,
-   "in_list_view": 1,
-   "label": "Account Name"
-  },
-  {
-   "fetch_from": "bank_name.bank_account_no",
-   "fieldname": "account_number",
-   "fieldtype": "Data",
-   "hidden": 1,
-   "in_list_view": 1,
-   "label": "Account Number"
-  },
-  {
-   "description": "For Accounting Purpose : Account to manage manual transfer record in payment entry",
-   "fieldname": "manual_transfer_paid_to_account",
-   "fieldtype": "Link",
-   "hidden": 1,
-   "label": "Manual Transfer - Paid To Account (legacy)",
-   "link_filters": "[[\"Account\",\"is_group\",\"=\",0],[\"Account\",\"account_type\",\"=\",\"Bank\"]]",
-   "options": "Account"
-  },
   {
    "fieldname": "deposit_and_payment_section",
    "fieldtype": "Section Break",
@@ -111,11 +63,17 @@
   },
   {
    "default": "30",
-   "description": "Fasa A (G1): baki bayaran LENGKAP berapa hari sebelum tarikh berlepas (fallback global — boleh di-override per offer pada Package Offer > Payment Terms). Amalan cruise line: 30-120 hari. Booking dibuat dalam tetingkap ini dikehendaki bayar penuh serta-merta. Dipakai pada jadual bayaran Sales Order + emel peringatan T-30/T-7/T-1.",
+   "description": "Fasa A (G1): baki bayaran LENGKAP berapa hari sebelum tarikh berlepas (fallback global \u2014 boleh di-override per offer pada Package Offer > Payment Terms). Amalan cruise line: 30-120 hari. Booking dibuat dalam tetingkap ini dikehendaki bayar penuh serta-merta. Dipakai pada jadual bayaran Sales Order + emel peringatan T-30/T-7/T-1.",
    "fieldname": "default_final_payment_days",
    "fieldtype": "Int",
    "label": "Default Final Payment Due (Days Before Departure)",
    "non_negative": 1
+  },
+  {
+   "description": "Nota ringkas opsyenal yang dipaparkan bersama maklumat Payment Term pada halaman /booknow (kosong = jana teks standard daripada Deposit % dan Final Payment Days). Tetapan payment term TIDAK menyekat amaun minimum split payment di checkout.",
+   "fieldname": "payment_term_note",
+   "fieldtype": "Small Text",
+   "label": "Payment Term Display Note"
   },
   {
    "default": "0",
@@ -148,12 +106,24 @@
   {
    "default": "0",
    "depends_on": "eval:doc.manual_transfer_cashback_enabled==1",
-   "description": "Fallback akaun deduction cashback (Marketing Expenses) pada Payment Entry Manual Transfer — digunakan HANYA jika baris Travel Settings > Multi Currency Account untuk currency SO tiada 'Cashback Discount Account' sendiri, DAN akaun ni milik company yang sama dengan SO. Amaun cashback dicatat sebagai deduction (debit) pada akaun ni dalam Payment Entry.",
+   "description": "Fallback akaun deduction cashback (Marketing Expenses) pada Payment Entry Manual Transfer \u2014 digunakan HANYA jika baris Travel Settings > Multi Currency Account untuk currency SO tiada 'Cashback Discount Account' sendiri, DAN akaun ni milik company yang sama dengan SO. Amaun cashback dicatat sebagai deduction (debit) pada akaun ni dalam Payment Entry.",
    "fieldname": "cashback_discount_account",
    "fieldtype": "Link",
    "label": "Cashback Discount Account (Fallback)",
    "link_filters": "[[\"Account\",\"is_group\",\"=\",0],[\"Account\",\"account_category\",\"=\",\"Operating Expenses\"]]",
    "options": "Account"
+  },
+  {
+   "fieldname": "manual_payment_methods_section",
+   "fieldtype": "Section Break",
+   "label": "Manual Payment Methods"
+  },
+  {
+   "description": "Kaedah pembayaran manual yang ditawarkan pada halaman /manual-payment & portal (dipetakan kepada Mode of Payment standard ERPNext: Bank Transfer, Cash, Card Terminal, Other). Kawal paparan maklumat bank, keperluan resit, dan kelayakan cashback per kaedah.",
+   "fieldname": "manual_payment_methods",
+   "fieldtype": "Table",
+   "label": "Manual Payment Methods",
+   "options": "Travel Manual Payment Method"
   },
   {
    "fieldname": "otp_and_security_section",
@@ -202,7 +172,7 @@
   },
   {
    "default": "72",
-   "description": "Fasa A (G2): hayat pegangan (jam) untuk tempahan 'Held Booking' (Pay Later) — amalan cruise: courtesy hold 24-72 jam. Job harian membatalkan booking (cascade SO/Payment Request + pulangkan kuota offer) selepas tampoh ini. Isi 0 = matikan ciri (tiada tarikh akhir, kelakuan lama).",
+   "description": "Fasa A (G2): hayat pegangan (jam) untuk tempahan 'Held Booking' (Pay Later) \u2014 amalan cruise: courtesy hold 24-72 jam. Job harian membatalkan booking (cascade SO/Payment Request + pulangkan kuota offer) selepas tampoh ini. Isi 0 = matikan ciri (tiada tarikh akhir, kelakuan lama).",
    "fieldname": "hold_expiry_hours",
    "fieldtype": "Int",
    "label": "Held Booking Expiry (Hours, 0 = Off)",
@@ -214,6 +184,13 @@
    "fieldname": "enable_payment_reminders",
    "fieldtype": "Check",
    "label": "Enable Payment Balance Reminders"
+  },
+  {
+   "default": "1",
+   "description": "Auto-jana dan submit dokumen native ERPNext 'Proforma Invoice' (PRO-.YYYY.-) bersama setiap Sales Order booking bagi tujuan tuntutan bayaran pendahuluan sebelum Sales Invoice dikeluarkan. PDF Proforma (dengan T&C + Jadual Bayaran) tersedia di Desk, portal Billing, dan dilampirkan pada emel Booking Pending.",
+   "fieldname": "auto_generate_proforma_invoice",
+   "fieldtype": "Check",
+   "label": "Auto-Generate Proforma Invoice with Sales Order"
   },
   {
    "fieldname": "referral_and_voucher_section",
@@ -244,7 +221,7 @@
   },
   {
    "default": "0",
-   "description": "Gunakan AI (OpenAI-compatible vision API) untuk: (1) baca resit pindahan manual di wizard booking — auto-isi Reference No + semak jumlah (alert sahaja); (2) ekstrak maklumat passport di wizard traveller — pre-fill borang. Jika gagal, sistem fallback ke OCR tempatan (Tesseract).",
+   "description": "Gunakan AI (OpenAI-compatible vision API) untuk: (1) baca resit pindahan manual di wizard booking \u2014 auto-isi Reference No + semak jumlah (alert sahaja); (2) ekstrak maklumat passport di wizard traveller \u2014 pre-fill borang. Jika gagal, sistem fallback ke OCR tempatan (Tesseract).",
    "fieldname": "enable_ai_receipt_ocr",
    "fieldtype": "Check",
    "label": "Enable AI OCR"
@@ -255,7 +232,7 @@
   },
   {
    "default": "https://api.openai.com/v1",
-   "description": "Base URL sahaja, cth https://api.openai.com/v1 — JANGAN masukkan kaedah HTTP (POST) atau path /chat/completions (sistem tambah sendiri). Servis serasi lain (Groq, OpenRouter) juga diterima.",
+   "description": "Base URL sahaja, cth https://api.openai.com/v1 \u2014 JANGAN masukkan kaedah HTTP (POST) atau path /chat/completions (sistem tambah sendiri). Servis serasi lain (Groq, OpenRouter) juga diterima.",
    "fieldname": "ai_ocr_base_url",
    "fieldtype": "Data",
    "label": "API Base URL",
@@ -270,46 +247,10 @@
    "length": 80
   },
   {
-   "description": "API key disimpan server-side — tidak pernah dihantar ke browser customer.",
+   "description": "API key disimpan server-side \u2014 tidak pernah dihantar ke browser customer.",
    "fieldname": "ai_ocr_api_key",
    "fieldtype": "Data",
    "label": "API Key"
-  },
-  {
-   "fieldname": "column_break_acfc",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "payment_gateway",
-   "fieldtype": "Link",
-   "hidden": 1,
-   "label": "Payment Gateway (legacy)",
-   "options": "Payment Gateway Account"
-  },
-  {
-   "fieldname": "html_apxx",
-   "fieldtype": "HTML",
-   "label": "Booking Operation Data Table",
-   "options": "<h3 style=\"text-align:center; margin:25px auto\" >Operation Data</h3>\n\n<img style=\"width:100%\" src=\"/../assets/travel_booking/img/BookingSystemOperation.png\"/>"
-  },
-  {
-   "fieldname": "data_flow_information_section",
-   "fieldtype": "Section Break"
-  },
-  {
-   "fieldname": "column_break_hpzn",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "selling_operation_data_table",
-   "fieldtype": "HTML",
-   "label": "Selling Operation Data Table",
-   "options": "<h3 style=\"text-align:center; margin:25px auto\" >Preparing & Selling Data</h3>\n\n<img style=\"width:100%\" src=\"/../assets/travel_booking/img/BookingSystemSelling.png\"/>"
-  },
-  {
-   "fieldname": "tab_information",
-   "fieldtype": "Tab Break",
-   "label": "Information"
   },
   {
    "fieldname": "tab_email",
@@ -317,7 +258,7 @@
    "label": "Email Notifications"
   },
   {
-   "description": "Kawal email operasi app: aktif/matikan setiap notifikasi dan pilih Email Template pengganti. Baris yang dinyahaktif TIDAK dihantar lagi. OTP & magic-link portal dikecualikan — sentiasa aktif untuk keselamatan login. Senarai template di bawah boleh diedit terus di Desk.",
+   "description": "Kawal email operasi app: aktif/matikan setiap notifikasi dan pilih Email Template pengganti. Baris yang dinyahaktif TIDAK dihantar lagi. OTP & magic-link portal dikecualikan \u2014 sentiasa aktif untuk keselamatan login. Senarai template di bawah boleh diedit terus di Desk.",
    "fieldname": "email_notification_section",
    "fieldtype": "Section Break",
    "label": "Notifications"
@@ -349,12 +290,11 @@
    "label": "Multi Currency Account"
   },
   {
+   "description": "Currency paparan utama untuk jumlah gabungan (Total Revenue dsb.) di page admin. Kosong = currency company default. Currency lain dipaparkan native + nilai semasa (kadar tukaran dari Currency Exchange).",
    "fieldname": "default_currency",
    "fieldtype": "Link",
    "label": "Default Display Currency",
-   "options": "Currency",
-   "insert_after": "multi_currency_account_section",
-   "description": "Currency paparan utama untuk jumlah gabungan (Total Revenue dsb.) di page admin. Kosong = currency company default. Currency lain dipaparkan native + nilai semasa (kadar tukaran dari Currency Exchange)."
+   "options": "Currency"
   },
   {
    "fieldname": "currency_accounts",
@@ -363,18 +303,9 @@
    "options": "Travel Currency Account"
   },
   {
-   "fieldname": "trip_package",
-   "fieldtype": "HTML",
-   "label": "Package Structure",
-   "options": "<h3 style=\"text-align:center; margin:25px auto\" >Operation Data</h3>\n\n<img style=\"width:100%\" src=\"/../assets/travel_booking/img/BookingSystemTripPackage.png\"/>"
-  },
-  {
    "fieldname": "section_break_kdna",
-   "fieldtype": "Section Break"
-  },
-  {
-   "fieldname": "section_break_whxn",
-   "fieldtype": "Section Break"
+   "fieldtype": "Section Break",
+   "label": "To Remove"
   },
   {
    "fieldname": "guest_link_section",
@@ -388,19 +319,13 @@
    "fieldtype": "Int",
    "label": "Guest Link Validity (hours)",
    "non_negative": 1
-  },
-  {
-   "fieldname": "use_package_offers",
-   "fieldtype": "Check",
-   "label": "Use Package Offers (New Structure)",
-   "default": "0",
-   "description": "F4 suis cutover: 1 = katalog/jualan baca struktur baharu (Travel Package / Package Offer). 0 = struktur lama. JANGAN hidupkan sebelum aliran tulis booking siap (F5)."
   }
  ],
  "grid_page_length": 50,
  "issingle": 1,
+ "link_display_mode": "Search",
  "links": [],
- "modified": "2026-10-31 00:00:00.000000",
+ "modified": "2026-12-04 17:29:44.601666",
  "modified_by": "Administrator",
  "module": "Module Travel Booking",
  "name": "Travel Settings",

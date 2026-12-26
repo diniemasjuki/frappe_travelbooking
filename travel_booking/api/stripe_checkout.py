@@ -267,7 +267,9 @@ def _create_payment_intent_impl(sales_order: str, amount: float, source: str = "
             frappe.throw("No balance to pay on this Sales Order.")
 
     # ══════════════════════════════════════════════
-    # SECURITY: Enforce minimum deposit — elak bayar RM0.01
+    # ITEM 1: Split Payment — kadar deposit Payment Term TIDAK menyekat jumlah
+    # bayaran minima di Stripe checkout. Hanya kuatkuasakan online_payment_min_amount
+    # (minimum gateway Stripe) dan <= outstanding.
     # ══════════════════════════════════════════════
     try:
         settings = frappe.get_single("Travel Settings")
@@ -275,40 +277,6 @@ def _create_payment_intent_impl(sales_order: str, amount: float, source: str = "
     except Exception:
         online_min = 0
 
-    effective_so_total = float(so.grand_total or 0)
-    # NET PAYABLE — SO kekal GROSS; diskaun order-level (voucher/referral,
-    # snapshot pada Booking) diserap sebagai PE deduction/settlement, jadi
-    # jumlah yang dicaj customer ialah gross ditolak diskaun tu. Min deposit
-    # & pengecualian full-payment diukur atas nilai NET ni.
-    net_payable = round(effective_so_total - so_voucher_discount - so_referral_discount, 2)
-
-    # Fasa 1 (1c): minimum BERKESAN booking (Package Offer override →
-    # Travel Settings global, + tetingkap final payment) — bukan peratusan
-    # global semata-mata (selari confirm_booking/portal). Di-cap pada baki
-    # SO supaya bayaran BAKI penuh (selepas deposit terdahulu) tidak
-    # ditolak oleh peraturan tetingkap full-payment.
-    from travel_booking.api.booking_engine import _minimum_first_payment_amount
-    min_deposit = _minimum_first_payment_amount(booking_name, net_payable)
-    if min_deposit is None:
-        min_deposit = round(net_payable * 0.20, 2)  # fallback lama
-    min_deposit = min(min_deposit, outstanding)
-
-    # Jika amount kurang dari minimum deposit (dan bukan full payment), reject
-    if amount < min_deposit and abs(amount - net_payable) > 0.01:
-        frappe.throw(
-            _("Minimum payment is {0} for order amount {1}. "
-              "Please contact support for special arrangements.").format(
-                frappe.utils.fmt_currency(min_deposit, currency=so.currency or default_currency),
-                frappe.utils.fmt_currency(net_payable, currency=so.currency or default_currency)
-            ),
-            title="Amount Below Minimum"
-        )
-
-    # ══════════════════════════════════════════════
-    # SECURITY: Online Payment minimum amount (Travel Settings).
-    # Stripe ada minimum charge per currency; bila jumlah caj di bawah nilai
-    # ni, reject supaya checkout tak gagal di hujung Stripe. 0 = dilumpuhkan.
-    # ══════════════════════════════════════════════
     if online_min and amount < online_min:
         frappe.throw(
             _("Online payment requires a minimum of {0}.").format(
@@ -737,6 +705,127 @@ def cancel_checkout_payment(pr: str, t: str = None):
     return {"status": "cancelled"}
 
 
+@frappe.whitelist(allow_guest=True)
+def convert_booking_to_held(booking_number: str = "", t: str = "", pr: str = ""):
+    """ITEM 5 & 7: Apabila customer memilih 'Hold Booking for Later' semasa
+    abort checkout online (`/checkout`) atau manual (`/manual-payment`):
+      1. Sahkan token (Stripe checkout token, manual payment token, atau sesi
+         pemilik/staf).
+      2. Batalkan Stripe PaymentIntent + Payment Request jika `pr` wujud.
+      3. Tukar Booking kepada `checkout_method = 'Held Booking'` dan tetapkan
+         `hold_expires_on` berdasarkan `Travel Settings.hold_expiry_hours`.
+      4. Hantar emel 'Booking Pending' (bersama lampiran Proforma PDF) dan
+         pulangkan URL confirmation `/booknow?ref=...&step=confirm&t=...&held=1`.
+    """
+    if not _rate_limit("convert_held", max_requests=15, window_sec=60):
+        frappe.throw("Too many requests. Please try again shortly.")
+
+    booking_number = (booking_number or "").strip()
+    pr = (pr or "").strip()
+    t = (t or "").strip()
+
+    # Sahkan kebenaran melalui PR checkout token, manual payment token, atau sesi user
+    authorized = False
+    mp_ctx = None
+    if pr and _checkout_authorized(pr, t):
+        authorized = True
+        if not booking_number:
+            so_ref = frappe.db.get_value("Payment Request", pr, "reference_name")
+            if so_ref:
+                bk_name = _resolve_booking_from_so(so_ref)
+                if bk_name:
+                    booking_number = frappe.db.get_value("Booking", bk_name, "booking_number") or ""
+
+    if not authorized and booking_number:
+        cached = frappe.cache().get_value("manual_pay_token_" + booking_number)
+        if isinstance(cached, dict) and t and cached.get("token") == t:
+            authorized = True
+            mp_ctx = cached
+
+    if not authorized and booking_number and frappe.session.user != "Guest":
+        bk_row = frappe.db.get_value(
+            "Booking", {"booking_number": booking_number},
+            ["name", "customer", "booked_by", "cust_email"], as_dict=True
+        )
+        if bk_row:
+            roles = set(frappe.get_roles(frappe.session.user))
+            if roles & {"System Manager", "Tour Manager", "Tour Operator", "Sales User"}:
+                authorized = True
+            elif bk_row.booked_by == frappe.session.user:
+                authorized = True
+            elif (bk_row.cust_email or "").lower() == (frappe.session.user or "").lower():
+                authorized = True
+
+    if not authorized or not booking_number:
+        frappe.throw("Invalid or expired checkout session.", frappe.PermissionError)
+
+    bk = frappe.db.get_value(
+        "Booking", {"booking_number": booking_number},
+        ["name", "booking_number", "status", "payment_status", "cust_email"],
+        as_dict=True,
+    )
+    if not bk:
+        frappe.throw("Booking not found.")
+    if bk.status in ("Cancelled", "Abandoned"):
+        frappe.throw("This booking is no longer active.")
+
+    # Batalkan Stripe PR/PI jika datang dari halaman /checkout
+    if pr:
+        try:
+            cancel_checkout_payment(pr=pr, t=t)
+        except Exception:
+            pass
+
+    # Sahkan belum ada bayaran rasmi masuk
+    from travel_booking.api.so_helpers import _get_primary_so
+    primary_so = _get_primary_so(bk.name)
+    if primary_so:
+        adv = float(frappe.db.get_value("Sales Order", primary_so, "advance_paid") or 0)
+        if adv > 0.01:
+            frappe.throw("Payment has already been received for this booking.")
+
+    from frappe.utils import add_to_date, cint, now_datetime
+    hold_hours = cint(frappe.db.get_single_value("Travel Settings", "hold_expiry_hours") or 0)
+    hold_expires_on = add_to_date(now_datetime(), hours=hold_hours) if hold_hours > 0 else None
+
+    frappe.db.set_value(
+        "Booking",
+        bk.name,
+        {
+            "checkout_method": "Held Booking",
+            "hold_expires_on": hold_expires_on,
+        },
+        update_modified=True,
+    )
+
+    # Simpan token pengesahan supaya halaman confirmation boleh baca data tanpa login
+    confirm_token = t or frappe.generate_hash(length=32)
+    frappe.cache().set_value(
+        "confirm_token_" + booking_number,
+        {"token": confirm_token, "booking": bk.name, "mode": "held"},
+        expires_in_sec=86400,
+    )
+    if mp_ctx:
+        frappe.cache().delete_value("manual_pay_token_" + booking_number)
+
+    frappe.db.commit()
+
+    # Hantar emel "Booking Pending" (dengan Proforma Invoice PDF terlampir)
+    try:
+        email_target = (mp_ctx.get("email") if mp_ctx else None) or bk.cust_email or ""
+        _send_status_email(bk.name, "Pending", email_override=email_target)
+    except Exception:
+        frappe.log_error(frappe.get_traceback(), "Convert Held Pending Email Failed")
+
+    return {
+        "status": "ok",
+        "booking_number": booking_number,
+        "hold_expiry_hours": hold_hours,
+        "hold_expires_on": str(hold_expires_on) if hold_expires_on else "",
+        "confirm_url": "/booknow?ref=" + booking_number + "&step=confirm&t=" + confirm_token + "&held=1",
+    }
+
+
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def stripe_webhook():
     """Endpoint webhook Stripe — SUMBER KEBENARAN status bayaran.
@@ -1128,20 +1217,20 @@ def get_payment_result(payment_intent: str):
     trip_label = ""
     if so_name:
         bk = frappe.db.sql("""
-            SELECT tm.trip_name AS trip_label, td.trip_group_name
+            SELECT tm.trip_name AS trip_label, td.travel_date_name
             FROM `tabSales Order` so
             JOIN `tabBooking Sales Order` reg
                 ON reg.sales_order = so.name AND reg.parenttype = 'Booking'
             JOIN `tabBooking` b ON b.name = reg.parent
-            LEFT JOIN `tabTrip Group Date`   td ON td.name = b.trip_date
+            LEFT JOIN `tabTravel Date`   td ON td.name = b.travel_date
             LEFT JOIN `tabTrip` tm ON tm.name = td.trip
             WHERE so.name = %s
             LIMIT 1
         """, so_name, as_dict=True)
         if bk:
             trip_label = bk[0].trip_label or ""
-            if bk[0].trip_group_name:
-                trip_label = trip_label + " · " + bk[0].trip_group_name
+            if bk[0].travel_date_name:
+                trip_label = trip_label + " · " + bk[0].travel_date_name
 
     # Stripe intent.status ialah SUMBER KEBENARAN sebenar (bukan redirect_status
     # URL). 'succeeded' = bayaran berjaya; 'processing' = masih diproses

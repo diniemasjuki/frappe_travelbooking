@@ -271,9 +271,7 @@
 					<div class="mba-rb-col-title-main">
 						${isUnassigned
 							? `<span class="mba-rb-col-id">${__('Unassigned')}</span>`
-							: `<span class="mba-rb-col-id" title="${esc(col.isCustom ? col.room_id : rb_auto_room_id(col))}">${esc(rb_room_display(col))}${col.isNew ? ' ' + __('(new)') : ''}</span>
-						${col.isCustom ? '' : `<button type="button" class="mba-rb-rename" data-col="${col.id}" ${col.confirmed ? 'disabled' : ''}
-							title="${esc(__('Rename room display name'))}">✎</button>`}`}
+							: `<span class="mba-rb-col-id" title="${esc(col.isCustom ? col.room_id : rb_auto_room_id(col))}">${esc(rb_room_display(col))}${col.isNew ? ' ' + __('(new)') : ''}</span>`}
 						${rb_occ_html(col)}
 					</div>
 					${col.customer_name ? `<div class="mba-rb-col-cust" title="${esc(__('Customer'))}: ${esc(col.customer_name)}">${esc(col.customer_name)}</div>` : ''}
@@ -524,40 +522,8 @@
 		? c.booking_number + ' · Room ' + c.cabin_no
 		: (c.isCustom ? (c.room_id || c.custom_name || 'CustomRoom_') : 'Unassigned'));
 
-	// RENAME NAMA PAPARAN bilik — klik ikon ✎ pada tajuk kolum → input
-	// inline. Enter/blur = komit (endpoint rename_booking_room — alias
-	// Booking Room Alias, BERASINGAN daripada room_id mekanikal);
-	// Escape = batal. Kosong = padam alias (kembali label auto).
-	async function rb_start_rename($col) {
-		const col = rb_col(String($col.data('col')));
-		if (!col || !col.cabin_no || $col.find('.mba-rb-rename-input').length) return;
-		const $span = $col.find('.mba-rb-col-id');
-		const $input = $(`<input type="text" class="form-control mba-rb-rename-input" />`)
-			.val(col.custom_name || '');
-		$span.replaceWith($input);
-		$input.trigger('focus').trigger('select');
-
-		let committed = false;
-		const commit = async () => {
-			if (committed) return;
-			committed = true;
-			const v = String($input.val() || '').trim();
-			try {
-				const out = await api('rename_booking_room', {
-					booking: col.booking, cabin_no: col.cabin_no, custom_name: v,
-				});
-				col.custom_name = (out && out.custom_name) || '';
-			} catch (e) {
-				// api() dah papar alert — nilai kolum tak berubah
-			}
-			rb_render();
-		};
-		$input.on('keydown', function (ev) {
-			if (ev.key === 'Enter') { ev.preventDefault(); $input.trigger('blur'); }
-			else if (ev.key === 'Escape') { committed = true; rb_render(); }
-		});
-		$input.on('blur', commit);
-	}
+	// [pembersihan] rename nama paparan bilik (✎) dibuang bersama
+	// doctype Booking Room Alias — label automatik sahaja kini.
 
 	// Kriteria pax-type bilik sasaran SELEPAS mutasi — mirror
 	// validate_cabin_capacity doctype: Extra Bed hanya bila Main Guest
@@ -1044,15 +1010,6 @@
 			const resv = ev.originalEvent.dataTransfer.getData('text/plain');
 			const col = rb_col(String($(this).data('col')));
 			if (resv && col) rb_drop_move(String(resv), col);
-		});
-
-		// ── Rename Room ID — ikon ✎ pada tajuk kolum ──
-		$b.on('click', '.mba-rb-rename', function (ev) {
-			ev.stopPropagation();
-			const $col = $(this).closest('.mba-rb-col');
-			// Panel disahkan — rename turut dikunci (butang pun disabled).
-			if ($col.hasClass('is-confirmed')) return;
-			rb_start_rename($col);
 		});
 
 		// ── Klik kad (semua saiz) → dialog pindah — laluan mobile ──

@@ -117,9 +117,19 @@ ignore_links_on_delete = [
 ]
 
 doc_events = {
+	# [v79] Affiliate commission sync (dipindah daripada app "affiliate",
+	# Dec 2026): Payment Entry turut di-hook kerana ERPNext update
+	# Sales Invoice.status secara dalaman bila PE submit/cancel — update
+	# dalaman itu tidak reliably re-fire SI.on_update sendiri.
 	"Payment Entry": {
-		"on_submit": "travel_booking.api.booking_engine.on_payment_entry_submit",
-		"on_cancel": "travel_booking.api.booking_engine.on_payment_entry_cancel",
+		"on_submit": [
+			"travel_booking.api.booking_engine.on_payment_entry_submit",
+			"travel_booking.api.affiliate.commission_sync.sync_from_payment_entry",
+		],
+		"on_cancel": [
+			"travel_booking.api.booking_engine.on_payment_entry_cancel",
+			"travel_booking.api.affiliate.commission_sync.sync_from_payment_entry",
+		],
 	},
 	"Booking": {
 		"on_update": [
@@ -149,10 +159,26 @@ doc_events = {
 	# MEMBUANG baris registri Booking.sales_orders bagi SO dipadam (elak
 	# link yatim pada child table).
 	"Sales Order": {
-		"on_update": "travel_booking.api.booking_engine.on_sales_order_change",
+		"on_update": [
+			"travel_booking.api.booking_engine.on_sales_order_change",
+			# [v79] Affiliate: cipta commission pertama kali SO submitted
+			# (guarded docstatus==1, dedup) + sync status komisen (dipindah
+			# daripada app "affiliate" — doc_events asalnya di sana).
+			"travel_booking.api.affiliate.commission_sync.create_commission_if_eligible",
+			"travel_booking.api.affiliate.commission_sync.sync_from_sales_order",
+		],
 		"on_update_after_submit": "travel_booking.api.booking_engine.on_sales_order_change",
-		"on_cancel": "travel_booking.api.booking_engine.on_sales_order_change",
+		"on_cancel": [
+			"travel_booking.api.booking_engine.on_sales_order_change",
+			"travel_booking.api.affiliate.commission_sync.sync_from_sales_order",
+		],
 		"on_trash": "travel_booking.api.booking_engine.on_sales_order_trash",
+	},
+	# [v79] Affiliate: status komisen ikut Sales Invoice (SI utama berlaku
+	# atas SO; SI berbilang ansuran direkod pada child table komisen).
+	"Sales Invoice": {
+		"on_update": "travel_booking.api.affiliate.commission_sync.sync_from_sales_invoice",
+		"on_cancel": "travel_booking.api.affiliate.commission_sync.sync_from_sales_invoice",
 	},
 	# Sync occupancy & availability kabin pada Trip Cruise Schedule setiap
 	# kali reservasi berubah. Pemetaan: reservation.trip_cruise_schedule +
@@ -219,15 +245,20 @@ scheduler_events = {
 		# menjelang departure) tak melibatkan sebarang save dokumen —
 		# hook ni kira semula status semua reservation setiap hari.
 		"travel_booking.module_travel_booking.doctype.booking_reservation.booking_reservation.auto_update_reservation_statuses",
+		# [v79] Affiliate (dipindah daripada app "affiliate"): batch payout
+		# bulanan. Fungsi idempoten — hanya jana sekali per tempoh berjadual,
+		# jadi entri harian betul (hari terlepas/downtime juga kejar semula).
+		"travel_booking.api.affiliate.payout_batch.run_monthly_payout_batch_if_due",
 	],
 	"cron": {
 		# Setiap hari 00:20 (site time) — SENGAJA di-stagger 20 minit selepas
 		# blok "daily" (yang laku tepat 00:00) supaya beban job malam tak
-		# bercampur di satu titik (P2/W4). Semak & update status Trip Group
-		# Date (Running / Completed / Closed / Full ikut tarikh & kapasiti).
-		# Rujuk auto_update_trip_group_statuses().
+		# bercampur di satu titik (P2/W4). Semak & update status operasional
+		# Travel Date (Active / Running / Completed ikut tarikh; Cancelled
+		# manual). Rujuk auto_update_travel_date_statuses() — menggantikan
+		# auto_update_trip_group_statuses (cutover F5).
 		"20 0 * * *": [
-				"travel_booking.module_travel_booking.doctype.trip_group_date.trip_group_date.auto_update_trip_group_statuses",
+				"travel_booking.module_trip_management.doctype.travel_date.travel_date.auto_update_travel_date_statuses",
 				"travel_booking.module_travel_booking.doctype.trip_cruise_schedule.trip_cruise_schedule.auto_update_cruise_schedule_statuses",
 			],
 		# 00:30 — status Travel Batch (Active bila start_date berlalu,
@@ -259,3 +290,12 @@ require_type_annotated_api_methods = True
 # trip-command-center kini DIDEFINISIKAN sekali sahaja di
 # module_admin_portal/page/trip_command_center/ (duplikasi lama di
 # module_travel_booking telah dipadam).
+# Website Redirects
+# ------------------
+# [v79] Portal affiliate dahulunya di /affiliate-portal, kini di /affiliate.
+# URL lama (bookmark, shortcut yang belum sync semula) diarahkan ke /affiliate.
+# Dipindah daripada app "affiliate" (Dec 2026) — halaman portal kini dimiliki
+# travel_booking (www/affiliate.py).
+website_redirects = [
+	{"source": "/affiliate-portal", "target": "/affiliate"},
+]

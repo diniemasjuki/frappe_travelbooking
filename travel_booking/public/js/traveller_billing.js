@@ -1461,7 +1461,12 @@
       return;
     }
     if (!refNo) {
-      showPayError(form, 'Please enter bank reference number.');
+      showPayError(form, 'Please enter transaction reference number.');
+      return;
+    }
+    var txDate = (dateInput?.value || '').trim();
+    if (!txDate) {
+      showPayError(form, 'Please select the transaction date.');
       return;
     }
 

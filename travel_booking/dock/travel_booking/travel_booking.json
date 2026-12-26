@@ -1,6 +1,6 @@
 {
  "app": "travel_booking",
- "creation": "2026-09-07 10:05:43.245805",
+ "creation": "2026-09-07 10:43:16.871852",
  "docstatus": 0,
  "doctype": "Dock",
  "idx": 0,
@@ -17,12 +17,12 @@
    "added": 0,
    "hidden": 0,
    "icon": "luggage",
-   "link_to": "Resources Management",
-   "link_type": "Sidebar",
-   "title": "Resources"
+   "link_type": "URL",
+   "title": "Resources",
+   "url": "/app/travel-resources"
   }
  ],
- "modified": "2026-09-07 10:42:59.759266",
+ "modified": "2026-12-19 06:03:18.002467",
  "modified_by": "Administrator",
  "mount_on": "",
  "name": "travel_booking",

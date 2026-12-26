@@ -80,7 +80,7 @@
     <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
       {% for tour in featured_tours %}
       <div class="col">
-        {% with t = tour, gds = trip_group_dates.get(tour.name, []) %}
+        {% with t = tour, gds = travel_dates.get(tour.name, []) %}
         {% include "templates/includes/trip_card.html" %}
         {% endwith %}
       </div>

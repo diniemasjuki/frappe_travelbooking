@@ -135,23 +135,23 @@ def _build_orders(so_rows, customer_name, booking_name=None):
         # tersebut.
         if booking_name:
             bk_rows = frappe.db.sql("""
-                SELECT b.name, b.booking_number, tm.trip_name AS trip_label, td.trip_group_name
+                SELECT b.name, b.booking_number, tm.trip_name AS trip_label, td.travel_date_name
                 FROM `tabSales Order` so
                 JOIN `tabBooking Sales Order` reg
                     ON reg.sales_order = so.name AND reg.parenttype = 'Booking'
                 JOIN `tabBooking` b ON b.name = reg.parent
-                LEFT JOIN `tabTrip Group Date`   td ON td.name = b.trip_date
+                LEFT JOIN `tabTravel Date`   td ON td.name = b.travel_date
                 LEFT JOIN `tabTrip` tm ON tm.name = td.trip
                 WHERE so.name = %s AND b.name = %s
             """, (so_name, booking_name), as_dict=True)
         else:
             bk_rows = frappe.db.sql("""
-                SELECT b.name, b.booking_number, tm.trip_name AS trip_label, td.trip_group_name
+                SELECT b.name, b.booking_number, tm.trip_name AS trip_label, td.travel_date_name
                 FROM `tabSales Order` so
                 JOIN `tabBooking Sales Order` reg
                     ON reg.sales_order = so.name AND reg.parenttype = 'Booking'
                 JOIN `tabBooking` b ON b.name = reg.parent
-                LEFT JOIN `tabTrip Group Date`   td ON td.name = b.trip_date
+                LEFT JOIN `tabTravel Date`   td ON td.name = b.travel_date
                 LEFT JOIN `tabTrip` tm ON tm.name = td.trip
                 WHERE so.name = %s AND b.customer = %s
             """, (so_name, customer_name), as_dict=True)
@@ -159,8 +159,8 @@ def _build_orders(so_rows, customer_name, booking_name=None):
         booking_numbers = []
         for b in bk_rows:
             label = b.trip_label or b.name
-            if b.trip_group_name:
-                label = label + " · " + b.trip_group_name
+            if b.travel_date_name:
+                label = label + " · " + b.travel_date_name
             booking_names.append(label)
             booking_numbers.append(b.booking_number or b.name)
 
@@ -515,33 +515,19 @@ def create_payment_request(booking_number: str = None, amount: float = None,
 
     req_amount = float(amount) if amount else outstanding
 
-    # Deposit minimum bayaran pertama — Fasa 1 (1c): terma BERKESAN
-    # booking (Package Offer override → Travel Settings global) +
-    # peraturan tetingkap final payment (dalam N hari sebelum berlepas =
-    # bayar penuh), single-sourced dengan confirm_booking() melalui
-    # _minimum_first_payment_amount. Baki (paid > 0) kekal min 1.00.
-    if paid <= 0:
-        from travel_booking.api.booking_engine import _minimum_first_payment_amount
-        booking_name = _resolve_booking_from_so(so_name)
-        min_amount = _minimum_first_payment_amount(booking_name, grand_total)
-        if min_amount is None:
-            # Booking tak dijumpai (SO tidak berdaftar pada mana-mana registri
-            # booking?) — fallback peratusan global lama supaya gate tak
-            # terbuka tanpa had.
-            settings = frappe.get_cached_doc("Travel Settings")
-            min_amount = round(grand_total * (
-                float(settings.default_deposit_percent or 20) / 100), 2)
-    else:
-        min_amount = 1.0
+    # ITEM 1 (Split Payment): kadar deposit Payment Term TIDAK menyekat jumlah
+    # bayaran minima di portal — hanya kuatkuasakan online_payment_min_amount
+    # (minimum gateway Stripe) atau RM 1.00 supaya customer boleh buat split payment.
+    settings = frappe.get_cached_doc("Travel Settings")
+    online_min = float(getattr(settings, "online_payment_min_amount", 0) or 0)
+    min_amount = min(max(1.0, online_min), outstanding)
     if req_amount < min_amount - 0.01:
-        if paid <= 0:
-            from travel_booking.api.booking import fmt_currency
-            frappe.throw(
-                "First payment must be at least the required deposit ({}).".format(
-                    fmt_currency(min_amount, so.currency)
-                )
+        from travel_booking.api.booking import fmt_currency
+        frappe.throw(
+            "Minimum online payment amount is {}.".format(
+                fmt_currency(min_amount, so.currency)
             )
-        frappe.throw("Invalid amount.")
+        )
     if req_amount > outstanding + 0.01:
         from travel_booking.api.booking import fmt_currency
         frappe.throw("Amount exceeds the outstanding balance ({}).".format(fmt_currency(outstanding, so.currency)))
@@ -571,23 +557,17 @@ def create_payment_request(booking_number: str = None, amount: float = None,
 @frappe.whitelist()
 def submit_manual_payment(amount: float, payment_date: str,
                           reference_no: str, notes: str = "", filedata: str = "", filename: str = "",
-                          sales_order: str = None, booking_number: str = None):
-    """Manual transfer — cipta Payment Entry DRAFT + attach bukti.
-
-    PENTING: TIDAK set mode_of_payment — field ni Link ke doctype master
-    "Mode of Payment" (bukan teks bebas), jadi nilai yang dihantar mesti
-    sepadan TEPAT dengan rekod sebenar di Desk (Cash/Bank Draft/dsb),
-    kalau tidak pe.insert() throw LinkValidationError. Untuk booking
-    system ni, Manual Transfer SENTIASA bermaksud bank transfer sahaja
-    (tiada pilihan lain ditawarkan pun di wizard booking pertama —
-    rujuk _create_manual_payment_entry() dalam booking.py, yang turut
-    TIDAK set field ni langsung dan berfungsi baik) — jadi field pilihan
-    "Payment method" tidak perlu, cuma tambah risiko error tanpa faedah.
-    """
+                          sales_order: str = None, booking_number: str = None,
+                          mode_of_payment: str = None):
+    """Manual payment (portal) — cipta Payment Entry DRAFT + attach bukti.
+    Tarikh transaksi (payment_date) WAJIB diisi. Menyokong `mode_of_payment`
+    (Link ke Mode of Payment standard ERPNext: Bank Transfer, Cash, Card
+    Terminal, Other) dengan resolusi akaun `paid_to` automatik."""
     from erpnext.accounts.party import get_party_account
 
     from travel_booking.api.so_helpers import (
         _resolve_cashback_deduction,
+        _resolve_manual_paid_to_account,
         _build_discount_deduction_rows,
         _get_absorbed_order_discount,
         _get_booking_discount_snapshot,
@@ -596,15 +576,9 @@ def submit_manual_payment(amount: float, payment_date: str,
     )
 
     # --- Verify customer DULU (keselamatan) ---
-    # ON-BEHALF: manager (booked_by) dibenarkan hantar resit manual untuk
-    # SO booking yang diurusnya — rujuk _so_accessible_by().
     _user, customer_name, managed = _portal_access()
 
-    # ── Normalisasi input (selepas semakan akses) ──
-    # Amount: FLOAT currency sahaja (2 titik perpuluhan) — string kosong /
-    # sampah ditolak dengan mesej jelas. payment_date: YYYY-MM-DD (format
-    # internal sistem) — disahkan getdate, fallback hari ini bila kosong/tak
-    # sah. notes: nota/memo customer (pilihan, maks 500 aksara).
+    # ── Normalisasi & validasi input ──
     try:
         amount = round(float(amount), 2)
     except (TypeError, ValueError):
@@ -612,8 +586,19 @@ def submit_manual_payment(amount: float, payment_date: str,
     if amount <= 0:
         frappe.throw("Please enter a valid payment amount.")
     payment_date = _safe_date(payment_date)
+    if not payment_date:
+        frappe.throw("Transaction date is required.", title="Missing Transaction Date")
     reference_no = str(reference_no or "").strip()
     notes = str(notes or "").strip()[:500]
+
+    resolved_mop = None
+    if mode_of_payment and str(mode_of_payment).strip():
+        mop_clean = str(mode_of_payment).strip()
+        if not frappe.db.exists("Mode of Payment", {"name": mop_clean, "enabled": 1}):
+            frappe.throw("Selected payment method '{}' is not valid.".format(mop_clean))
+        resolved_mop = mop_clean
+    elif frappe.db.exists("Mode of Payment", {"name": "Bank Transfer", "enabled": 1}):
+        resolved_mop = "Bank Transfer"
 
     target_so = sales_order
     if not target_so and booking_number:
@@ -666,29 +651,7 @@ def submit_manual_payment(amount: float, payment_date: str,
     frappe.flags.ignore_permissions = True
 
     company = so.company or frappe.db.get_single_value("Global Defaults", "default_company")
-
-    # MULTI-CURRENCY: sama fix dengan _create_manual_payment_entry()
-    # (api/booking.py) — cari paid_to account KHUSUS untuk currency SO
-    # ni dari Travel Settings.currency_accounts, bukan single field lama.
-    paid_to = None
-    travel_settings = frappe.get_cached_doc("Travel Settings")
-    for row in (travel_settings.get("currency_accounts") or []):
-        if row.currency == so.currency and row.manual_transfer_paid_to_account:
-            paid_to = row.manual_transfer_paid_to_account
-            break
-    if not paid_to:
-        frappe.log_error(
-            "Manual Transfer paid_to account is not configured for currency '" +
-            str(so.currency) + "' (SO " + target_so + "). Using fallback to the " +
-            "first Bank-type Account for the company — please configure it in " +
-            "Travel Settings > Multi Currency Account.",
-            "Manual Transfer - Currency Account Missing"
-        )
-        paid_to = frappe.db.get_value(
-            "Account",
-            {"account_type": "Bank", "company": company, "is_group": 0},
-            "name"
-        )
+    paid_to = _resolve_manual_paid_to_account(company, so.currency, resolved_mop)
 
     _original_user = frappe.local.session.user
     frappe.local.session.user = "Administrator"
@@ -763,7 +726,9 @@ def submit_manual_payment(amount: float, payment_date: str,
         pe = frappe.new_doc("Payment Entry")
         pe.payment_type    = "Receive"
         pe.company         = company
-        pe.posting_date    = payment_date or frappe.utils.today()
+        if resolved_mop:
+            pe.mode_of_payment = resolved_mop
+        pe.posting_date    = payment_date
         pe.party_type      = "Customer"
         pe.party           = party_customer
         pe.party_account   = party_account
@@ -772,7 +737,7 @@ def submit_manual_payment(amount: float, payment_date: str,
         pe.paid_amount     = cash
         pe.received_amount = cash
         pe.reference_no    = reference_no or target_so
-        pe.reference_date  = payment_date or frappe.utils.today()
+        pe.reference_date  = payment_date
 
         pe.append("references", {
             "reference_doctype": "Sales Order",
@@ -821,6 +786,230 @@ def submit_manual_payment(amount: float, payment_date: str,
         "status":     "ok",
         "submission": pe_name,
         "message":    "Payment proof received. Admin will verify shortly."
+    }
+
+
+def _manual_method_config_map():
+    """Pulangkan dict {mode_of_payment: config} daripada Travel Settings
+    (sumber tunggal daripada pricing.get_payment_settings)."""
+    from travel_booking.api.pricing import get_payment_settings
+    methods = get_payment_settings().get("manual_payment_methods") or []
+    return {m["mode_of_payment"]: m for m in methods if m.get("mode_of_payment")}
+
+
+@frappe.whitelist(allow_guest=True)
+def submit_wizard_manual_payment(
+    booking_number: str,
+    t: str = "",
+    mode_of_payment: str = "",
+    reference_no: str = "",
+    payment_date: str = "",
+    notes: str = "",
+    receipt: str = "",
+    amount: float = None,
+):
+    """ITEM 5 & 6: Endpoint penghantaran borang halaman `/manual-payment`.
+    Disahkan melalui token sesi 24 jam (`manual_pay_token_<booking_number>`)
+    atau sesi pemilik/staf.
+
+    - `payment_date` (Transaction Date) adalah WAJIB — ditolak jika kosong/tak sah.
+    - `mode_of_payment` direkod pada Payment Entry (`Bank Transfer`, `Cash`,
+      `Card Terminal`, `Other`, dsb.) dan akaun `paid_to` diselesaikan secara
+      automatik.
+    - Cashback hanya diterapkan jika promosi aktif DAN kaedah bertanda
+      `cashback_eligible=1` dalam Travel Settings.
+    - Selesai disimpan → hantar emel 'Booking Pending' (dengan PDF Proforma)
+      dan pulangkan `confirm_url` ke halaman pengesahan `/booknow`.
+    """
+    from frappe.rate_limiter import rate_limit
+    from travel_booking.api.so_helpers import (
+        _create_manual_payment_entry,
+        _get_primary_so,
+        _safe_date,
+    )
+    from travel_booking.api.email_service import _send_status_email
+    from travel_booking.api.booking_engine import _assert_booking_payable
+
+    booking_number = (booking_number or "").strip()
+    t = (t or "").strip()
+    mode_of_payment = (mode_of_payment or "").strip()
+    reference_no = (reference_no or "").strip()
+    notes = (notes or "").strip()[:500]
+    parsed_date = _safe_date(payment_date)
+
+    if not booking_number:
+        frappe.throw("Missing booking reference.")
+    if not parsed_date:
+        frappe.throw("Transaction date is required.", title="Missing Transaction Date")
+    if not reference_no:
+        frappe.throw("Reference number is required.", title="Missing Reference Number")
+
+    # Sahkan kebenaran melalui token manual payment atau sesi pemilik/staf
+    cached = frappe.cache().get_value("manual_pay_token_" + booking_number)
+    mp_ctx = cached if (isinstance(cached, dict) and t and cached.get("token") == t) else None
+    authorized = bool(mp_ctx)
+
+    bk = frappe.db.get_value(
+        "Booking",
+        {"booking_number": booking_number},
+        ["name", "booking_number", "customer", "status", "cust_email", "booked_by",
+         "voucher_discount", "referral_discount", "payment_due_amount", "voucher", "affiliate"],
+        as_dict=True,
+    )
+    if not bk:
+        frappe.throw("Booking not found.")
+
+    if not authorized and frappe.session.user != "Guest":
+        roles = set(frappe.get_roles(frappe.session.user))
+        if (roles & {"System Manager", "Tour Manager", "Tour Operator", "Sales User"}
+                or bk.booked_by == frappe.session.user
+                or (bk.cust_email or "").lower() == (frappe.session.user or "").lower()):
+            authorized = True
+
+    if not authorized:
+        frappe.throw("Invalid or expired manual payment session.", frappe.PermissionError)
+
+    _assert_booking_payable(bk.name)
+
+    # Sahkan kaedah bayaran manual terhadap konfigurasi Travel Settings + ERPNext
+    cfg_map = _manual_method_config_map()
+    if not mode_of_payment:
+        mode_of_payment = next(iter(cfg_map.keys()), "Bank Transfer")
+    method_cfg = cfg_map.get(mode_of_payment)
+    if not method_cfg:
+        frappe.throw(
+            "Selected manual payment method '{}' is not allowed.".format(mode_of_payment),
+            title="Invalid Payment Method",
+        )
+    if not frappe.db.exists("Mode of Payment", {"name": mode_of_payment, "enabled": 1}):
+        frappe.throw(
+            "Mode of Payment '{}' is not active in ERPNext.".format(mode_of_payment),
+            title="Invalid Payment Method",
+        )
+    if method_cfg.get("require_receipt") and not receipt:
+        frappe.throw(
+            "Please upload your payment receipt before submitting.",
+            title="Receipt Required",
+        )
+
+    primary_so = (mp_ctx.get("so") if mp_ctx else None) or _get_primary_so(bk.name)
+    if not primary_so:
+        frappe.throw("Sales Order not found for this booking.")
+
+    so_vals = frappe.db.get_value(
+        "Sales Order", primary_so, ["grand_total", "advance_paid", "currency"], as_dict=True
+    )
+    grand_total = float(so_vals.grand_total or 0)
+    outstanding = round(grand_total - float(so_vals.advance_paid or 0), 2)
+    voucher_discount = float((mp_ctx or {}).get("voucher_discount", bk.voucher_discount) or 0)
+    referral_discount = float((mp_ctx or {}).get("referral_discount", bk.referral_discount) or 0)
+    net_total = round(max(0.0, grand_total - voucher_discount - referral_discount), 2)
+
+    # Amaun net yang pelanggan bayar pada transaksi ini (split payment dibenarkan)
+    if amount is not None and str(amount).strip() != "":
+        try:
+            pay_base = round(float(amount), 2)
+        except (TypeError, ValueError):
+            frappe.throw("Please enter a valid payment amount.")
+    elif mp_ctx and mp_ctx.get("requested_amount"):
+        pay_base = round(float(mp_ctx.get("requested_amount")), 2)
+    else:
+        pay_base = round(float(bk.payment_due_amount or outstanding), 2)
+
+    if pay_base <= 0:
+        frappe.throw("Please enter a valid payment amount.")
+    max_payable = min(outstanding, net_total) if float(so_vals.advance_paid or 0) <= 0.01 else outstanding
+    if pay_base > max_payable + 0.01:
+        frappe.throw("Payment amount exceeds the payable balance.")
+    pay_base = min(pay_base, max_payable)
+
+    # Semak kelayakan cashback ikut kaedah dipilih (cth hanya Bank Transfer)
+    settings = frappe.get_cached_doc("Travel Settings")
+    cashback_enabled = bool(getattr(settings, "manual_transfer_cashback_enabled", 0))
+    cashback_percent = (
+        float(getattr(settings, "manual_transfer_cashback_percent", 0) or 0)
+        if (cashback_enabled and method_cfg.get("cashback_eligible"))
+        else 0.0
+    )
+    cashback_pe_amount = round(pay_base * (cashback_percent / 100.0), 2) if cashback_percent > 0 else 0.0
+    cash_due = round(pay_base - cashback_pe_amount, 2)
+    gross_allocated_pe = round(min(
+        grand_total,
+        pay_base + (voucher_discount + referral_discount if float(so_vals.advance_paid or 0) <= 0.01 else 0.0),
+    ), 2)
+
+    voucher_code = (mp_ctx or {}).get("voucher_code") or (bk.voucher or "")
+    affiliate_code = (mp_ctx or {}).get("affiliate_code") or (bk.affiliate or "")
+    discount_components = None
+    if float(so_vals.advance_paid or 0) <= 0.01 and (voucher_discount > 0 or referral_discount > 0):
+        discount_components = [
+            ("Voucher " + str(voucher_code), voucher_discount),
+            ("Referral " + str(affiliate_code), referral_discount),
+        ]
+
+    pe_name = _create_manual_payment_entry(
+        so_name=primary_so,
+        customer_name=bk.customer,
+        amount=cash_due,
+        receipt_data=receipt or "",
+        label="receipt-" + bk.booking_number,
+        bank_transfer_ref=reference_no,
+        payment_date=parsed_date,
+        note=notes,
+        mode_of_payment=mode_of_payment,
+        cashback_percent=cashback_percent,
+        allocated_amount=gross_allocated_pe,
+        discount_components=discount_components,
+    )
+
+    # Kemas kini snapshot payment_due_amount agar sepadan dengan jumlah sebenar diserahkan
+    frappe.db.set_value("Booking", bk.name, "payment_due_amount", cash_due, update_modified=False)
+
+    # Jika ada SO Addon dari sesi wizard yang sama, cipta PE draft juga pada resit/ref yang sama
+    addon_so = (mp_ctx or {}).get("addon_so")
+    if addon_so and frappe.db.exists("Sales Order", addon_so):
+        addon_total = float(frappe.db.get_value("Sales Order", addon_so, "grand_total") or 0)
+        if addon_total > 0:
+            try:
+                _create_manual_payment_entry(
+                    so_name=addon_so,
+                    customer_name=bk.customer,
+                    amount=addon_total,
+                    receipt_data=receipt or "",
+                    label="receipt-addon-" + bk.booking_number,
+                    bank_transfer_ref=reference_no,
+                    payment_date=parsed_date,
+                    note=notes,
+                    mode_of_payment=mode_of_payment,
+                )
+            except Exception:
+                frappe.log_error(frappe.get_traceback(), "Wizard Manual Payment Addon PE Failed")
+
+    # Token pengesahan untuk skrin Step 5 `/booknow`
+    confirm_token = t or frappe.generate_hash(length=32)
+    frappe.cache().set_value(
+        "confirm_token_" + booking_number,
+        {"token": confirm_token, "booking": bk.name, "mode": "manual", "pe": pe_name},
+        expires_in_sec=86400,
+    )
+    frappe.cache().delete_value("manual_pay_token_" + booking_number)
+
+    frappe.db.commit()
+
+    # Hantar emel Booking Pending (dengan Proforma Invoice PDF terlampir)
+    try:
+        email_target = (mp_ctx or {}).get("email") or bk.cust_email or ""
+        _send_status_email(bk.name, "Pending", email_override=email_target)
+    except Exception:
+        frappe.log_error(frappe.get_traceback(), "Manual Payment Pending Email Failed")
+
+    return {
+        "status": "ok",
+        "payment_entry": pe_name,
+        "booking_number": booking_number,
+        "mode_of_payment": mode_of_payment,
+        "amount_paid": cash_due,
+        "confirm_url": "/booknow?ref=" + booking_number + "&step=confirm&t=" + confirm_token + "&mp=1",
     }
 
 

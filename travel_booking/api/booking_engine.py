@@ -29,7 +29,6 @@ from travel_booking.api._helpers import (
     _as_bool,
 )
 from travel_booking.api.pricing import (
-    _get_pricing_map,
     _get_offer_pricing_map,
     _get_offer_addon_totals,
     _apply_addon_totals,
@@ -60,6 +59,9 @@ from travel_booking.api.so_helpers import (
     _compute_payment_status,
     _activate_booking,
     _maybe_auto_invoice_so,
+    _cancel_proformas_for_so,
+    _enqueue_proforma_for_so,
+    _terms_payload_for,
     sales_person_for_user,
     _resolve_so_currency_and_rate,
     _resolve_cashback_discount_account,
@@ -85,7 +87,7 @@ from travel_booking.api.constants import TRAVEL_ITEM_CODE
 # 7. CONFIRM BOOKING
 # ══════════════════════════════════════════════
 
-def _resolve_b2b_discount_percent(partner_name, trip_package):
+def _resolve_b2b_discount_percent(partner_name, package_offer):
     """Diskaun % partner untuk satu pakej — harga net B2B (deducted
     price). Override khusus pakej (Travel B2B Package Discount) mengatasi
     default partner. Pulang 0 kalau tiada konfigurasi (harga penuh).
@@ -94,7 +96,7 @@ def _resolve_b2b_discount_percent(partner_name, trip_package):
     override = frappe.db.get_value(
         "Travel B2B Package Discount",
         {"parent": partner_name, "parenttype": "Travel B2B Partner",
-         "trip_package": trip_package},
+         "package_offer": package_offer},
         "discount_percent",
     )
     if override is not None:
@@ -107,7 +109,7 @@ def _resolve_b2b_discount_percent(partner_name, trip_package):
 
 
 @frappe.whitelist()
-def get_b2b_discount_percent(trip_package: str):
+def get_b2b_discount_percent(package_offer: str):
     """Peratus harga net B2B untuk session user (staf partner) bagi SATU
     pakej — untuk PAPARAN ringkasan harga di wizard sahaja (supaya staf
     partner nampak jumlah net, bukan harga runcit). Angka sebenar diresolusi
@@ -116,11 +118,11 @@ def get_b2b_discount_percent(trip_package: str):
     partner (customer biasa/Guest) supaya wizard kekal papar harga penuh.
     """
     actor = resolve_booking_actor()
-    if not actor or actor.get("channel") != "B2B" or not trip_package:
+    if not actor or actor.get("channel") != "B2B" or not package_offer:
         return {"discount_percent": 0, "partner_name": ""}
     return {
         "discount_percent": _resolve_b2b_discount_percent(
-            actor["partner"], trip_package
+            actor["partner"], package_offer
         ),
         "partner_name": actor.get("partner_name") or "",
     }
@@ -307,11 +309,12 @@ def _price_rules_json(applied_price_info, rule_ctx):
 
 @frappe.whitelist(allow_guest=True)
 @rate_limit(key="ip", limit=15, seconds=3600)
-def confirm_booking(trip_group_date: str, selections: str, billing: str,
+def confirm_booking(travel_date: str, selections: str, billing: str,
                     payment_type: str = "Full Payment", payment_method: str = "Online Payment",
                     receipt: str = None, voucher_code: str = "", affiliate_code: str = "", amount_paid: float = None,
-                    trip_package: str = None, sales_persons: str = None, bank_transfer_ref: str = None,
-                    bank_transfer_date: str = "", bank_transfer_note: str = "",
+                    sales_persons: str = None, sales_person: str = None,
+                    bank_transfer_ref: str = None, bank_transfer_date: str = "", bank_transfer_note: str = "",
+                    mode_of_payment: str = None,
                     booking_number: str = None, on_behalf: bool = False,
                     terms_accepted: bool = False, terms_reference: str = "",
                     customer_message: str = "",
@@ -328,11 +331,12 @@ def confirm_booking(trip_group_date: str, selections: str, billing: str,
     kapasiti & diskaun kekal di dalam impl.
     """
     return _confirm_booking_impl(
-        trip_group_date=trip_group_date, selections=selections, billing=billing,
+        travel_date=travel_date, selections=selections, billing=billing,
         payment_type=payment_type, payment_method=payment_method,
         receipt=receipt, voucher_code=voucher_code,
         affiliate_code=affiliate_code, amount_paid=amount_paid,
-        trip_package=trip_package, sales_persons=sales_persons,
+        sales_persons=sales_persons,
+        sales_person=sales_person, mode_of_payment=mode_of_payment,
         bank_transfer_ref=bank_transfer_ref, bank_transfer_date=bank_transfer_date,
         bank_transfer_note=bank_transfer_note, booking_number=booking_number,
         on_behalf=on_behalf, terms_accepted=terms_accepted,
@@ -342,11 +346,12 @@ def confirm_booking(trip_group_date: str, selections: str, billing: str,
     )
 
 
-def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
+def _confirm_booking_impl(travel_date: str, selections: str, billing: str,
                     payment_type: str = "Full Payment", payment_method: str = "Online Payment",
                     receipt: str = None, voucher_code: str = "", affiliate_code: str = "", amount_paid: float = None,
-                    trip_package: str = None, sales_persons: str = None, bank_transfer_ref: str = None,
-                    bank_transfer_date: str = "", bank_transfer_note: str = "",
+                    sales_persons: str = None, sales_person: str = None,
+                    bank_transfer_ref: str = None, bank_transfer_date: str = "", bank_transfer_note: str = "",
+                    mode_of_payment: str = None,
                     booking_number: str = None, on_behalf: bool = False,
                     terms_accepted: bool = False, terms_reference: str = "",
                     customer_message: str = "",
@@ -379,74 +384,40 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
         for s in (selections or [])
     )
 
-    # ── F5: STRUKTUR BAHARU (flag use_package_offers) ────────────────────
-    # Bila flag ON + travel_package/package_offer dihantar: RESOLVE ke nama
-    # warisan melalui provenance (legacy_tgd / legacy_trip_package) supaya
-    # SELURUH aliran lama di bawah (kapasiti TGD, harga Trip Package Price,
-    # SO, rooming, perakaunan) berjalan TANPA diubah. Gate kapasiti offer
-    # (FOR UPDATE) dijalankan dahulu. Medan baharu Booking.travel_package/
-    # package_offer + potongan Offer Inventory di-stamp SELEPAS booking
-    # berjaya (rujuk sebelum return). Flag OFF → laluan 100% lama.
-    # [Nov 2026] package_offer sahaja memadai untuk cabang struktur baharu —
-    # offer identiti-sendiri (standalone) TIADA travel_package (Travel
-    # Package deprecated); offer warisan tetap menghantarnya. Client lama
-    # (tanpa package_offer) terus laluan legacy.
-    #
-    # [Fasa 0 — stabilisasi] offer_mode/offer_identity WAJIB di-init untuk
-    # SEMUA laluan: client legacy (tanpa package_offer) / flag OFF tidak
-    # melalui blok struktur baharu di bawah, tetapi kedua-dua pemboleh ubah
-    # dirujuk tanpa syarat kemudian (Trip info, pricing, price rule,
-    # kapasiti, currency pakej). Tanpa init ini laluan legacy crash
-    # UnboundLocalError pada rujukan pertama offer_mode.
+    # ── F5: OFFER-MODE — satu-satunya laluan (cutover selesai) ───────────
+    # Setiap tempahan berpaut pada Package Offer (harga terus Price Matrix)
+    # dan Travel Date (anchor Booking.travel_date / wire param travel_date).
+    # Anchor legacy Trip Group Date & Trip Package telah dihapuskan.
     offer_identity = None
     offer_mode = False
     use_new_structure = bool(package_offer)
-    if use_new_structure:
-        from travel_booking.utils.flags import use_package_offers
-        use_new_structure = use_package_offers()
-    if use_new_structure:
-        from travel_booking.utils.offer_factory import check_offer_capacity
-        # OFFER-MODE (Nov 2026 — Travel Package deprecated): offer dengan
-        # currency = harga TERUS pada Price Matrix (tiada Trip Package).
-        # Offer warisan (tanpa currency) kekal pricing legacy.
-        offer_identity = frappe.db.get_value(
-            "Package Offer", package_offer,
-            ["currency", "offer_name", "legacy_tgd", "legacy_trip_package",
-             "travel_date"],
-            as_dict=True)
-        offer_mode = bool(offer_identity and offer_identity.currency)
-        if offer_mode:
-            # OFFER-MODE: td dibina daripada Travel Date di blok Trip info
-            # di bawah (tiada resolusi legacy pakej). NORMALISASI
-            # trip_group_date kepada anchor warisan supaya rantaian legacy
-            # kekal sah: Booking.trip_date → reservasi date_selection →
-            # trip_cruise_schedule → kolam cabin_rates (occupancy).
-            # Anchor = legacy_tgd OFFER (offer migrasi v40) ATAU legacy_tgd
-            # TRAVEL DATE (shadow TGD offer identiti-sendiri); kosong bila
-            # kedua-duanya tiada (field tak wajib).
-            trip_group_date = (offer_identity.legacy_tgd or frappe.db.get_value(
-                "Travel Date", offer_identity.travel_date, "legacy_tgd") or "")
-            # trip_package (Link Trip Package pada Booking) MESTI nama
-            # warisan yang sah — nilai client untuk offer identiti-sendiri
-            # ialah nama OFF-... yang akan gagal validasi Link. Nilai
-            # server-authoritative dari provenance offer; None bila tiada.
-            trip_package = (offer_identity.legacy_trip_package or None)
-        else:
-            from travel_booking.utils.offer_factory import resolve_legacy_from_offer
-            trip_group_date, trip_package = resolve_legacy_from_offer(
-                package_offer, travel_package
-            )
-        # Fasa C: kuota partner — baris inventori yang di-reserve untuk
-        # partner lain tidak boleh dimakan oleh booking saluran ini.
-        # Actor di-resolve awal UNTUK GATE sahaja (idempoten, berasaskan
-        # sesi — resolve semula di bawah jalan biasa). PENTING: normalize
-        # on_behalf di sini juga (form POST hantar "true"/"false" string —
-        # kedua-duanya truthy mentah; mirror semantik resolve di bawah).
-        gate_actor = resolve_booking_actor() if _as_bool(on_behalf) else None
-        check_offer_capacity(
-            package_offer, selections,
-            partner=(gate_actor.get("partner") if gate_actor else None),
-        )
+    if not package_offer:
+        frappe.throw("Please select a package offer.")
+    from travel_booking.utils.offer_factory import check_offer_capacity
+    offer_identity = frappe.db.get_value(
+        "Package Offer", package_offer,
+        ["currency", "offer_name", "travel_date"],
+        as_dict=True)
+    offer_mode = bool(offer_identity and offer_identity.currency)
+    if not offer_mode:
+        frappe.throw(
+            "Package Offer {0} has no selling currency — legacy offers "
+            "(provenance Trip Package) are no longer supported.".format(
+                package_offer))
+    # Anchor wire mesti selari offer (client menghantar travel_date offer);
+    # server-authoritative daripada offer itu sendiri.
+    travel_date = offer_identity.travel_date or travel_date
+    # Fasa C: kuota partner — baris inventori yang di-reserve untuk
+    # partner lain tidak boleh dimakan oleh booking saluran ini.
+    # Actor di-resolve awal UNTUK GATE sahaja (idempoten, berasaskan
+    # sesi — resolve semula di bawah jalan biasa). PENTING: normalize
+    # on_behalf di sini juga (form POST hantar "true"/"false" string —
+    # kedua-duanya truthy mentah; mirror semantik resolve di bawah).
+    gate_actor = resolve_booking_actor() if _as_bool(on_behalf) else None
+    check_offer_capacity(
+        package_offer, selections,
+        partner=(gate_actor.get("partner") if gate_actor else None),
+    )
 
     email = billing.get("email", "").strip().lower()
 
@@ -663,12 +634,10 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
     # berbeza ikut currency pakej yang ditempah). Customer.default_currency
     # dibiarkan sebagaimana ada.
 
-    # Trip info — OFFER-MODE: sumber = Travel Date (offer travel_date) +
-    # Trip; legacy: Trip Group Date. (Travel Package deprecated Nov 2026 —
-    # offer baharu tiada legacy_tgd lagi.)
+    # Trip info — sumber = Travel Date (offer travel_date) + Trip.
     if offer_mode:
-        # [Nov 2026] max_pax/current_pax dibuang patch v55 — kapasiti =
-        # kolam cabin_rates schedule (td.max_participants=0 → unlimited).
+        # Kapasiti trip-level TIADA — penghad sebenar ialah kolam
+        # cabin_rates schedule (check_offer_capacity, FOR UPDATE).
         offer_row = frappe.db.get_value("Package Offer", package_offer,
                                  ["travel_date", "offer_name",
                                   "departure_date", "return_date",
@@ -682,60 +651,40 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
         # Offer.validate yang mewarisi medan yang sama).
         td_info = frappe.db.get_value(
             "Travel Date", offer_row.travel_date,
-            ["trip", "departure_date"], as_dict=True)
+            ["trip", "departure_date", "is_cruise_only", "status"],
+            as_dict=True)
         if not td_info:
             frappe.throw("Travel Date {0} not found.".format(
                 offer_row.travel_date))
         td = frappe._dict(
             trip=td_info.trip,
-            trip_group_name=offer_row.offer_name or offer_row.travel_date,
+            travel_date_name=offer_row.offer_name or offer_row.travel_date,
             departure_date=td_info.departure_date,
-            # Gate peringkat trip = unlimited — penghad sebenar ialah kolam
-            # cabin_rates schedule (check_offer_capacity, FOR UPDATE).
-            max_participants=0,
-            current_participants=0,
-            status="Active",
+            is_cruise_only=td_info.is_cruise_only,
+            status=td_info.status or "Active",
         )
-    else:
-        td = frappe.db.get_value("Trip Group Date", trip_group_date,
-                                 ["trip", "trip_group_name", "departure_date",
-                                  "return_date", "sailing_start", "sailing_end",
-                                  "is_cruise_only", "is_a_cruise_trip",
-                                  "max_participants", "current_participants", "status"],
-                                 as_dict=True)
-        if not td:
-            frappe.throw("Trip Group Date not found.")
     _trip = frappe.db.get_value("Trip", td.trip, ["trip_name", "is_a_cruise_trip"], as_dict=True) or {}
     trip_name = _trip.trip_name or ""
     # is_cruise: model harga/kapasiti bercabang slot (cruise) vs umur (non-cruise)
     # di _validate_selection_capacity, _build_so_items, validate_voucher & pax_type.
     is_cruise = bool(_trip.is_a_cruise_trip)
 
-    if not trip_package and not offer_mode:
-        frappe.throw("Please select a package first.")
-
-    # Backend pricing — offer-mode: dari OFFER PRICE (harga terus pada
-    # offer); legacy: dari Trip Package Price.
-    pricing_map = (_get_offer_pricing_map(package_offer)
-                   if offer_mode else _get_pricing_map(trip_package))
+    # Backend pricing — harga terus daripada Price Matrix offer.
+    pricing_map = _get_offer_pricing_map(package_offer)
 
     # Travel Price Rule (promosi price-slash): harga jualan berkesan =
     # harga promo. SO dibina atas harga NET (promo) — harga runcit asal
     # di-snapshot sebagai retail_total/price_rule_discount pada Booking
     # (selari model "SO net rate" yang dipilih untuk feature ni). B2B %
     # dan voucher/referral dikira ATAS harga promo (eff map).
-    if offer_mode:
-        # ctx daripada Travel Date + identiti offer (scoping pakej/tarikh
-        # legacy tidak terpakai untuk offer identiti-sendiri).
-        rule_ctx = {
-            "trip": td.trip,
-            "trip_group_date": None,
-            "trip_package": None,
-            "currency": offer_identity.currency,
-            "departure_date": td.departure_date,
-        }
-    else:
-        rule_ctx = resolve_ctx(trip_package, trip_group_date)
+    # ctx daripada Travel Date + identiti offer.
+    rule_ctx = {
+        "trip": td.trip,
+        "travel_date": travel_date,
+        "package_offer": package_offer,
+        "currency": offer_identity.currency,
+        "departure_date": td.departure_date,
+    }
     eff_pricing_map, applied_price_info = apply_price_rules(pricing_map, rule_ctx)
 
     # ── Surcaj ADDON (offer-mode) — Total pakej = promo(base) + Σ addon ──
@@ -756,8 +705,7 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
     # SLOT (Main Guest/Extra Bed/Infant), non-cruise guna model UMUR
     # (Adult/Children/Infant). cabin_info_map dari Trip Price Category.
     if offer_mode:
-        # [Nov 2026] sumber kategori = Price Matrix offer (baris Offer
-        # Price legacy telah dibuang patch v55) — resolve kod kanonik v47
+        # Sumber kategori = Price Matrix offer — resolve kod kanonik v47
         # → docname, corak yang sama dengan _get_offer_pricing_map.
         cabin_info_rows = frappe.db.sql("""
             SELECT DISTINCT tpc.name AS room_category,
@@ -771,14 +719,6 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
             WHERE tpp.parent = %s AND tpp.parenttype = 'Package Offer'
               AND tpp.parentfield = 'price_matrix'
         """, package_offer, as_dict=True)
-    else:
-        cabin_info_rows = frappe.db.sql("""
-            SELECT tpp.pricing_for_class AS room_category,
-                   tpc.capacity, tpc.max_capacity
-            FROM `tabTrip Package Price` tpp
-            JOIN `tabTrip Price Category` tpc ON tpc.name = tpp.pricing_for_class
-            WHERE tpp.parent = %s AND tpp.parenttype = 'Trip Package'
-        """, trip_package, as_dict=True)
     cabin_info_map = {r.room_category: r for r in cabin_info_rows}
     _validate_selection_capacity(selections, cabin_info_map, is_cruise)
     # Itemized guests (Stage 1 wizard — additive): kalau dihantar, mesti
@@ -798,40 +738,10 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
         for s in selections
     )
 
-    # Gate overbooking PERINGKAT TRIP — Trip Group Date.max_participants.
-    # Peraturan: max_participants == 0 -> UNLIMITED (overbooking dibenarkan,
-    # sesuai cruise tanpa had tempat duduk tetap). max_participants > 0 ->
-    # jumlah pax SEMUA booking tak-cancelled untuk tarikh ni + booking semasa
-    # TIDAK boleh melebihi max.
-    #
-    # SECURITY FIX (v2): Gunakan SELECT ... FOR UPDATE untuk lock row Trip Group Date
-    # sebelum check — elak race condition (TOCTOU) di mana dua request serentak
-    # membaca existing_pax yang sama, kedua-dua lulus check, dan overbooking berlaku.
-    max_pax = int(td.max_participants or 0)
-    if max_pax > 0:
-        # Lock Trip Group Date row untuk serialise concurrent bookings
-        frappe.db.sql("""
-            SELECT name FROM `tabTrip Group Date`
-            WHERE name = %s FOR UPDATE
-        """, trip_group_date)
-
-        existing_pax = frappe.db.sql("""
-            SELECT COALESCE(SUM(b.booked_pax), 0)
-            FROM `tabBooking` b
-            WHERE b.trip_date = %s
-              AND b.status NOT IN ('Cancelled', 'Abandoned')
-        """, trip_group_date)[0][0] or 0
-        seats_left = max_pax - int(existing_pax or 0)
-        if incoming_pax > seats_left:
-            if seats_left <= 0:
-                frappe.throw(
-                    "This trip date is fully booked. Please select another date."
-                )
-            frappe.throw(
-                "Only " + str(seats_left) + " seat(s) left on this trip date for "
-                + str(incoming_pax) + " traveller(s). Please reduce your group "
-                "size or select another date."
-            )
+    # [BUANG Nov 2026 — cutover F5] Gate overbooking peringkat trip
+    # (Trip Group Date.max_participants + SELECT FOR UPDATE) — kapasiti
+    # dipintu kolam cabin_rates schedule (check_offer_capacity FOR UPDATE,
+    # di atas). incoming_pax kekal dikira untuk stamp booked_pax Booking.
 
     # Room privacy — checkbox wizard untuk cabin cruise SOLO (total penghuni
     # main_guests + extra_beds + infants = 1 orang sahaja). "Open Sharing" =
@@ -855,7 +765,7 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
     # ditulis selepas booking.insert() — dua representasi yang sama
     # sentiasa sepadan. Kaunter kuota/seat kekal baca Booking Reservation.
     item_specs = _build_item_specs(selections, eff_pricing_map, is_cruise)
-    so_items   = _so_items_from_specs(item_specs, trip_name, td.trip_group_name)
+    so_items   = _so_items_from_specs(item_specs, trip_name, td.travel_date_name)
     grand_total = sum(float(it["rate"]) * int(it["qty"]) for it in so_items)  # NET — harga promo
 
     # Harga runcit asal (sebelum price rule) — snapshot untuk komisen
@@ -883,12 +793,15 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
     # menyimpan harga runcit → margin partner = pre_discount_total − net.
     b2b_percent = 0
     if is_b2b:
+        # [cutover F5] diskon per-pakej Trip Package dihapuskan bersama
+        # doctype itu — override B2B berasaskan pakej tidak aktif buat
+        # masa ini (default partner % kekal terpakai di bawah).
         b2b_percent = _resolve_b2b_discount_percent(
-            booking_actor["partner"], trip_package
-        )
+            booking_actor["partner"], package_offer
+        ) or 0
 
-    # Voucher — hantar selections + trip_package supaya diskaun dikira ikut
-    # scope (subtotal cabin yang match sahaja), bukan grand_total keseluruhan.
+    # Voucher — hantar selections supaya diskaun dikira ikut scope
+    # (subtotal cabin yang match sahaja), bukan grand_total keseluruhan.
     #
     # MODEL BARU (PE deduction): SO kekal GROSS — diskaun TIDAK lagi
     # ditolak daripada grand_total dan TIADA baris item rate negatif.
@@ -897,8 +810,8 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
     # Entry (corak sama dengan cashback Manual Transfer).
     voucher_discount = 0
     if voucher_code:
-        vr = validate_voucher(voucher_code, trip_group_date, grand_total,
-                              billing.get("email", ""), json.dumps(selections), trip_package, is_cruise)
+        vr = validate_voucher(voucher_code, travel_date, grand_total,
+                              billing.get("email", ""), json.dumps(selections), package_offer, is_cruise)
         if vr.get("valid"):
             voucher_discount = float(vr.get("discount_amount", 0))
 
@@ -911,7 +824,7 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
     referral_discount = 0
     sales_partner      = None
     if affiliate_code:
-        ar = validate_affiliate_code(affiliate_code, trip_group_date)
+        ar = validate_affiliate_code(affiliate_code, travel_date)
         if ar.get("valid"):
             # PENTING: sales_partner di-set di SINI SEBAIK SAHAJA kod sah
             # (tak kira discount_percent > 0 atau tidak) — attribution
@@ -967,13 +880,12 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
     else:
         delivery_date = frappe.utils.today()
 
-    # Model multi-company: currency NATIVE pakej (dari DB — sumber
+    # Model multi-company: currency NATIVE offer (dari DB — sumber
     # kebenaran, bukan payload) menentukan company yang mengeluarkan
     # SO/bil. SO tetap dalam company currency company berkenaan dengan
-    # conversion_rate=1.0 — tiada conversion accounting. Kalau pakej
+    # conversion_rate=1.0 — tiada conversion accounting. Kalau offer
     # tiada currency (data lama), fallback company default.
-    package_currency = (offer_identity.currency if offer_mode else
-                        frappe.db.get_value("Trip Package", trip_package, "currency"))
+    package_currency = offer_identity.currency
     if not package_currency:
         package_currency = get_company_currency()
     so_currency, so_company, so_price_list, so_conversion_rate = \
@@ -1027,58 +939,46 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
         }
         if sales_partner:
             so_payload["sales_partner"] = sales_partner
-        # ── ATRIBUSI SALESPERSON (SO.sales_team → diwarisi Sales Invoice) ──
+        # ── TERMS & CONDITIONS (Item 9: daftar pada Sales Order → diwarisi SI & Proforma) ──
+        if active_terms and terms_accepted:
+            so_payload.update(_terms_payload_for(active_terms.name))
+        # ── ATRIBUSI SALESPERSON / CONSULTANT (Booking → SO.sales_team → SI) ──
         # Sumber senarai (urutan keutamaan):
-        #   1. Pilihan eksplisit wizard (sales_persons) — HANYA dipercayai
-        #      bila booking_actor SAH (resolve_booking_actor mengesahkan
-        #      session user betul-betul ber-role on-behalf). Param dari
-        #      Guest/user biasa DIABAikan — elak forgery attribution.
-        #      Staff dalaman boleh pilih lebih dari SATU (customer tambah
-        #      melalui "+ Add another" di wizard).
-        #   2. AUTO: saluran "Staff" (on-behalf oleh staf) → Sales Person
-        #      milik session user — pemetaan standard ERPNext (User →
-        #      Employee.user_id → Sales Person.employee, rujuk
-        #      sales_person_for_user). Coverage penuh walaupun wizard
-        #      tertinggal tick — setiap booking staf mesti beratribusi.
-        # Saluran Direct/Affiliate/B2B tanpa pilihan → SO tanpa sales_team
-        # (memang tiada salesperson terlibat — affiliate dah diatributkan
-        # pada sales_partner di atas).
+        #   1. Pilihan eksplisit dari borang checkout ("Consultant" / sales_person)
+        #      atau senarai sales_persons (wizard desk) — disahkan wujud, aktif,
+        #      dan bukan node group (`is_group=0`).
+        #   2. AUTO: jika user log masuk ialah Sales Person aktif
+        #      (User → Employee → Sales Person via sales_person_for_user),
+        #      auto-atribut walaupun pilihan kosong.
         sp_list = []
-        if booking_actor and sales_persons:
-            sp_list = sales_persons
-        if isinstance(sp_list, str):
-            try:
-                sp_list = json.loads(sp_list)
-            except (ValueError, TypeError):
-                sp_list = []
-        sp_list = [sp for sp in (sp_list or []) if sp]  # buang kosong/duplikat
-        sp_list = list(dict.fromkeys(sp_list))
+        if sales_persons:
+            if isinstance(sales_persons, str):
+                try:
+                    sp_list = json.loads(sales_persons)
+                except (ValueError, TypeError):
+                    sp_list = [sales_persons]
+            elif isinstance(sales_persons, list):
+                sp_list = list(sales_persons)
+        if sales_person and str(sales_person).strip():
+            sp_list.insert(0, str(sales_person).strip())
+        # Tapis kosong, duplikat, dan sahkan terhadap master Sales Person aktif
+        valid_sp = []
+        for sp in list(dict.fromkeys([str(s).strip() for s in (sp_list or []) if str(s or "").strip()])):
+            if frappe.db.exists("Sales Person", {"name": sp, "enabled": 1, "is_group": 0}):
+                valid_sp.append(sp)
+        sp_list = valid_sp
         if not sp_list:
-            _channel_now = (booking_actor.get("channel") if booking_actor else None) or "Direct"
-            if _channel_now == "Staff":
-                _sp_auto = sales_person_for_user(session_user)
-                if _sp_auto:
-                    sp_list = [_sp_auto]
+            _sp_auto = sales_person_for_user(session_user)
+            if _sp_auto:
+                sp_list = [_sp_auto]
         if sp_list:
-            # Disimpan terus dalam SO's child table 'Sales Team' sahaja
-            # (bukan Booking doctype) supaya ERPNext standard — reporting
-            # "Sales Person-wise Transaction Summary" & kopy mapper SO→SI
-            # berfungsi tanpa kod tambahan.
-            #
-            # NOTA PENTING: ERPNext ENFORCE "Total allocated percentage for
-            # sales team should be 100" semasa simpan Sales Order — kita
-            # TAK BOLEH biarkan allocated_percentage kosong/0 macam rancangan
-            # asal (admin tak boleh isi sendiri lepas ni sebab SO gagal
-            # simpan dari awal). Jadi kita auto-bahagi SAMA RATA merentasi
-            # semua sales person dipilih — customer tak nampak/isi peratus
-            # ni langsung, cuma teknikal untuk penuhi validation ERPNext.
-            # Admin boleh edit manual di Desk kemudian kalau nak nisbah lain.
+            # Disimpan pada Booking.sales_person (utama) DAN SO.sales_team
+            # supaya ERPNext standard reporting + mapper SO→SI terus berfungsi.
+            # ERPNext mewajibkan jumlah allocated_percentage == 100.
             n = len(sp_list)
             base_pct = round(100.0 / n, 2)
             rows = []
             for i, sp in enumerate(sp_list):
-                # Baris terakhir dapat baki supaya jumlah TEPAT 100.00
-                # (elak ralat float, cth 3 orang: 33.33+33.33+33.34=100).
                 pct = base_pct if i < n - 1 else round(100.0 - base_pct * (n - 1), 2)
                 rows.append({"sales_person": sp, "allocated_percentage": pct})
             so_payload["sales_team"] = rows
@@ -1186,21 +1086,16 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
     net_total = round(grand_total - voucher_discount - referral_discount, 2)
 
     # ══════════════════════════════════════════════
-    # SECURITY FIX (v2): Deposit calc server-side sahaja
-    # amount_paid dari client DIABAIKAN — compute deposit dari settings
+    # ITEM 1: Split Payment — kadar Payment Term tidak menyekat jumlah minima
+    # checkout. Customer bebas membayar sebarang amaun runcit / split payment
+    # (> 0 hingga net_total; Online Payment hanya tertakluk online_payment_min_amount).
+    # Status Booking tetap naik 'Pending' → 'Accepted' sebaik bayaran terkumpul
+    # mencapai deposit Payment Term (rujuk _recompute_booking_status).
     # ══════════════════════════════════════════════
-    # Fasa 1 (1c): terma deposit BERKESAN — Package Offer (override
-    # komersial per-departure) → Travel Settings (global), SELARI jadual
-    # SO yang dibina _compute_schedule_rows. Sebelum ini caj pertama
-    # sentiasa peratusan GLOBAL walaupun jadual SO offer menyatakan
-    # peratusan berbeza — deposit ditcaj tidak sepadan dengan jadual.
     deposit_percent, final_payment_days = _effective_payment_terms(package_offer)
-    std_deposit    = round(net_total * (deposit_percent / 100), 2)
     online_min = float(getattr(settings, "online_payment_min_amount", 0) or 0)
 
     # Online Payment mustahil bila jumlah penuh trip sendiri < min gateway
-    # (mustahil caj Stripe mencukupi walau bayar full) — reject awal, elak
-    # booking dicipta dengan kaedah yang tak boleh dibayar.
     if payment_method == "Online Payment" and online_min and net_total < online_min:
         frappe.throw(
             _("Online payment requires a minimum total of {0}. Please choose Manual Transfer or Held Booking.").format(
@@ -1209,35 +1104,44 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
             title="Below Online Payment Minimum"
         )
 
-    # Ignore client-supplied amount_paid — compute server-side based on payment_type
-    if payment_type == "Deposit":
-        # Fasa 1 (1d): tetingkap final payment — booking DALAM N hari
-        # sebelum berlepas mesti bayar PENUH serta-merta (selari
-        # _compute_schedule_rows yang melipat jadual SO kepada satu baris
-        # Full Payment). Sebelum ini checkout masih terima deposit sahaja
-        # walaupun jadual SO offer sudah menyatakan full payment.
+    # Sahkan amount_paid tersuai (split payment) sekiranya dihantar oleh klien
+    req_custom_amount = None
+    if amount_paid is not None and str(amount_paid).strip() != "":
+        try:
+            _parsed_amt = round(float(amount_paid), 2)
+            if _parsed_amt > 0:
+                req_custom_amount = _parsed_amt
+        except (TypeError, ValueError):
+            req_custom_amount = None
+
+    if payment_method == "Pay Later":
+        deposit_amount = _deposit_or_full(
+            deposit_percent, final_payment_days, td.departure_date, net_total)
+    elif req_custom_amount is not None:
+        if req_custom_amount > net_total + 0.01:
+            frappe.throw(
+                _("Payment amount ({0}) cannot exceed total payable ({1}).").format(
+                    frappe.utils.fmt_currency(req_custom_amount, currency=so.currency or "MYR"),
+                    frappe.utils.fmt_currency(net_total, currency=so.currency or "MYR"),
+                ),
+                title="Invalid Payment Amount",
+            )
+        deposit_amount = min(req_custom_amount, net_total)
+        if payment_method == "Online Payment" and online_min and deposit_amount < online_min:
+            frappe.throw(
+                _("Online payment requires a minimum of {0}.").format(
+                    frappe.utils.fmt_currency(online_min, currency=so.currency or "MYR")
+                ),
+                title="Below Online Payment Minimum",
+            )
+    elif payment_type == "Deposit":
         deposit_amount = _deposit_or_full(
             deposit_percent, final_payment_days,
             td.departure_date, net_total)
-        # Online Payment: Stripe ada min charge per currency — bila jumlah
-        # (deposit / full) lebih rendah dari min gateway, angkat ke min
-        # gateway (di-cap pada net payable) supaya caj Stripe mencukupi dan
-        # guard di create_payment_intent tak reject.
         if payment_method == "Online Payment" and online_min and deposit_amount < online_min:
             deposit_amount = min(online_min, net_total)
     else:
         deposit_amount = net_total  # Full Payment
-
-    # Validate: deposit mesti antara min_deposit dan net payable
-    if deposit_amount < std_deposit and abs(deposit_amount - net_total) > 0.01:
-        frappe.throw(
-            _("Minimum deposit is {0}% ({1}) of total ({2}).").format(
-                deposit_percent,
-                frappe.utils.fmt_currency(std_deposit),
-                frappe.utils.fmt_currency(net_total)
-            ),
-            title="Invalid Payment Amount"
-        )
 
     # CASHBACK Manual Transfer — deposit_amount ialah bahagian NET yang
     # dibetulkan (sebelum diskaun order-level & cashback diangkat ke GROSS
@@ -1264,40 +1168,28 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
     # hook Payment Entry). Flight & stateroom di-assign admin secara manual
     # kemudian (isian tu yang trigger status "Processing").
     # Tarikh ringkas untuk kiraan snapshot total_days/night di payload.
-    _dep = (offer_row.departure_date if offer_mode else td.departure_date)
-    _ret = (offer_row.return_date if offer_mode else td.return_date)
-    departure_d, return_d = _dep, _ret
+    departure_d, return_d = offer_row.departure_date, offer_row.return_date
 
     booking = frappe.get_doc({
         "doctype":        "Booking",
-        "trip_date":      trip_group_date,
-        "trip_package":   trip_package,
-        # Sambungan penuh Booking → Trip (link + tajuk paparan). Dahulu
-        # hanya diisi oleh kod versi lama — booking struktur baharu (F5
-        # offer-mode) kekal kosong, jadual Booking "tak connected" pada
-        # Desk. td.trip sah kedua-dua mod (offer-mode resolve dari Travel
-        # Date — satu sumber kebenaran).
+        # Anchor tunggal cutover F5 — Travel Date.
+        "travel_date":    travel_date,
+        # Sambungan penuh Booking → Trip (link + tajuk paparan).
         "trip_name":      td.trip,
         "trip_title":     trip_name,
         # ── SNAPSHOT OPERASIONAL (dahulu fetch_from TGD/Trip Package —
-        # medan legasi kini deprecated/disorok, jadi nilai di-stamp
-        # eksplisit di sini supaya booking baharu kedua-dua mod sentiasa
-        # lengkap & tak bergantung pada fetch rantaian legasi).
-        # offer-mode: terus daripada OFFER (satu sumber kebenaran tarikh/
-        # sailing — synced Travel Date.sync_to_offers). legacy: TGD.
-        "departure_date": (offer_row.departure_date if offer_mode else td.departure_date),
-        "return_date":    (offer_row.return_date if offer_mode else td.return_date),
+        # nilai di-stamp eksplisit supaya booking baharu sentiasa lengkap
+        # & tak bergantung pada fetch rantaian legasi). Sumber: OFFER
+        # (satu sumber kebenaran tarikh/sailing — synced
+        # Travel Date.sync_to_offers).
+        "departure_date": offer_row.departure_date,
+        "return_date":    offer_row.return_date,
         "is_a_cruise_trip": bool(_trip.is_a_cruise_trip),
-        # is_cruise_only: TGD satu-satunya sumber (Travel Date/offer tiada
-        # medan ni) — offer-mode guna TGD ANCHOR (trip_group_date telah
-        # dinormalisasi kepada anchor warisan di atas).
-        "is_cruise_only": bool(frappe.db.get_value(
-            "Trip Group Date", trip_group_date, "is_cruise_only") or 0),
-        "cruise_start":   (offer_row.sailing_start if offer_mode else td.sailing_start),
-        "cruise_end":     (offer_row.sailing_end if offer_mode else td.sailing_end),
-        "package_type":   (offer_row.offer_name if offer_mode else
-                           (frappe.db.get_value("Trip Package", trip_package,
-                                                "package_type") if trip_package else "")),
+        # is_cruise_only: daripada Travel Date anchor.
+        "is_cruise_only": bool(td.is_cruise_only or 0),
+        "cruise_start":   offer_row.sailing_start,
+        "cruise_end":     offer_row.sailing_end,
+        "package_type":   offer_row.offer_name,
         # total_days/night dikira daripada tarikh (tahan terhadap medan
         # sumber kosong) — hari termasuk hari kedua-dua belah, malam
         # = beza tarikh.
@@ -1319,6 +1211,7 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
         # ditentukan di atas terus dari validate_affiliate_code(), jadi
         # guna terus di sini tanpa syarat tambahan.
         "affiliate":            sales_partner,
+        "sales_person":         (sp_list[0] if sp_list else None),
         "pre_discount_total":   pre_discount_total,
         # SNAPSHOT promosi Travel Price Rule (price slash) — jumlah jimat
         # (retail − net) + senarai rule yang menang. SO sendiri dibina atas
@@ -1437,6 +1330,11 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
     # dalam commit separa yang sama.
     _link_booking_sales_order(booking.name, so.name, "Main Booking")
 
+    # Auto-jana Proforma Invoice (native ERPNext) secara async selepas commit
+    # — dipanggil SELEPAS registri Booking.sales_orders supaya PDF Proforma
+    # dapat paparkan Booking Ref, Travel Date & Terms & Conditions.
+    _enqueue_proforma_for_so(so.name)
+
     # ── FASA 0 (booking-centric): baris Booking Item per traveller ──
     # Ditulis dalam transaksi yang sama dengan booking.insert() (commit
     # pertama selepas ini ialah _ensure_portal_user di bawah). Link
@@ -1488,11 +1386,12 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
     #   (b) checkout.html punya timeout 5 minit (customer tak siapkan bayaran)
     # — kedua-dua di stripe_checkout.py, guna _send_status_email() yang sama.
     payment_url = ""
+    manual_payment_url = ""
+    manual_payment_token = ""
     payment_error = None
     if payment_method == "Online Payment":
-        # Caj Stripe atas NET payable (SO gross, diskaun diserap kemudian
-        # oleh _create_discount_settlement_entry() lewat webhook).
-        pay_amount = deposit_amount if payment_type == "Deposit" else net_total
+        # Caj Stripe atas amaun pilihan (deposit / full / split payment)
+        pay_amount = deposit_amount
         payment_url, payment_error = _create_payment_url(
             customer_name = customer_name,
             so_name       = so.name,
@@ -1500,12 +1399,7 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
             booking_number = booking.booking_number,
         )
     elif payment_method == "Manual Transfer" and receipt and cash_due > 0:
-        # PE manual: cash = net deposit tolak cashback; bahagian GROSS SO
-        # yang diallocate = cash + cashback + diskaun order-level — beza tu
-        # masuk sebagai baris deduction ke akaun Marketing Expenses.
-        # cash_due <= 0 (diskaun meliputi keseluruhan deposit): tiada cash
-        # untuk ditransfer — PE dig_SKIP; diskaun kekal untuk diserap pada
-        # bayaran seterusnya melalui portal.
+        # Laluan terus (Desk / API dengan resit disertakan sekali)
         _create_manual_payment_entry(
             so_name       = so.name,
             customer_name = customer_name,
@@ -1515,6 +1409,7 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
             bank_transfer_ref = bank_transfer_ref,
             payment_date  = bank_transfer_date,
             note          = bank_transfer_note,
+            mode_of_payment = mode_of_payment,
             cashback_percent  = cashback_percent,
             allocated_amount  = gross_allocated_pe,
             discount_components = [
@@ -1522,15 +1417,17 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
                 ("Referral " + (affiliate_code or ""), referral_discount),
             ] if (voucher_discount > 0 or referral_discount > 0) else None,
         )
+    elif payment_method == "Manual Transfer" and not receipt:
+        # ITEM 5: Aliran halaman berasingan `/manual-payment` (selari `/checkout`)
+        # — cipta token sesi 24 jam supaya guest boleh hantar resit + kaedah
+        # bayaran manual tanpa perlu login. Emel Pending dihantar selepas
+        # penghantaran berjaya atau apabila customer pilih Held Booking.
+        manual_payment_token = frappe.generate_hash(length=32)
+        manual_payment_url = (
+            "/manual-payment?ref=" + booking.booking_number +
+            "&t=" + manual_payment_token + "&src=wizard"
+        )
     elif payment_method == "Pay Later":
-        # Tiada bayaran cuba dibuat sekarang — SO + Booking dah cipta
-        # (grand_total penuh, advance_paid=0) macam biasa di atas, cuma
-        # SKIP terus penciptaan Payment Entry/Stripe URL. Customer bayar
-        # KEMUDIAN melalui portal (mekanisme sedia ada — tab Payment &
-        # Invoice, "Pay Now" — tiada perubahan diperlukan di situ).
-        # Booking Reservation TIDAK dicipta serta-merta (rujuk
-        # _recompute_booking_status(): trigger bergantung payment_status
-        # mula ada bayaran — kekal begitu, keputusan sengaja).
         pass
 
     frappe.db.commit()
@@ -1561,12 +1458,13 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
         # fetch dari Booking.package_offer semasa insert; tanpa stamp awal
         # order addon wizard akan tercatat tanpa identiti offer.
         frappe.db.set_value("Booking", booking.name, {
-            "travel_package": travel_package,
+            # [cutover v76] Booking.travel_package digugurkan — jangan set
+            # kolum yang tiada lagi; identiti offer + tarikh sahaja.
             "package_offer": package_offer,
-            # Link terus ke Travel Date struktur baharu (offer-mode).
-            # Booking.offer → offer.travel_date melalui medan ni — tak
-            # perlu lompat shadow TGD (trip_date) untuk rujukan tarikh.
-            "travel_date": (offer_identity.travel_date if offer_mode else None),
+            # Anchor tunggal cutover F5 — Travel Date (sama dengan stamp
+            # awal di atas; set_value diulang di sini selepas insert untuk
+            # kes alkalan call-site lama).
+            "travel_date": offer_identity.travel_date,
         })
 
     addons_created = False
@@ -1647,21 +1545,41 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
             frappe.get_traceback(), "Telegram NEW TRIP BOOKING trigger failed"
         )
 
-    if payment_method in ("Manual Transfer", "Pay Later"):
-        # Manual Transfer — booking betul-betul "Pending" (menunggu admin
-        # verify resit). Pay Later — booking "Pending" sebab memang belum
-        # ada bayaran langsung. Kedua-dua kongsi mesej/template EMAIL yang
-        # sama ("Booking Pending") — keputusan sengaja, elak template
-        # baharu buat masa ni. (Wizard memaksa upload resit untuk Manual
-        # Transfer sebelum submit, tapi check ni tak bergantung pada
-        # 'receipt' supaya tetap selamat kalau dipanggil terus via API.)
+    # Simpan konteks token `/manual-payment` (selepas blok addon supaya
+    # rujukan addon_order turut tersedia jika customer pilih addon)
+    if manual_payment_token:
+        addon_so_name = None
+        if addon_order_name and frappe.db.exists("DocType", "Booking Addon"):
+            addon_so_name = frappe.db.get_value("Booking Addon", addon_order_name, "sales_order")
+        frappe.cache().set_value(
+            "manual_pay_token_" + booking.booking_number,
+            {
+                "token": manual_payment_token,
+                "booking": booking.name,
+                "booking_number": booking.booking_number,
+                "so": so.name,
+                "addon_so": addon_so_name,
+                "customer": customer_name,
+                "email": billing.get("email", ""),
+                "currency": so.currency or "MYR",
+                "grand_total": grand_total,
+                "net_total": net_total,
+                "requested_amount": round(deposit_amount, 2),
+                "voucher_code": voucher_code,
+                "voucher_discount": round(voucher_discount, 2),
+                "affiliate_code": affiliate_code,
+                "referral_discount": round(referral_discount, 2),
+            },
+            expires_in_sec=86400,
+        )
+
+    if payment_method == "Pay Later" or (payment_method == "Manual Transfer" and receipt):
+        # Manual Transfer dengan resit terus (Desk/API) atau Pay Later —
+        # hantar emel Booking Pending sekarang (bersama lampiran Proforma PDF).
+        # Aliran halaman berasingan `/manual-payment` menghantar emel Pending
+        # sebaik resit diserahkan atau apabila ditukar ke Held Booking.
         _send_status_email(booking.name, "Pending",
                            email_override=billing.get("email", ""))
-
-    # NOTE: stamp travel_package/package_offer (use_new_structure) dibuat
-    # lebih awal — sebelum blok WIZARD ADDONS — supaya Booking Addon yang
-    # dicipta membawa identiti offer dari mula (field package_offer pada
-    # Booking Addon fetch dari Booking.package_offer semasa insert).
 
     return {
         "success":        True,
@@ -1671,6 +1589,7 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
         "grand_total":    grand_total,
         "net_total":      net_total,
         "amount_due":     cash_due,
+        "requested_amount": round(deposit_amount, 2),
         "reservations_created": res_created,
         "booking_status": booking.status,
         "payment_status": _compute_payment_status(0, grand_total),
@@ -1678,16 +1597,13 @@ def _confirm_booking_impl(trip_group_date: str, selections: str, billing: str,
         "payment_type":   payment_type,
         "payment_method": payment_method,
         "payment_url":    payment_url,
+        "manual_payment_url": manual_payment_url,
         "payment_setup_failed": bool(payment_error),
         "payment_error":  payment_error,
         "cashback_percent": cashback_percent,
         "cashback_amount":  round(net_total * (cashback_percent / 100), 2) if cashback_percent > 0 else 0,
         "voucher_discount":  round(voucher_discount, 2),
         "referral_discount": round(referral_discount, 2),
-        # ── Wizard addons (Step 2 /booknow) ── addons_created=True bila
-        # order addon berjaya dicipta bersama booking; addons_error
-        # diisi (dan addons_created=False) bila order gagal — booking
-        # utama KEKAL sah, wizard papar warning + pautan portal.
         "addons_created":    addons_created,
         "addon_order":       addon_order_name,
         "addon_total":       round(addon_total, 2),
@@ -1980,10 +1896,10 @@ def _cancel_booking_cascade(booking_doc):
             continue
         total_paid += so.advance_paid or 0
         if (so.advance_paid or 0) <= 0 and so.docstatus == 1:
-            # Cancel Payment Request Stripe untuk SO ni dahulu —
-            # PR yang masih aktif menghalang pembatalan SO di ERPNext
-            # (atau meninggalkan PR yatim yang mengganggu PR baharu).
+            # Cancel Payment Request Stripe + Proforma Invoice untuk SO ni
+            # dahulu — kedua-duanya menghalang pembatalan SO di ERPNext.
             _cancel_payment_requests_for_so(so_name)
+            _cancel_proformas_for_so(so_name)
             try:
                 so_doc = frappe.get_doc("Sales Order", so_name)
                 so_doc.flags.ignore_permissions = True
@@ -2229,7 +2145,7 @@ def mark_completed_trips(booking_name=None):
     sebenar: BK2609009/16/22 — trip RTRC2602/2604 kembali 10 Okt tapi
     kekal 'Processing' sampai admin complete manual 15 Okt). 'Pending'
     dikecualikan (belum pernah bayar/aktif — calon 'Abandoned', bukan
-    'Completed'). return_date diambil dari Trip Group Date, fallback ke
+    'Completed'). return_date diambil dari Travel Date, fallback ke
     field return_date Booking sendiri. booking_name (opsyenal) untuk
     test/panggil manual terhadap satu booking sahaja.
     """
@@ -2244,7 +2160,7 @@ def mark_completed_trips(booking_name=None):
     bookings = frappe.db.sql("""
         SELECT b.name
         FROM `tabBooking` b
-        INNER JOIN `tabTrip Group Date` td ON td.name = b.trip_date
+        INNER JOIN `tabTravel Date` td ON td.name = b.travel_date
         WHERE b.status IN ('Confirmed', 'Processing', 'Accepted')
           AND COALESCE(td.return_date, b.return_date) IS NOT NULL
           AND DATE(COALESCE(td.return_date, b.return_date)) < DATE(%(today)s)

@@ -1,15 +1,15 @@
 # travel_booking/www/booknow.py
 #
 # Page wizard tempahan /booknow — clone flow /booking dengan tema Rarecation.
-# Terima parameter URL yang sama (?trip_master= & ?trip_group_date=) supaya
-# pautan dari trip detail page terus berfungsi. Sistem flow & rules 100% sama
+# Terima parameter URL (?trip_master= & ?travel_date=) supaya pautan dari
+# trip detail page terus berfungsi. Sistem flow & rules 100% sama
 # dengan /booking; bezanya hanya tema visual (gold/dark/cream).
 import frappe
 import frappe.sessions
 
 # JSON yang dibenamkan dalam <script id="pageData"> mesti html-safe —
 # Frappe render www dengan autoescape OFF dan json.dumps TIDAK escape
-# < > &, jadi nilai query param (trip_master/trip_group_date) boleh
+# < > &, jadi nilai query param (trip_master/travel_date) boleh
 # breakout dari tag <script> dan inject JS (reflected XSS).
 from travel_booking.www._json import json_safe
 
@@ -21,54 +21,57 @@ from travel_booking.api._helpers import (
     resolve_booking_actor,
 )
 from travel_booking.api.constants import get_max_cabins
+from travel_booking.api.so_helpers import sales_person_for_user
 from travel_booking.api.terms import get_active_terms_record
-from travel_booking.utils.trip_catalog import get_ready_bundle
+from travel_booking.utils.new_catalog import get_bundle_new
 from travel_booking.www.trips import _get_currency_filter
 
 
-def _filter_packages_by_currency(trips, trip_group_dates, trip_packages, currency):
+def _filter_packages_by_currency(trips, travel_dates, trip_packages, currency):
 	"""Tapis pakej ikut currency listing — polisi SAMA dengan get_trip_detail:
 
 	- trip yang ada >= 1 pakej Active dalam currency terpilih → hanya pakej
-	  currency ITU dipaparkan, dan TGD tanpa pakej currency itu dikeluarkan
-	  (elak wizard bawa sailing yang tak boleh dibayar dalam currency pilihan);
+	  currency ITU dipaparkan, dan Travel Date tanpa pakej currency itu
+	  dikeluarkan (elak wizard bawa sailing yang tak boleh dibayar dalam
+	  currency pilihan);
 	- trip yang TIADA pakej dalam currency itu → fallback papar SEMUA pakej
 	  native (native_only) supaya pautan/cart lama tak mati — wizard tetap
 	  caj dalam currency native pakej (model multi-company).
 
-	KEMBALI (trips, trip_group_dates, trip_packages, native_only)."""
+	KEMBALI (trips, travel_dates, trip_packages, native_only)."""
 	if not trips or not currency:
-		return trips, trip_group_dates, trip_packages, False
+		return trips, travel_dates, trip_packages, False
 
 	# Trip yang ada sekurang-kurangnya satu pakej dalam currency pilihan
 	has_currency = set()
 	for t in trips:
-		for g in trip_group_dates.get(t.name) or []:
+		for g in travel_dates.get(t["name"]) or []:
 			if any(
 				p.get("currency") == currency
 				for p in (trip_packages.get(g["name"]) or [])
 			):
-				has_currency.add(t.name)
+				has_currency.add(t["name"])
 				break
 
 	native_only = False
-	kept_tgds: dict = {}
+	kept_dates: dict = {}
 	kept_pkgs: dict = {}
 	for t in trips:
-		fallback = t.name not in has_currency
+		fallback = t["name"] not in has_currency
 		native_only = native_only or fallback
-		for g in trip_group_dates.get(t.name) or []:
+		for g in travel_dates.get(t["name"]) or []:
 			pkgs = trip_packages.get(g["name"]) or []
 			keep = (
 				pkgs if fallback
 				else [p for p in pkgs if p.get("currency") == currency]
 			)
 			if keep:
-				kept_tgds.setdefault(t.name, []).append(g)
+				kept_dates.setdefault(t["name"], []).append(g)
 				kept_pkgs[g["name"]] = keep
-			# TGD tanpa pakej dalam currency pilihan → terkeluar daripada
-			# wizard (dropdown tarikh & validasi cart hanya melihat TGD ini).
-	return trips, kept_tgds, kept_pkgs, native_only
+			# Travel Date tanpa pakej dalam currency pilihan → terkeluar
+			# daripada wizard (dropdown tarikh & validasi cart hanya
+			# melihat tarikh ini).
+	return trips, kept_dates, kept_pkgs, native_only
 
 
 def _get_session_profile():
@@ -121,46 +124,28 @@ def _get_session_profile():
 
 def get_context(context):
     # Parameter URL — dikekalkan sama seperti /booking untuk compatibility.
-    trip_master     = frappe.form_dict.get("trip_master")
-    trip_group_date = frappe.form_dict.get("trip_group_date")
+    trip_master = frappe.form_dict.get("trip_master")
+    travel_date = frappe.form_dict.get("travel_date")
 
-    # Data "ready trip" dari lapisan kongsi trip_catalog — identik /booking.
-    # ── F5 dwi-baca: flag use_package_offers ─────────────────────────
-    # ON  → katalog daripada struktur baharu (bentuk serasi; item pakej
-    #       membawa kunci `offer`/`travel_package` untuk laluan tulis
-    #       confirm_booking). Nama item kekal WARISAN (legacy_tgd /
-    #       legacy_trip_package) supaya get_booking_details + harga
-    #       warisan berfungsi tanpa diubah.
-    # OFF → get_ready_bundle() lama (100% seperti sedia ada).
-    # NOTE (F5 lanjut): penapis currency di-skip dalam mod baharu —
-    # currency adalah paksi per Travel Package.
-    from travel_booking.utils.flags import use_package_offers
-
+    # Data "ready trip" dari katalog TUNGGAL (utils/new_catalog — struktur
+    # baharu Travel Date + Package Offer; item pakej membawa kunci
+    # `offer`/`travel_package` untuk laluan tulis confirm_booking).
     currency = _get_currency_filter()
-    if use_package_offers():
-        from travel_booking.utils.new_catalog import get_bundle_new
-
-        trips, trip_group_dates, trip_packages, trip_is_cruise = get_bundle_new()
-        currency_native_only = False
-        context.use_package_offers = 1
-    else:
-        trips, trip_group_dates, trip_packages, trip_is_cruise = get_ready_bundle()
-        trips, trip_group_dates, trip_packages, currency_native_only = (
-            _filter_packages_by_currency(
-                trips, trip_group_dates, trip_packages, currency
-            )
+    trips, travel_dates, trip_packages, trip_is_cruise = get_bundle_new()
+    trips, travel_dates, trip_packages, currency_native_only = (
+        _filter_packages_by_currency(
+            trips, travel_dates, trip_packages, currency
         )
-        context.use_package_offers = 0
+    )
 
     context.trips            = trips
-    context.trip_group_dates = json_safe(trip_group_dates)
+    context.travel_dates     = json_safe(travel_dates)
     context.trip_packages    = json_safe(trip_packages)
     context.trip_cruise_flags = json_safe(trip_is_cruise)
     context.trip_master      = trip_master or ""
-    context.trip_group_date  = trip_group_date or ""
+    context.travel_date      = travel_date or ""
     context.currency         = currency
     context.currency_native_only = currency_native_only
-    context.use_package_offers = context.get("use_package_offers", 0)
     context.no_cache         = 1
     context.title            = "Book Now — Rarecation"
 
@@ -243,3 +228,19 @@ def get_context(context):
     # untuk confirm_booking payload — gate sebenar disahkan semula
     # server-side.
     context.booking_terms = get_active_terms_record()
+
+    # ── CONSULTANT / SALES PERSON (Item 3) ───────────────────────────────
+    # Senarai Sales Person aktif (is_group=0) dirender server-side sebagai
+    # pilihan dropdown "Consultant" di akhir checkout form. Jika user yang
+    # sedang log masuk ialah Sales Person (User → Employee → Sales Person),
+    # akaun beliau dipra-pilih secara automatik.
+    context.consultants = frappe.get_all(
+        "Sales Person",
+        filters={"enabled": 1, "is_group": 0},
+        fields=["name", "sales_person_name"],
+        order_by="sales_person_name asc",
+    )
+    context.default_consultant = (
+        (sales_person_for_user(frappe.session.user) if frappe.session.user != "Guest" else None)
+        or ""
+    )

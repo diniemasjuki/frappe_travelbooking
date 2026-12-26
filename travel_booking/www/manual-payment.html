@@ -1,0 +1,526 @@
+{% extends "templates/base_travel.html" %}
+
+{% block title %}Manual Payment — {{ site_name or 'Rarecation' }}{% endblock %}
+
+{% block head_extra %}
+<style>
+  .rc-public-nav, .rc-public-footer { display: none !important; }
+  body { background: #F7F5F0 !important; }
+  .rc-public-main { padding-top: 0 !important; }
+
+  :root {
+    --mp-gold: #C9A84C;
+    --mp-gold-hover: #B8983F;
+    --mp-gold-light: rgba(201,168,76,.12);
+    --mp-dark: #1E1C18;
+    --mp-cream: #F7F5F0;
+    --mp-white: #fff;
+    --mp-border: #E8E5DF;
+    --mp-text: #1E1C18;
+    --mp-text-muted: #6E6A5F;
+    --mp-success: #2e7d32;
+    --mp-error: #c62828;
+    --mp-radius: 12px;
+    --mp-radius-sm: 8px;
+    --mp-shadow-lg: 0 12px 40px rgba(30,28,24,.12);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Jost', sans-serif;
+    color: var(--mp-text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .mp-header {
+    background: var(--mp-white);
+    border-bottom: 1px solid var(--mp-border);
+    padding: 16px 20px;
+    text-align: center;
+  }
+  .mp-header-brand {
+    font-family: 'Rubik', sans-serif;
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--mp-dark);
+  }
+  .mp-header-brand span { color: var(--mp-gold); font-weight: 300; }
+
+  .mp-main {
+    flex: 1;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 32px 16px 56px;
+  }
+  .mp-wrap {
+    width: 100%;
+    max-width: 560px;
+  }
+  .mp-card {
+    background: var(--mp-white);
+    border-radius: var(--mp-radius);
+    box-shadow: var(--mp-shadow-lg);
+    padding: 28px 26px;
+    position: relative;
+    overflow: hidden;
+  }
+  .mp-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, var(--mp-gold), var(--mp-gold-hover), var(--mp-gold));
+  }
+
+  .mp-back {
+    background: none;
+    border: 1px solid var(--mp-border);
+    color: var(--mp-text-muted);
+    font-family: 'Jost', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 6px 14px;
+    border-radius: var(--mp-radius-sm);
+    margin-bottom: 18px;
+    transition: color .2s, border-color .2s, background .2s;
+  }
+  .mp-back:hover {
+    color: var(--mp-dark);
+    border-color: var(--mp-gold);
+    background: var(--mp-gold-light);
+  }
+
+  .mp-summary {
+    background: var(--mp-cream);
+    border: 1px solid var(--mp-border);
+    border-radius: var(--mp-radius-sm);
+    padding: 16px 18px;
+    margin-bottom: 22px;
+  }
+  .mp-summary-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .mp-summary-label {
+    font-size: 11px;
+    color: var(--mp-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-weight: 600;
+  }
+  .mp-summary-ref {
+    font-family: 'Rubik', sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--mp-dark);
+  }
+  .mp-amount-value {
+    font-family: 'Rubik', sans-serif;
+    font-size: 30px;
+    font-weight: 700;
+    color: var(--mp-dark);
+    margin-top: 6px;
+  }
+  .mp-cashback-line {
+    font-size: 12.5px;
+    color: var(--mp-success);
+    margin-top: 4px;
+    display: none;
+  }
+  .mp-trip-meta {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--mp-border);
+    font-size: 13px;
+    color: var(--mp-text-muted);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .mp-trip-meta strong { color: var(--mp-dark); }
+
+  .mp-section-title {
+    font-family: 'Rubik', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--mp-dark);
+    margin-bottom: 10px;
+  }
+
+  .mp-method-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  .mp-method-opt {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 11px 12px;
+    border: 1.5px solid var(--mp-border);
+    border-radius: var(--mp-radius-sm);
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--mp-dark);
+    background: var(--mp-white);
+  }
+  .mp-method-opt:hover { border-color: var(--mp-gold); }
+  .mp-method-opt.is-selected {
+    border-color: var(--mp-gold);
+    background: var(--mp-gold-light);
+  }
+  .mp-method-opt input[type="radio"] {
+    accent-color: var(--mp-gold);
+    margin: 0;
+  }
+
+  .mp-bank-box {
+    background: #FAF8F4;
+    border: 1px solid var(--mp-border);
+    border-radius: var(--mp-radius-sm);
+    padding: 14px 16px;
+    margin-bottom: 18px;
+  }
+  .mp-bank-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+    padding: 4px 0;
+  }
+  .mp-bank-row span { color: var(--mp-text-muted); }
+  .mp-bank-row strong { color: var(--mp-dark); text-align: right; }
+
+  .mp-field { margin-bottom: 16px; }
+  .mp-label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--mp-dark);
+    margin-bottom: 6px;
+  }
+  .mp-req { color: var(--mp-error); }
+  .mp-opt { color: var(--mp-text-muted); font-weight: 400; font-size: 12px; }
+  .mp-input {
+    width: 100%;
+    padding: 11px 13px;
+    border: 1.5px solid var(--mp-border);
+    border-radius: var(--mp-radius-sm);
+    font-family: 'Jost', sans-serif;
+    font-size: 14px;
+    color: var(--mp-dark);
+    background: var(--mp-white);
+  }
+  .mp-input:focus {
+    outline: none;
+    border-color: var(--mp-gold);
+    box-shadow: 0 0 0 3px var(--mp-gold-light);
+  }
+  .mp-hint {
+    display: block;
+    margin-top: 4px;
+    font-size: 11.5px;
+    color: var(--mp-text-muted);
+  }
+
+  .mp-upload-box {
+    border: 1.5px dashed var(--mp-border);
+    border-radius: var(--mp-radius-sm);
+    padding: 16px;
+    text-align: center;
+    background: var(--mp-cream);
+  }
+  .mp-upload-btns {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+  .mp-btn-outline {
+    background: var(--mp-white);
+    border: 1px solid var(--mp-border);
+    color: var(--mp-dark);
+    font-family: 'Jost', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 14px;
+    border-radius: var(--mp-radius-sm);
+    cursor: pointer;
+  }
+  .mp-btn-outline:hover { border-color: var(--mp-gold); background: var(--mp-gold-light); }
+
+  .mp-preview {
+    display: none;
+    margin-top: 10px;
+    padding: 10px;
+    border-radius: var(--mp-radius-sm);
+    background: var(--mp-cream);
+    border: 1px solid var(--mp-border);
+  }
+  .mp-preview img {
+    display: none;
+    max-width: 180px;
+    max-height: 180px;
+    border-radius: 6px;
+    border: 1px solid var(--mp-border);
+    background: #fff;
+    object-fit: contain;
+  }
+  .mp-preview iframe {
+    display: none;
+    width: 100%;
+    height: 220px;
+    border: 1px solid var(--mp-border);
+    border-radius: 6px;
+    background: #fff;
+  }
+  .mp-preview-file {
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--mp-success);
+    font-weight: 600;
+  }
+  .mp-ocr-status {
+    display: none;
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--mp-text-muted);
+  }
+
+  .mp-submit-btn {
+    width: 100%;
+    padding: 14px 22px;
+    border: none;
+    border-radius: var(--mp-radius-sm);
+    background: linear-gradient(135deg, var(--mp-gold), var(--mp-gold-hover));
+    color: var(--mp-dark);
+    font-family: 'Rubik', sans-serif;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(201,168,76,.3);
+    margin-top: 6px;
+  }
+  .mp-submit-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+
+  .mp-error {
+    display: none;
+    background: #FEF2F2;
+    border: 1px solid #FECACA;
+    color: var(--mp-error);
+    font-size: 13px;
+    padding: 11px 14px;
+    border-radius: var(--mp-radius-sm);
+    margin-bottom: 14px;
+  }
+
+  /* Abort → Recommend Held Booking Consent Modal */
+  .mp-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(30,28,24,.55);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 9999;
+  }
+  .mp-modal-backdrop.is-open { display: flex; }
+  .mp-modal {
+    background: var(--mp-white);
+    border-radius: var(--mp-radius);
+    box-shadow: var(--mp-shadow-lg);
+    max-width: 440px;
+    width: 100%;
+    padding: 26px 24px;
+  }
+  .mp-modal-title {
+    font-family: 'Rubik', sans-serif;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--mp-dark);
+    margin-bottom: 10px;
+  }
+  .mp-modal-body {
+    font-size: 14px;
+    color: var(--mp-text-muted);
+    line-height: 1.6;
+    margin-bottom: 18px;
+  }
+  .mp-modal-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .mp-modal-btn-primary {
+    width: 100%;
+    padding: 13px 18px;
+    border: none;
+    border-radius: var(--mp-radius-sm);
+    background: linear-gradient(135deg, var(--mp-gold), var(--mp-gold-hover));
+    color: var(--mp-dark);
+    font-family: 'Rubik', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .mp-modal-btn-secondary {
+    width: 100%;
+    padding: 11px 18px;
+    border: 1px solid var(--mp-border);
+    border-radius: var(--mp-radius-sm);
+    background: var(--mp-white);
+    color: var(--mp-text);
+    font-family: 'Jost', sans-serif;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .mp-modal-btn-ghost {
+    background: none;
+    border: none;
+    color: var(--mp-text-muted);
+    font-size: 13px;
+    cursor: pointer;
+    padding: 6px;
+  }
+
+  @media (max-width: 520px) {
+    .mp-card { padding: 22px 18px; }
+    .mp-method-grid { grid-template-columns: 1fr; }
+    .mp-amount-value { font-size: 26px; }
+  }
+</style>
+{% endblock %}
+
+{% block page_content %}
+<div class="mp-header">
+  <div class="mp-header-brand">
+    <a href="/trips">
+      <img src="/assets/travel_booking/img/logo-horizontal.png" alt="Rarecation" style="max-height:36px;width:auto;"
+           onerror="this.style.display='none'; this.nextElementSibling.style.display='inline';">
+      <span style="display:none;">rare<span>cation</span></span>
+    </a>
+  </div>
+</div>
+
+<main class="mp-main">
+  <div class="mp-wrap">
+    <div class="mp-card">
+      <button type="button" id="mpBackBtn" class="mp-back">&larr; Back / Cancel</button>
+
+      <div class="mp-summary">
+        <div class="mp-summary-top">
+          <span class="mp-summary-label">Manual Payment Amount</span>
+          <span class="mp-summary-ref">Ref: {{ booking_number }}</span>
+        </div>
+        <div class="mp-amount-value" id="mpPayableDisplay">{{ currency }} {{ "%.2f"|format(requested_amount) }}</div>
+        <div class="mp-cashback-line" id="mpCashbackLine"></div>
+        <div class="mp-trip-meta">
+          {% if trip_name %}<div><strong>{{ trip_name }}</strong></div>{% endif %}
+          {% if travel_date_display %}<div>Travel Date: {{ travel_date_display }}</div>{% endif %}
+        </div>
+      </div>
+
+      <div id="mpError" class="mp-error" role="alert"></div>
+
+      <form id="mpForm" novalidate>
+        <div class="mp-section-title">Select Payment Method <span class="mp-req">*</span></div>
+        <div class="mp-method-grid" id="mpMethodGroup">
+          {% for m in manual_methods %}
+          <label class="mp-method-opt {% if loop.first %}is-selected{% endif %}">
+            <input type="radio" name="mpModeOfPayment" value="{{ m.mode_of_payment }}" {% if loop.first %}checked{% endif %}/>
+            <span>{{ m.display_label }}</span>
+          </label>
+          {% endfor %}
+        </div>
+
+        {% if bank_info %}
+        <div class="mp-bank-box" id="mpBankBox" style="display:none">
+          <div class="mp-section-title" style="margin-bottom:6px">Bank Transfer Details</div>
+          <div class="mp-bank-row"><span>Bank</span><strong>{{ bank_info.bank_name }}</strong></div>
+          <div class="mp-bank-row"><span>Account Name</span><strong>{{ bank_info.account_name }}</strong></div>
+          <div class="mp-bank-row"><span>Account No</span><strong>{{ bank_info.account_number }}</strong></div>
+        </div>
+        {% endif %}
+
+        <div class="mp-field">
+          <label class="mp-label">Upload Payment Proof / Receipt <span class="mp-req" id="mpReceiptReqStar">*</span></label>
+          <div class="mp-upload-box">
+            <input type="file" id="mpReceiptFile" accept="image/*,.pdf" style="display:none"/>
+            <input type="file" id="mpReceiptCamera" accept="image/*" capture="environment" style="display:none"/>
+            <div class="mp-upload-btns">
+              <button type="button" class="mp-btn-outline" id="mpCamBtn">Take Photo</button>
+              <button type="button" class="mp-btn-outline" id="mpUploadBtn">Upload File</button>
+            </div>
+            <small class="mp-hint">JPG, PNG, or PDF (max 5MB)</small>
+          </div>
+          <div class="mp-preview" id="mpPreviewBox">
+            <img id="mpPreviewImg" src="" alt="Receipt preview"/>
+            <iframe id="mpPreviewPdf" title="Receipt PDF preview"></iframe>
+            <div class="mp-preview-file" id="mpPreviewFileName"></div>
+          </div>
+          <div class="mp-ocr-status" id="mpOcrStatus"></div>
+        </div>
+
+        <div class="mp-field">
+          <label class="mp-label" for="mpRefInput">Transaction Reference No. <span class="mp-req">*</span></label>
+          <input type="text" class="mp-input" id="mpRefInput" required placeholder="e.g. FPX1234567"/>
+        </div>
+
+        <div class="mp-field">
+          <label class="mp-label" for="mpDateInput">Transaction Date <span class="mp-req">*</span></label>
+          <input type="date" class="mp-input" id="mpDateInput" required max="{{ today_iso }}"/>
+          <small class="mp-hint">Mandatory — enter the exact date shown on your payment receipt or slip.</small>
+        </div>
+
+        <div class="mp-field">
+          <label class="mp-label" for="mpNoteInput">Transaction Note / Memo <span class="mp-opt">(optional)</span></label>
+          <textarea class="mp-input" id="mpNoteInput" rows="2" maxlength="500"
+                    placeholder="e.g. bank name, branch, card last 4 digits, or split payment note..."></textarea>
+        </div>
+
+        <button type="submit" class="mp-submit-btn" id="mpSubmitBtn">Submit Manual Payment</button>
+      </form>
+    </div>
+  </div>
+</main>
+
+{# Abort → Recommend Held Booking Consent Modal (Items 5 & 7) #}
+<div class="mp-modal-backdrop" id="mpAbortModal" role="dialog" aria-modal="true" aria-labelledby="mpAbortTitle">
+  <div class="mp-modal">
+    <div class="mp-modal-title" id="mpAbortTitle">Hold Your Booking for Later?</div>
+    <div class="mp-modal-body">
+      You have not submitted your manual payment details yet. Would you like us to place this booking on hold so you can upload payment proof later?
+      {% if hold_expiry_hours %}
+      Your booking will be held for up to <strong>{{ hold_expiry_hours }} hours</strong> via your customer portal.
+      {% else %}
+      You can complete payment anytime via your customer portal.
+      {% endif %}
+    </div>
+    <div class="mp-modal-actions">
+      <button type="button" class="mp-modal-btn-primary" id="mpHoldConfirmBtn">Hold Booking for Later (Recommended)</button>
+      <button type="button" class="mp-modal-btn-secondary" id="mpReturnWizardBtn">Return to Booking Form</button>
+      <button type="button" class="mp-modal-btn-ghost" id="mpStayBtn">Stay &amp; Submit Payment</button>
+    </div>
+  </div>
+</div>
+
+<script id="pageData" type="application/json">{{ page_data_json }}</script>
+<script src="/assets/travel_booking/js/manual_payment.js?v={{ asset_v('js/manual_payment.js') if asset_v is defined else '1' }}"></script>
+{% endblock %}

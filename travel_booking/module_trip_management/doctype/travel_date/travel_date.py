@@ -12,19 +12,24 @@ SATU travel date = SATU tarikh pergi bagi sebuah trip:
   refactor);
 - kabin ialah aset fizikal sailing: availabiliti rooming dikongsi melalui
   kolam cabin_rates schedule ini (allotment kontrak − occupancy live
-  Booking Reservation) — sama untuk semua pakej sailing itu."""
+  Booking Reservation) — sama untuk semua pakej sailing itu.
+
+Cutover F5: Travel Date ialah anchor TUNGGAL tempahan (Booking.travel_date /
+Booking Reservation.travel_date). Anchor legacy Trip Group Date telah
+dihapuskan. [BUANG Nov 2026] shadow TGD (_ensure_shadow_tgd_values /
+backfill_shadow_tgds) — rantaian legacy tidak lagi wujud."""
 
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import cint
+from frappe.utils import cint, getdate, nowdate
 
 
 # Medan yang DISINKRON turun ke setiap Package Offer anak.
 # trip disertakan supaya offer sentiasa memegang rujukan Trip yang
 # diwarisi daripada Travel Date (satu sumber kebenaran).
 SYNC_FIELDS = (
-	"trip", "departure_date", "return_date", "days_before_closure",
+	"trip", "trip_category", "departure_date", "return_date", "days_before_closure",
 	"total_days", "total_nights",
 	"sailing_start", "sailing_end", "ship_name", "ship_code",
 	"embarkation_port", "disembarkation_port", "cruise_schedule",
@@ -50,8 +55,8 @@ class TravelDate(Document):
 		disembarkation_port: DF.Data | None
 		embarkation_port: DF.Data | None
 		is_a_cruise_trip: DF.Check
+		is_cruise_only: DF.Check
 		itinerary: DF.Table[TripItinerary]
-		legacy_tgd: DF.Data | None
 		naming_series: DF.Literal["TD-.YYYY.-.####"]
 		overwrite_itinerary: DF.Check
 		return_date: DF.Date | None
@@ -59,12 +64,14 @@ class TravelDate(Document):
 		sailing_start: DF.Date | None
 		ship_code: DF.Data | None
 		ship_name: DF.Data | None
+		status: DF.Literal["Active", "Running", "Completed", "Cancelled"]
 		status_editorial: DF.Literal["Draft", "Active", "Cancelled"]
 		total_days: DF.Int
 		total_nights: DF.Int
 		travel_date_name: DF.Data | None
 		trip: DF.Link
 		trip_category: DF.Link | None
+		trip_name: DF.Data | None
 	# end: auto-generated types
 
 	_DOCTYPE_NAME = "Travel Date"
@@ -118,13 +125,10 @@ class TravelDate(Document):
 				frappe.utils.formatdate(self.departure_date, "dd MMM yyyy"),
 				self.trip)
 
-		# ANCHOR LEGACY: Travel Date cruise yang dicipta terus daripada
-		# struktur baharu (wizard Travel Manager) tiada provenance
-		# legacy_tgd — cipta TGD shadow supaya rantaian legacy yang masih
-		# bergantung pada Booking.trip_date → reservasi date_selection →
-		# trip_cruise_schedule → kolam cabin_rates terus sah.
-		if self.cruise_schedule and not self.legacy_tgd:
-			self.legacy_tgd = _ensure_shadow_tgd_values(self) or ""
+		# Status operasional awal (job harian yang mengemas kininya selepas
+		# ini): tarikh depan → Active.
+		if not self.status:
+			self.status = "Active"
 
 	def _sync_from_schedule(self):
 		"""Tarik maklumat sailing/ship/port daripada Trip Cruise Schedule
@@ -164,91 +168,46 @@ class TravelDate(Document):
 	# ditanggalkan (konsolidasi). Kolam kapasiti tunggal = cabin_rates
 	# schedule ini (cabin_allotment kontrak − cabin_occupancy live
 	# Booking Reservation via hooks sync_cabin_availability).
+	# [BUANG Nov 2026] shadow TGD — anchor legacy Trip Group Date dihapuskan
+	# sepenuhnya dalam cutover F5.
 
 
-# ══════════════════════════════════════════════
-# SHADOW TGD — anchor legacy untuk Travel Date cruise baharu
-# ══════════════════════════════════════════════
-
-def _ensure_shadow_tgd_values(td) -> str | None:
-	"""Cipta (atau padankan) TGD shadow untuk SATU Travel Date cruise
-	yang tiada legacy_tgd — dipanggil TravelDate.validate dan
-	backfill_shadow_tgds().
-
-	Mengapa masih perlu: aliran tulis legacy (confirm_booking → Booking
-	.trip_date → Booking Reservation.date_selection → trip_cruise_schedule
-	→ hooks sync_cabin_availability) masih berpaut pada Trip Group Date.
-	Travel Date yang dicipta terus dalam struktur baharu (wizard Travel
-	Manager, tanpa skrip migrasi v40) tiada anchor itu — jadi kita cipta
-	satu TGD sepadan (kapasiti 0 = unlimited; penghad sebenar ialah kolam
-	cabin_rates schedule, dipintu check_offer_capacity FOR UPDATE).
-
-	td: objek dict-like dengan medan Travel Date yang diperlukan.
-	Pulangkan nama TGD shadow, None bila bukan cruise / dah ada
-	legacy_tgd."""
-	if not td.cruise_schedule or td.legacy_tgd:
-		return td.legacy_tgd or None
-
-	# Elak dubel: TGD sedia ada untuk (trip, tarikh, sailing) yang sama
-	# — cth backfill selepas TGD shadow dicipta secara berasingan.
-	existing = frappe.db.get_value(
-		"Trip Group Date",
-		{"trip": td.trip, "departure_date": td.departure_date,
-		 "cruise_schedule": td.cruise_schedule},
-		"name",
-	)
-	if existing:
-		return existing
-
-	tgd = frappe.get_doc({
-		"doctype": "Trip Group Date",
-		"naming_series": "RC.YY.##",
-		"trip": td.trip,
-		"trip_group_name": td.travel_date_name or td.name,
-		"departure_date": td.departure_date,
-		"return_date": td.return_date,
-		"sailing_start": td.sailing_start,
-		"sailing_end": td.sailing_end,
-		"ship_name": td.ship_name,
-		"ship_code": td.ship_code,
-		"embarkation_port": td.embarkation_port,
-		"disembarkation_port": td.disembarkation_port,
-		"cruise_schedule": td.cruise_schedule,
-		"days_before_closure": td.days_before_closure or 0,
-		"status": "Active",
-		"is_a_cruise_trip": 1,
-		# Kapasiti trip-level = UNLIMITED — penghad sebenar ialah kolam
-		# cabin_rates schedule (check_offer_capacity, FOR UPDATE). Elak
-		# gate overbooking TGD lama menghalang booking sah.
-		"max_participants": 0,
-	})
-	tgd.insert(ignore_permissions=True)
-	return tgd.name
+def _compute_travel_date_status(td) -> str:
+	"""Status operasional sasaran bagi SATU Travel Date ikut tarikh hari ini.
+	Cancelled kekal manual (dihormati oleh pemanggil)."""
+	today = getdate(nowdate())
+	departure = getdate(td.departure_date) if td.departure_date else None
+	ret = getdate(td.return_date) if td.return_date else departure
+	if departure and ret and today > ret:
+		return "Completed"
+	if departure and today >= departure:
+		return "Running"
+	return "Active"
 
 
-def backfill_shadow_tgds() -> dict:
-	"""Backfill satu kali (idempoten): cipta TGD shadow + tulis
-	legacy_tgd untuk SEMUA Travel Date cruise yang masih tiada anchor.
-	Pulangkan {checked, created, reused, skipped}."""
-	tds = frappe.get_all(
+def auto_update_travel_date_statuses(travel_date=None) -> int:
+	"""Scheduled job (cron 00:20 — menggantikan auto_update_trip_group_statuses):
+	kemas kini status operasional Travel Date ikut tarikh.
+	Active (akan datang) → Running (sedang berlangsung) → Completed (tamat).
+	Cancelled manual — dilangkau. Full/Closed TIDAK di sini: kapasiti dipintu
+	kolam cabin_rates schedule & Package Offer (job 00:40).
+	travel_date: nama tunggal (panggilan ad-hoc) — jika diberi, hanya itu
+	yang disemak. Pulangkan bilangan baris dikemas kini."""
+	filters = {"status": ["!=", "Cancelled"]}
+	if travel_date:
+		filters = {"name": travel_date, "status": ["!=", "Cancelled"]}
+	rows = frappe.get_all(
 		"Travel Date",
-		filters={"cruise_schedule": ["is", "set"]},
-		fields=["name", "trip", "departure_date", "return_date",
-				"sailing_start", "sailing_end", "ship_name", "ship_code",
-				"embarkation_port", "disembarkation_port",
-				"cruise_schedule", "days_before_closure", "legacy_tgd",
-				"travel_date_name"],
+		filters=filters,
+		fields=["name", "status", "departure_date", "return_date"],
 	)
-	out = {"checked": len(tds), "created": 0, "reused": 0, "skipped": 0}
-	for td in tds:
-		if td.legacy_tgd:
-			out["skipped"] += 1
-			continue
-		name = _ensure_shadow_tgd_values(td)
-		if name:
-			frappe.db.set_value("Travel Date", td.name, "legacy_tgd", name)
-			out["created"] += 1
-		else:
-			out["reused"] += 1
-	frappe.db.commit()
-	return out
+	updated = 0
+	for td in rows:
+		target = _compute_travel_date_status(td)
+		if target != td.status:
+			frappe.db.set_value("Travel Date", td.name, "status", target,
+								update_modified=False)
+			updated += 1
+	if updated:
+		frappe.db.commit()
+	return updated

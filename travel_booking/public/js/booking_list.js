@@ -22,7 +22,7 @@
 
    Guna:
      const list = TravelBookingBookingList.create($('#pane-saya'), {
-         trip_groups: ['TGD-001', 'TGD-002'],   // wajib — skop group date
+         travel_dates: ['TD-001', 'TD-002'],   // wajib — skop travel date
                                    // (kecuali all_scope — lihat bawah)
          all_scope: true,          // senarai FLAT semua booking (tanpa skop
                                    // group date — API get_all_bookings;
@@ -301,16 +301,16 @@ window.TravelBookingBookingList = (function () {
 				.map((o) => `<option value="${esc(o)}"></option>`).join(''));
 			return;
 		}
-		frappe.call({
+			frappe.call({
 			method: 'travel_booking.api.manage_trip_booking.get_booking_filter_values',
 			args: {
 				doctype: r.doctype,
 				fieldname: r.fieldname,
 				// Senarai flat (all_scope) — skop semua booking (all=1);
-				// skop group — trip_groups seperti biasa.
+				// skop group — travel_dates seperti biasa.
 				...(inst.opts.all_scope && !inst.st.group
 					? { all: 1 }
-					: { trip_groups: inst.st.group ? [inst.st.group] : inst.trip_groups }),
+					: { travel_dates: inst.st.group ? [inst.st.group] : inst.travel_dates }),
 				limit: 100,
 			},
 		}).then((res) => {
@@ -429,16 +429,16 @@ window.TravelBookingBookingList = (function () {
 		},
 		group: {
 			th: () => __('Group'),
-			val: (b) => b.trip_name || b.trip_date || '',
+			val: (b) => b.trip_name || b.travel_date || '',
 			td: (b) => {
-				// Senarai flat (all_scope) — trip name + sub ID group date
+				// Senarai flat (all_scope) — trip name + sub ID travel date
 				// (+ no. batch bila ada); skop group (trip_name tiada pada
 				// payload lama) — ID sahaja (paparan sedia ada tidak berubah).
 				if (b.trip_name) {
 					return `<div class="tblk-cell-main">${esc(b.trip_name)}</div>
-						${(b.trip_date || b.batch) ? `<div class="tblk-cell-sub">${esc(b.batch ? b.batch + ' · ' + (b.trip_date || '') : b.trip_date)}</div>` : ''}`;
+						${(b.travel_date || b.batch) ? `<div class="tblk-cell-sub">${esc(b.batch ? b.batch + ' · ' + (b.travel_date || '') : b.travel_date)}</div>` : ''}`;
 				}
-				return `<span class="text-muted">${esc(b.trip_date || '')}</span>`;
+				return `<span class="text-muted">${esc(b.travel_date || '')}</span>`;
 			},
 		},
 		status: {
@@ -715,21 +715,21 @@ window.TravelBookingBookingList = (function () {
 		// (session; kekal melalui opts.state yang dikongsi dengan page).
 		st.hide_cols = Array.isArray(st.hide_cols) ? st.hide_cols : [];
 
-		const trip_groups = opts.trip_groups || [];
-		// Kolum Group dipapar bila skop >1 group date ATAU senarai flat
+		const travel_dates = opts.travel_dates || [];
+		// Kolum Group dipapar bila skop >1 travel date ATAU senarai flat
 		// (all_scope — booking dari mana-mana trip, konteks trip perlu).
-		const multi = !!opts.all_scope || trip_groups.length > 1;
+		const multi = !!opts.all_scope || travel_dates.length > 1;
 		const compact = opts.columns === 'compact'
 			|| (Array.isArray(opts.columns) && opts.columns.includes('pax_info'));
 
 		const inst = {
-			opts, st, $root, trip_groups,
+			opts, st, $root, travel_dates,
 			data: null,
 			is_attached: () => $root.closest('body').length > 0,
 			load,
 			render,
 			// Argumen tapisan senarai — SAMA dengan yang dihantar load() ke
-			// server (tanpa skop trip_groups & limit). Dipakai page booking
+			// server (tanpa skop travel_dates & limit). Dipakai page booking
 			// order (travel-manager: tm_booking_view.js) supaya butang
 			// Prev/Next bergerak tepat ikut senarai yang DILIHAT user.
 			filter_args: () => ({
@@ -815,7 +815,7 @@ window.TravelBookingBookingList = (function () {
 			}
 			$root.html(`<div class="tblk-loading">${__('Loading bookings...')}</div>`);
 			// Skop data — senarai flat semua booking (all_scope →
-			// get_all_bookings, tanpa param trip_groups) ATAU skop
+			// get_all_bookings, tanpa param travel_dates) ATAU skop
 			// group/batch (get_group_bookings, corak asal).
 			const scoped = !opts.all_scope;
 			try {
@@ -824,7 +824,7 @@ window.TravelBookingBookingList = (function () {
 						+ (scoped ? 'get_group_bookings' : 'get_all_bookings'),
 					args: {
 						...(scoped
-							? { trip_groups: st.group ? [st.group] : trip_groups }
+							? { travel_dates: st.group ? [st.group] : travel_dates }
 							: {}),
 						status: st.status || null,
 						payment_status: st.payment || null,
@@ -894,8 +894,8 @@ window.TravelBookingBookingList = (function () {
 				const dlBase = '/api/method/travel_booking.api.manage_trip_booking.';
 				const dlQuery = opts.all_scope
 					? 'all=1'
-					: ((st.group ? [st.group] : trip_groups).length
-						? 'trip_groups=' + encodeURIComponent(JSON.stringify(st.group ? [st.group] : trip_groups))
+					: ((st.group ? [st.group] : travel_dates).length
+						? 'travel_dates=' + encodeURIComponent(JSON.stringify(st.group ? [st.group] : travel_dates))
 						: '');
 				const showDl = !!dlQuery;
 			// Kotak carian — PAKEJ STANDARD TravelBookingSearchBox (markup
@@ -1005,7 +1005,7 @@ window.TravelBookingBookingList = (function () {
 					</div>
 					<div class="tblk-bkcard-cust">${esc(b.customer_name)}</div>
 					<div class="tblk-bkcard-meta">
-						${b.pax} ${__('pax')} · ${b.rooms} ${__('rooms')}${multi && (b.trip_name || b.trip_date) ? ' · ' + esc(b.trip_name || b.trip_date) : ''}
+						${b.pax} ${__('pax')} · ${b.rooms} ${__('rooms')}${multi && (b.trip_name || b.travel_date) ? ' · ' + esc(b.trip_name || b.travel_date) : ''}
 					</div>
 					<div class="tblk-bkcard-meta ${(b.pending_docs || 0) > 0 ? 'text-ink-red-6' : ''}">
 						${__('Docs')} ${b.docs_verified || 0}/${b.docs_submitted || 0}
@@ -1182,7 +1182,7 @@ window.TravelBookingBookingList = (function () {
 						: '';
 					// Menu espresso DIRENDER DI LUAR .tblk-dl (es-menu di
 					// badan dokumen) — cari pautan ikut endpoint + dlQuery
-					// instance ini (dlQuery unik per skop trip_groups).
+					// instance ini (dlQuery unik per skop travel_dates).
 					const endpoints = ['download_bookings_excel?', 'download_bookings_csv?'];
 					document.querySelectorAll('a[href*="download_bookings_"]').forEach((a) => {
 						const href = a.getAttribute('href') || '';

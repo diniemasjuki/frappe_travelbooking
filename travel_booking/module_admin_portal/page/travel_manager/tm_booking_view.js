@@ -166,12 +166,12 @@
 		const crumbs = [
 			`<button type="button" class="mba-crumb mba-bkg-back-btn"
 				title="${esc(__('Back to {0}', [back.label]))}">← ${esc(back.label)}</button>`,
-			(p.group_batch && !isBack(p.group_batch)) ? `${sep}
-				<button type="button" class="mba-crumb mba-back-batch-btn" data-batch="${esc(p.group_batch)}"
-					title="${esc(__('Open batch detail'))}">${esc(p.group_batch)}</button>` : '',
-			(p.trip_date && !isBack(p.trip_date)) ? `${sep}
-				<button type="button" class="mba-crumb mba-back-group-btn" data-group="${esc(p.trip_date)}"
-					title="${esc(__('Open group detail'))}">${esc(p.trip_date)}</button>` : '',
+			(p.batch && !isBack(p.batch)) ? `${sep}
+				<button type="button" class="mba-crumb mba-back-batch-btn" data-batch="${esc(p.batch)}"
+					title="${esc(__('Open batch detail'))}">${esc(p.batch)}</button>` : '',
+			(p.travel_date && !isBack(p.travel_date)) ? `${sep}
+				<button type="button" class="mba-crumb mba-back-group-btn" data-group="${esc(p.travel_date)}"
+					title="${esc(__('Open group detail'))}">${esc(p.travel_date)}</button>` : '',
 			`${sep}<span class="mba-crumb mba-crumb--cur">${esc(p.booking_number || p.name)}</span>`,
 		].join('');
 
@@ -277,8 +277,8 @@
 			}
 			const args = { booking: name, scope: nav.scope || 'all', ...(nav.filters || {}) };
 			if (nav.scope === 'group') {
-				args.trip_groups = typeof nav.trip_groups === 'function'
-					? await nav.trip_groups() : nav.trip_groups;
+				args.travel_dates = typeof nav.travel_dates === 'function'
+					? await nav.travel_dates() : nav.travel_dates;
 			}
 			if (nav.scope === 'customer') args.customer = nav.customer;
 			paint(await bkg_api('manage_trip_booking.get_booking_neighbours', args));
@@ -552,11 +552,11 @@
 			: (p.trip
 				? `<a href="/app/trip/${esc(p.trip)}">${esc(p.trip_title || p.trip)}</a>`
 				: esc(p.trip_title || ''));
-		const groupCell = p.trip_date
-			? `<a href="/app/travel-manager/booking-group/group/${esc(p.trip_date)}"
-					title="${esc(__('Open group detail'))}">${p.group_batch
-						? esc(p.group_batch) + ' / ' + esc(p.trip_date)
-						: esc(p.trip_date)}</a>`
+		const groupCell = p.travel_date
+			? `<a href="/app/travel-manager/booking-group/group/${esc(p.travel_date)}"
+					title="${esc(__('Open group detail'))}">${p.batch
+						? esc(p.batch) + ' / ' + esc(p.travel_date)
+						: esc(p.travel_date)}</a>`
 			: '';
 		const sailLabel = (p.cruise_start || p.cruise_end)
 			? fmtDate(p.cruise_start) + (p.cruise_end && p.cruise_end !== p.cruise_start ? ' → ' + fmtDate(p.cruise_end) : '')
@@ -1105,8 +1105,8 @@
 					<span>${__('Departure Date')}</span>
 					<select class="form-control mba-resched-datesel" style="max-width:220px;font-size:12px;padding:3px 6px;">
 						${s.dates.map((d) => `
-							<option value="${esc(d.trip_group_date)}">
-								${esc(frappe.datetime.str_to_user(d.departure_date))} — ${esc(d.group_name || d.trip_group_date)}
+							<option value="${esc(d.travel_date)}">
+								${esc(frappe.datetime.str_to_user(d.departure_date))} — ${esc(d.travel_date_name || d.travel_date)}
 							</option>`).join('')}
 					</select>
 				</div>
@@ -1126,7 +1126,7 @@
 
 		const render_pkgs = () => {
 			const { tgd } = selected();
-			const d = (state.dates || []).find((x) => x.trip_group_date === tgd);
+			const d = (state.dates || []).find((x) => x.travel_date === tgd);
 			const $sel = dlg.$body.find('.mba-resched-pkgsel');
 			const $est = dlg.$body.find('.mba-resched-estimate');
 			const $btn = dlg.$body.find('.mba-resched-confirm');
@@ -1187,9 +1187,8 @@
 			const $opt = dlg.$body.find('.mba-resched-pkgsel option:selected');
 			api_edit('reschedule_booking', {
 				booking,
-				new_trip_group_date: tgd,
+				new_travel_date: tgd,
 				new_package_offer: pkg,
-				new_trip_package: $opt.data('pkg') || '',
 				reason,
 			}).then((r) => {
 				frappe.show_alert({
@@ -1956,10 +1955,10 @@
 		// Pintasan Rooming Board — route penuh group/batch booking ini
 		// (susun atur bilik diurus di papan, bukan di sini).
 		const p = S.cache[key]?.profile?.profile || {};
-		const boardBtn = p.trip_date
+		const boardBtn = p.travel_date
 			? `<button type="button" class="btn btn-secondary btn-sm mba-rb-open-bkg mba-toolbar-push"
-					data-group="${esc(p.group_batch ? p.group_batch : p.trip_date)}"
-					data-kind="${p.group_batch ? 'batch' : 'group'}">
+					data-group="${esc(p.batch ? p.batch : p.travel_date)}"
+					data-kind="${p.batch ? 'batch' : 'group'}">
 					${__('Rooming Board')}</button>` : '';
 
 		pane.html(bkg_section(__('Rooms'), rm.count ?? 0, `
@@ -2031,7 +2030,7 @@
 			</div>`).join('');
 
 		const adTable = `
-			<div class="mba-table-wrap">
+			<div class="mba-table-wrap card">
 				<table class="mba-table">
 					<thead><tr>
 						<th>${__('Addon No')}</th>
@@ -2045,7 +2044,7 @@
 					<tbody>${adRows.map((a) => `
 						<tr data-route="Booking Addon/${esc(a.name)}">
 							<td><div class="mba-cell-main">${esc(a.name)}</div></td>
-							<td>${esc(a.trip_package || '—')}</td>
+							<td>${esc(a.package_offer || a.travel_date || '—')}</td>
 							<td>${badge(a.status, ADDON_STATUS_COLORS[a.status])}</td>
 							<td>${badge(a.payment_status, PAYMENT_STATUS_COLORS[a.payment_status])}</td>
 							<td class="num">${a.item_count}</td>
@@ -2087,7 +2086,7 @@
 			</div>`).join('');
 
 		const flTable = `
-			<div class="mba-table-wrap">
+			<div class="mba-table-wrap card">
 				<table class="mba-table">
 					<thead><tr>
 						<th>${__('PNR')}</th>
@@ -2409,7 +2408,7 @@
 						<td>${c.is_reversal ? badge(__('Reversal'), 'red') : badge(__(c.status), COMMISSION_STATUS_COLORS[c.status] || 'gray')}</td>
 					</tr>`).join('');
 				commissionCard = bkg_section(__('Commission Received'), rows.length,
-					`<div class="mba-table-wrap">
+					`<div class="mba-table-wrap card">
 						<table class="mba-table">
 							<thead><tr>
 								<th>${__('Commission')}</th>

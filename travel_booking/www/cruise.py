@@ -35,11 +35,11 @@ def get_context(context):
     # 1. ALL cruise trips (cruise=1) ikut kronologi tarikh
     cruise_data = get_catalog_trips({"cruise": "1", "sort": "date", "currency": currency})
     all_cruises = cruise_data["trips"]
-    trip_group_dates = cruise_data["trip_group_dates"]
+    travel_dates = cruise_data["travel_dates"]
 
     # 1a. Seksyen listing trip ikut konfigurasi Travel Website → Trip
     #     Listing Sections (aktif, susun ikut Position Sequence).
-    cruise_groups = _configured_sections(all_cruises, trip_group_dates)
+    cruise_groups = _configured_sections(all_cruises, travel_dates)
 
     # 2. Popular destinations — hanya destinasi yang ada trip cruise aktif,
     # disusun ikut bilangan cruise. options.destinations juga tertapis ke
@@ -80,7 +80,7 @@ def get_context(context):
 
     # 4. Pass to template
     context.cruise_groups = cruise_groups
-    context.trip_group_dates = trip_group_dates  # rujukan (kad kategori bawa gds sendiri)
+    context.travel_dates = travel_dates  # rujukan (kad kategori bawa gds sendiri)
     context.ga_cruises = _unique_trips(cruise_groups)
     context.popular_destinations = popular_destinations
     context.options = options
@@ -131,7 +131,7 @@ def get_context(context):
     context.currency_options = cruise_data["currency_options"]
 
 
-def _configured_sections(all_cruises, trip_group_dates):
+def _configured_sections(all_cruises, travel_dates):
     """Seksyen listing trip homepage ikut konfigurasi Travel Website →
     cruise_trip_sections (child Website Trip Listing Section; aktif
     sahaja, susun ikut sort_order — _active_rows di website_config).
@@ -166,7 +166,7 @@ def _configured_sections(all_cruises, trip_group_dates):
         cards = []
         for t in all_cruises:
             gds = [
-                g for g in (trip_group_dates.get(t.name) or [])
+                g for g in (travel_dates.get(t.name) or [])
                 if (g.get("trip_category") or "") == cat
             ]
             if gds:
@@ -220,10 +220,12 @@ def _get_popular_destinations():
                    dp.destination_image AS image,
                    COUNT(DISTINCT t.name) AS cruise_count
             FROM `tabTrip Destination Point` dp
-            JOIN `tabTrip Destination Point Select` sel
-              ON sel.select_destination_point = dp.name
-            JOIN `tabTrip` t ON t.name = sel.parent
-            WHERE t.status = 'Active'
+            JOIN `tabTrip Itinerary` it ON it.destination_point = dp.name
+            JOIN `tabTrip` t ON t.name = it.parent
+            WHERE it.parenttype = 'Trip'
+              AND it.destination_point IS NOT NULL
+              AND it.destination_point != ''
+              AND t.status = 'Active'
               AND t.is_a_cruise_trip = 1
             GROUP BY dp.name, dp.destination_name,
                      dp.destination_country, dp.destination_image

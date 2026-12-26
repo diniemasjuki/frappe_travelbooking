@@ -20,33 +20,8 @@ def _require_product_admin():
 	_check_command_center_roles(TRIP_COMMAND_CENTER_ROLES, "Package Management")
 
 
-@frappe.whitelist()
-def generate_offer_from_template(package: str, travel_date: str = None) -> dict:
-	"""Cipta Package Offer baharu daripada templat pakej (harga disalin,
-	inventori kosong — staf isi allotment). Offer tercipta status Draft;
-	Active perlu kelulusan Tour Manager (workflow).
-
-	Hierarki ERD: offer WAJIB anak kepada satu Travel Date — tarikh/
-	sailing/ship/schedule diambil daripadanya (satu sumber kebenaran).
-	Mod `departure_date` terus dibuang (Stage 2, Nov 2026) — ia menjanakan
-	offer stray tanpa induk; guna add_offer_to_date
-	untuk pendaftaran offer pada tarikh.
-
-	Note: kerana nama offer berjujukan, JANGAN dedahkan nama ini ke URL awam
-	— guna public_slug (pelajaran audit F9).
-	"""
-	_require_product_admin()
-	from travel_booking.utils.offer_factory import create_offer
-
-	if not travel_date:
-		frappe.throw(_(
-			"Travel Date is required — offer mesti anak kepada satu tarikh "
-			"(hierarki Trip >> Travel Date >> Package Offer)."))
-	if not frappe.db.exists("Travel Date", travel_date):
-		frappe.throw(_("Travel Date {0} not found.").format(travel_date))
-
-	offer_name = create_offer(package, {"travel_date": travel_date})
-	return {"status": "ok", "offer": offer_name}
+# [pembersihan] generate_offer_from_template dibuang bersama doctype
+# Travel Package — ciptaan offer kini melalui add_offer_to_date sahaja.
 
 
 @frappe.whitelist()
@@ -92,13 +67,13 @@ def _trip_delete_block_reason(trip: str) -> str | None:
 	if not frappe.db.exists("Trip", trip):
 		return _("Trip {0} not found.").format(trip)
 
-	# Guard 1: booking aktif (semua saluran rujukan) — [Nov 2026 — PURGE
-	# Travel Package] booking rujuk trip_date (legacy TGD) / package_offer.
+	# Guard 1: booking aktif (semua saluran rujukan) — anchor Travel Date
+	# (cutover F5) + package_offer.
 	booked = frappe.db.sql("""
 		SELECT DISTINCT b.name FROM `tabBooking` b
 		WHERE b.status NOT IN ('Cancelled', 'Abandoned')
 		  AND (
-		    b.trip_date IN (SELECT name FROM `tabTrip Group Date` WHERE trip = %(trip)s)
+		    b.travel_date IN (SELECT name FROM `tabTravel Date` WHERE trip = %(trip)s)
 		    OR b.package_offer IN (
 		        SELECT o.name FROM `tabPackage Offer` o
 		        JOIN `tabTravel Date` td ON td.name = o.travel_date
@@ -139,10 +114,11 @@ def _delete_trip_chain(trip: str) -> dict:
 	if td_names:
 		offer_names = frappe.get_all("Package Offer",
 			filters={"travel_date": ["in", td_names]}, pluck="name")
-	fa_names = frappe.get_all("Flight Arrangement",
-		filters={"trip": trip}, pluck="name")
 
-	deleted = {"travel_dates": 0, "offers": 0, "flight_arrangements": 0}
+	# [BUANG Dec 2026 — v76] Flight Arrangement digugur (doctype & table
+	# tiada lagi) — block padaman lama menyebabkan delete_trip crash.
+
+	deleted = {"travel_dates": 0, "offers": 0}
 	for name in offer_names:
 		frappe.delete_doc("Package Offer", name,
 						  ignore_permissions=True, force=True)
@@ -151,10 +127,6 @@ def _delete_trip_chain(trip: str) -> dict:
 		frappe.delete_doc("Travel Date", name,
 						  ignore_permissions=True, force=True)
 		deleted["travel_dates"] += 1
-	for name in fa_names:
-		frappe.delete_doc("Flight Arrangement", name,
-						  ignore_permissions=True, force=True)
-		deleted["flight_arrangements"] += 1
 	frappe.delete_doc("Trip", trip, ignore_permissions=True, force=True)
 	return deleted
 
@@ -285,13 +257,8 @@ def delete_package_offer(offer: str) -> dict:
 	return {"status": "ok", "offer": offer}
 
 
-@frappe.whitelist()
-def cross_check_structure(limit: int = 500) -> dict:
-	"""Cross-check struktur baharu vs sumber lama (harga/allotment/sold)
-	melalui provenance legacy_* — bukti migrasi tak drift (F3)."""
-	_require_product_admin()
-	from travel_booking.utils.product_readiness import cross_check_legacy
-	return cross_check_legacy(cint(limit) or 500)
+# [pembersihan] cross_check_structure dibuang — provenance legacy_*
+# (legacy_trip_package) telah dihapuskan; tiada apa untuk dibandingkan.
 
 
 # ══════════════════════════════════════════════
@@ -904,14 +871,12 @@ def _date_booking_scope(travel_date: str) -> list:
 	"""Nama rujukan tarikh untuk skop Booking/Reservation — dikongsi
 	get_date_bookings & get_date_travellers.
 
-	Pemetaan struktur (cutover F4/F5): Booking.trip_date & Booking
-	Reservation.date_selection memegang nama Trip Group Date LEGASI;
-	Travel Date baharu dipetakan melalui legacy_tgd (booking_engine.py —
-	"NORMALISASI trip_group_date kepada anchor warisan"). Booking yang
-	ditulis terus ke nama Travel Date turut disertakan (mudah alih masa
-	depan). Return list unik — kosong bila tarikh tiada rujukan."""
-	legacy = frappe.db.get_value("Travel Date", travel_date, "legacy_tgd") or ""
-	return [s for s in {legacy, travel_date} if s]
+	Cutover F5: anchor tunggal = nama Travel Date itu sendiri (Booking.
+	travel_date / Booking Reservation.travel_date). Return list — kosong
+	bila tarikh tiada/wujud."""
+	if travel_date and frappe.db.exists("Travel Date", travel_date):
+		return [travel_date]
+	return []
 
 
 @frappe.whitelist()
@@ -967,10 +932,10 @@ def get_date_bookings(travel_date: str) -> list:
 		               ON reg6.sales_order = so6.name AND reg6.parenttype = 'Booking'
 		           WHERE reg6.parent = b.name AND so6.docstatus = 1), 0), 2)
 		           AS balance
-		FROM `tabBooking` b
-		LEFT JOIN `tabCustomer` c ON c.name = b.customer
-		WHERE b.trip_date IN %(scope)s
-		ORDER BY b.creation DESC
+	FROM `tabBooking` b
+	LEFT JOIN `tabCustomer` c ON c.name = b.customer
+	WHERE b.travel_date IN %(scope)s
+	ORDER BY b.creation DESC
 	""", {"scope": scope, "def_cur": def_cur}, as_dict=True)
 
 
@@ -1014,7 +979,7 @@ def get_date_travellers(travel_date: str) -> list:
 		FROM `tabBooking Reservation` br
 		INNER JOIN `tabBooking` b ON b.name = br.booking
 		LEFT JOIN `tabTraveller` t ON t.name = br.traveller
-		WHERE (b.trip_date IN %(scope)s OR br.date_selection IN %(scope)s)
+		WHERE (b.travel_date IN %(scope)s OR br.travel_date IN %(scope)s)
 		  AND br.status != 'Cancelled'
 		  AND b.status NOT IN %(excl)s
 		ORDER BY b.booking_number, br.guest_sequence, br.name
@@ -1403,7 +1368,7 @@ def add_offer_to_date(travel_date: str, values: str) -> dict:
 	from travel_booking.utils.offer_factory import create_offer
 	if not frappe.db.exists("Travel Date", travel_date):
 		frappe.throw(_("Travel Date not found."), frappe.DoesNotExistError)
-	offer_name = create_offer(None, {
+	offer_name = create_offer({
 		"travel_date": travel_date,
 		"offer_name": (data.get("offer_name") or "").strip(),
 		"currency": (data.get("currency") or "").strip(),
@@ -1800,7 +1765,7 @@ def bulk_delete_trips(trips: "list | str" = None) -> dict:
 		frappe.throw(_("No trips selected"))
 
 	deleted, skipped, failed = [], [], []
-	totals = {"travel_dates": 0, "offers": 0, "flight_arrangements": 0}
+	totals = {"travel_dates": 0, "offers": 0}
 	for name in names:
 		reason = _trip_delete_block_reason(name)
 		if reason:

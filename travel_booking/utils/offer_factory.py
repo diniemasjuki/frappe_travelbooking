@@ -1,16 +1,15 @@
 # travel_booking/utils/offer_factory.py
 #
-# Faktori Package Offer (F2) — SATU laluan penciptaan offer daripada
-# Travel Package (salin matriks harga daripada templat + jana baris
-# inventori daripada paksi ber-sifat "inventory").
+# Faktori Package Offer (F2) — penciptaan offer MOD OFFER (Nov 2026,
+# Travel Package dibuang): offer identiti sendiri di bawah satu Travel
+# Date (satu sumber kebenaran tarikh/sailing/ship/port).
 #
 # Diguna oleh:
-#   - patch v40 (migrasi TGD → offer, dengan seed allotment/sold)
-#   - api/package_admin.generate_offer_from_template (offer baharu oleh staf)
+#   - api/package_admin.add_offer_to_date (offer baharu oleh staf)
+#   - patch v40 (sejarah migrasi — laluan lama telah dibuang)
 #
 # Prinsip: offer TIDAK meniru data ops (jadual kapal/penerbangan dirujuk);
-# yang disalin hanyalah TEMPLET HARGA + INVENTORI (kerana itu berubah
-# per-keberangkatan).
+# harga diisi melalui Price Matrix, kapasiti melalui kolam schedule.
 
 import frappe
 
@@ -93,7 +92,6 @@ def _create_offer_standalone(values: dict) -> str:
 	data = {
 		"doctype": "Package Offer",
 		"naming_series": "OFF-.YYYY.-.####",
-		"package": None,
 		"offer_name": values["offer_name"],
 		"currency": values["currency"],
 		"travel_date": td.name,
@@ -114,71 +112,26 @@ def _create_offer_standalone(values: dict) -> str:
 	return offer.name
 
 
-def create_offer(package: str, values: dict, inventory_seeds: dict = None) -> str:
-	"""Cipta Package Offer daripada Travel Package.
+def create_offer(values: dict) -> str:
+	"""Cipta Package Offer (mod OFFER — Nov 2026, Travel Package dibuang).
 
-	:param package: nama Travel Package
-	:param values: medan offer. Dua mod:
-	    - MOD TRAVEL DATE (hierarki ERD, diutamakan): hantar `travel_date`
-	      (nama Travel Date) — tarikh/sailing/ship/port/cruise_schedule
-	      diambil DARIPADA Travel Date (satu sumber kebenaran; nilai lain
-	      dalam values untuk medan tersebut diabaikan).
-	    - MOD LEGACY: hantar `departure_date` terus (patch v40 / laluan
-	      lama) — kelakuan asal tidak berubah.
-	    status_editorial/status_operational boleh dihantar; default
-	    Draft/Scheduled.
-	:param inventory_seeds: TIDAK DIGUNAKAN lagi (Nov 2026 — medan
-	    inventori per-variant ditanggalkan; kekal untuk keserasian panggilan
-	    patch migrasi v40).
+	Offer identiti sendiri — `offer_name` + `currency` dihantar pemanggil;
+	`travel_date` (nama Travel Date) WAJIB — tarikh/sailing/ship/port/
+	cruise_schedule diambil DARIPADA Travel Date (satu sumber kebenaran;
+	nilai lain dalam values untuk medan tersebut diabaikan). Komponen
+	disalin daripada Trip.default_components; HARGA diisi melalui Price
+	Matrix (import schedule rates).
+
+	status_editorial/status_operational boleh dihantar; default
+	Draft/Scheduled.
+
 	:return: nama offer yang dicipta
 	"""
 	values = dict(values or {})
-	if not package and values.get("travel_date"):
-		# MOD OFFER (Nov 2026 — Travel Package deprecated): offer identiti
-		# sendiri — nama + currency dihantar pemanggil; komponen disalin
-		# daripada Trip.default_components; HARGA diisi melalui Price
-		# Matrix (import schedule rates).
-		return _create_offer_standalone(values)
-
-	pkg = frappe.get_doc("Travel Package", package)
-	data = {
-		"doctype": "Package Offer",
-		"naming_series": "OFF-.YYYY.-.####",
-		"package": pkg.name,
-	}
-	if values.get("travel_date"):
-		td = frappe.db.get_value(
-			"Travel Date", values["travel_date"],
-			["name", "trip", "departure_date", "return_date",
-			 "sailing_start", "sailing_end", "ship_name", "ship_code",
-			 "embarkation_port", "disembarkation_port",
-			 "cruise_schedule", "days_before_closure"], as_dict=True)
-		if not td:
-			frappe.throw(
-				"Travel Date {} not found.".format(values["travel_date"]))
-		# Tarikh & sailing HANYA daripada Travel Date — buang sebarang
-		# nilai bertindih yang dihantar pemanggil (elak drift).
-		for f in ("departure_date", "return_date", "sailing_start",
-				  "sailing_end", "ship_name", "ship_code",
-				  "embarkation_port", "disembarkation_port",
-				  "cruise_schedule", "days_before_closure"):
-			values.pop(f, None)
-			if td.get(f) is not None:
-				values[f] = td.get(f)
-	data.update(values)
-	offer = frappe.get_doc(data)
-
-	# [BUANG Nov 2026] salinan matriks harga templat → Offer Price DAN
-	# janaan inventori per-variant — kedua-dua medan ditanggalkan daripada
-	# Package Offer. Harga = Price Matrix (import schedule rates); kapasiti
-	# = Sailing Inventory (cruise) / max_pax (darat).
-
-	# [BUANG Nov 2026] stamping komponen (Offer Component) — field
-	# ditanggalkan; komponen aktif dibaca terus daripada
-	# Trip.default_components.
-
-	offer.insert(ignore_permissions=True, ignore_links=True)
-	return offer.name
+	if not values.get("travel_date"):
+		frappe.throw("travel_date is required — offer mesti anak kepada "
+			"satu tarikh (hierarki Trip >> Travel Date >> Package Offer).")
+	return _create_offer_standalone(values)
 
 
 def seeds_from_allotment(pkg, old_package_name: str) -> dict:
@@ -218,16 +171,16 @@ def seeds_from_allotment(pkg, old_package_name: str) -> dict:
 	return seeds
 
 
-def sold_from_reservations(tgd_name: str, old_package_name: str = None) -> dict:
-	"""Sold per cabin UNTUK SATU keberangkatan (TGD lama) — kiraan KABIN
-	(reservasi tak-cancelled melalui Booking.trip_date, dikumpul ikut
+def sold_from_reservations(travel_date_name: str, old_package_name: str = None) -> dict:
+	"""Sold per cabin UNTUK SATU keberangkatan (Travel Date) — kiraan KABIN
+	(reservasi tak-cancelled melalui Booking.travel_date, dikumpul ikut
 	room_id — tetamu berkongsi kabin tidak di-kira berasingan).
 
 	FILTER PENTING (bug v40 #1): reservasi MILIK SATU pakej — tanpa filter
-	`b.trip_package`, pakej FC dan CO yang sama-sama pilih TGD akan
+	`b.trip_package`, pakej FC dan CO yang sama-sama pilih tarikh akan
 	DUPLICAT-KIRA reservasi yang sama pada dua offer berbeza.
 	Kembalikan {category_docname: n}."""
-	values = {"tgd": tgd_name}
+	values = {"td": travel_date_name}
 	package_filter = ""
 	if old_package_name:
 		values["pkg"] = old_package_name
@@ -238,7 +191,7 @@ def sold_from_reservations(tgd_name: str, old_package_name: str = None) -> dict:
 		       COUNT(DISTINCT COALESCE(NULLIF(br.room_id, ''), br.name)) AS n
 		FROM `tabBooking Reservation` br
 		INNER JOIN `tabBooking` b ON b.name = br.booking
-		WHERE b.trip_date = %(tgd)s
+		WHERE b.travel_date = %(td)s
 		  {package_filter}
 		  AND br.status != 'Cancelled'
 		  AND br.room_category IS NOT NULL AND br.room_category != ''
@@ -251,43 +204,12 @@ def sold_from_reservations(tgd_name: str, old_package_name: str = None) -> dict:
 
 
 # ══════════════════════════════════════════════
-# F5 — aliran tulis booking ke struktur baharu (flag use_package_offers)
+# F5 — aliran tulis booking ke struktur baharu
 # ══════════════════════════════════════════════
 
-def resolve_legacy_from_offer(offer_name: str, travel_package_name: str):
-	"""Offer baharu → NAMA WARISAN (TGD + Trip Package lama) melalui
-	provenance. Bila flag ON, confirm_booking delegate ke SELURUH aliran
-	lama guna nama-nama ni — kapasiti/harga/SO/perakaunan tak tersentuh.
-	Throw jelas kalau provenance belum lengkap (pakej/offer luar skrip
-	migrasi v39/v40)."""
-	offer = frappe.db.get_value(
-		"Package Offer", offer_name,
-		["legacy_tgd", "legacy_trip_package", "package", "currency"],
-		as_dict=True,
-	)
-	if not offer:
-		frappe.throw(f"Offer {offer_name} not found.", frappe.DoesNotExistError)
-	# RELAXED (Nov 2026 — Travel Package deprecated penuh): offer dengan
-	# identiti sendiri (currency) berjalan OFFER-MODE — pricing dari
-	# Offer Price, trip_package TIDAK diperlukan. legacy_tgd kekal wajib
-	# (TGD masih sumber tarikh/ops aliran legacy). Offer warisan (tanpa
-	# currency) kekal mewajibkan provenance penuh.
-	if offer.currency:
-		if not offer.legacy_tgd:
-			frappe.throw(
-				"Offer {0} tiada provenance TGD (legacy_tgd kosong) — "
-				"tarikh operasi tidak dapat diselesaikan.".format(offer_name))
-		return offer.legacy_tgd, None
-	pkg_legacy = frappe.db.get_value(
-		"Travel Package", travel_package_name, "legacy_trip_package"
-	)
-	if not offer.legacy_tgd or not pkg_legacy:
-		frappe.throw(
-			"Provenance legacy belum lengkap untuk offer warisan ini "
-			"(legacy_tgd / legacy_trip_package kosong, dan currency "
-			"tiada). Flag use_package_offers tidak boleh digunakan."
-		)
-	return offer.legacy_tgd, pkg_legacy
+# [BUANG Nov 2026 — cutover F5] resolve_legacy_from_offer() — offer kini
+# anchor terus ke Travel Date (confirm_booking); tiada resolusi nama
+# warisan TGD/Trip Package.
 
 
 def _selection_needs(selections) -> dict:

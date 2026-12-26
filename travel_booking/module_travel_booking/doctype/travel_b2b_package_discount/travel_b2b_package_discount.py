@@ -15,7 +15,7 @@ class TravelB2BPackageDiscount(Document):
 		from frappe.types import DF
 
 		discount_percent: DF.Percent
-		trip_package: DF.Link
+		package_offer: DF.Link
 	# end: auto-generated types
 
 	_DOCTYPE_NAME = "Travel B2B Package Discount"
@@ -26,9 +26,9 @@ class TravelB2BPackageDiscount(Document):
 		dup = frappe.db.exists(
 			"Travel B2B Package Discount",
 			{"parent": self.parent, "parenttype": "Travel B2B Partner",
-			 "trip_package": self.trip_package, "name": ["!=", self.name]},
+			 "package_offer": self.package_offer, "name": ["!=", self.name]},
 		)
 		if dup:
 			frappe.throw(
-				"Trip Package '{0}' already has a discount row for this partner.".format(self.trip_package)
+				"Package Offer '{0}' already has a discount row for this partner.".format(self.package_offer)
 			)

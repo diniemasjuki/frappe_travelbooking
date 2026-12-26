@@ -20,7 +20,9 @@ class Trip(Document):
 		from travel_booking.module_travel_booking.doctype.trip_feature.trip_feature import TripFeature
 		from travel_booking.module_travel_booking.doctype.trip_highlight.trip_highlight import TripHighlight
 		from travel_booking.module_travel_booking.doctype.trip_itinerary.trip_itinerary import TripItinerary
+		from travel_booking.module_trip_management.doctype.package_component.package_component import PackageComponent
 
+		default_components: DF.Table[PackageComponent]
 		description: DF.TextEditor | None
 		facilities: DF.Table[TripFacility]
 		faqs: DF.Table[TripFAQ]
@@ -68,11 +70,10 @@ class Trip(Document):
 		#  - content layer (gallery, highlights, features incl/excl, faqs,
 		#    facilities, map, related tours) dibaca terus dari child tables +
 		#    dokumen + tabFile (attachment gallery).
-		# Medan dokumen (description, itinerary, trip_organizer,
-		# trip_categories) dah masuk context via as_dict().
+		# Medan dokumen (description, itinerary, trip_organizer) dah masuk
+		# context via as_dict().
 		import json
 
-		from travel_booking.utils.flags import use_package_offers
 		from travel_booking.utils.trip_catalog import get_trip_detail
 		from travel_booking.www.trips import _get_currency_filter
 
@@ -83,11 +84,6 @@ class Trip(Document):
 		d = get_trip_detail(self.name, currency=currency)
 		group_dates_raw = d["group_dates"]
 		is_cruise = d["is_cruise"]
-
-		# F5 dwi-baca — flag struktur baharu disuntik ke rcDetailData
-		# supaya trip_detail.js tahu bila perlu hantar package_offer ke
-		# get_booking_details / cart Book Now.
-		context.use_package_offers = 1 if use_package_offers() else 0
 
 		# Kategori tarikh DEFAULT trip cruise (Travel Website → tab Cruise →
 		# Cruise Booking) — tanpa ?date=, page pra-pilih tarikh TERDEKAT
@@ -104,7 +100,7 @@ class Trip(Document):
 		# Peta departure date → SEMUA TGD (pré-dedupe) — untuk union pakej
 		# ikut tarikh berlepas di trip_detail.js + resolusi TGD (pakej +
 		# tarikh) semasa Book Now (termasuk popup bila ada >1 departure date).
-		context.departure_tgds = d.get("departure_tgds") or {}
+		context.departure_travel_dates = d.get("departure_travel_dates") or {}
 		context.starting_from_price = d["starting_from_price"]
 		# Travel Price Rule — harga asal (untuk strikethrough) + label promosi
 		# bila harga "from" yang menang betul-betul diskaun.
@@ -134,7 +130,7 @@ class Trip(Document):
 		# jinja ({{ get_company_symbol() }}) di template.
 		context.group_dates_json = json.dumps(context.group_dates)
 		context.trip_packages_json = json.dumps(d["trip_packages"])
-		context.departure_tgds_json = json.dumps(context.departure_tgds)
+		context.departure_travel_dates_json = json.dumps(context.departure_travel_dates)
 		context.trip_image = self.trip_image or "/assets/travel_booking/img/defaultaroya.jpg"
 		# Organizer (Link -> Trip Organizer): papar nama + logo, bukan ID.
 		context.organizer_name = (
@@ -174,11 +170,12 @@ class Trip(Document):
 		# #rcItinList mengisinya bila tarikh dipilih).
 		context.has_itinerary_override = 0
 		context.show_itinerary_section = 0
-		if context.use_package_offers:
-			context.has_itinerary_override = 1 if has_active_itinerary_override(
-				self.name) else 0
-			if not itin_rows and context.has_itinerary_override:
-				context.show_itinerary_section = 1
+		# Struktur baharu ialah satu-satunya laluan (cutover F5) — override
+		# itinerary Travel Date sentiasa aktif bila wujud.
+		context.has_itinerary_override = 1 if has_active_itinerary_override(
+			self.name) else 0
+		if not itin_rows and context.has_itinerary_override:
+			context.show_itinerary_section = 1
 
 		# Gallery: cover (trip_image) + attachment gallery (tabFile, awam
 		# sahaja — is_private=0). Jadi slider hero di template; kalau kosong
@@ -237,14 +234,14 @@ class Trip(Document):
 			for r in (self.facilities or [])
 		]
 
-		# Travel styles: reuse field sedia ada — tag cruise + item group.
+		# Travel styles: reuse field sedia ada — tag cruise + kategori
+		# [pembersihan] Trip.trip_categories dibuang — kategori daripada
+		# Travel Date.trip_category (tarikh aktif trip ini).
 		styles = []
 		if self.is_a_cruise_trip:
 			styles.append({"name": "Cruise"})
-		# FIXED: guna getattr — field trip_categories mungkin tiada dalam schema lama
-		trip_cat = getattr(self, 'trip_categories', None)
-		if trip_cat:
-			styles.append({"name": trip_cat})
+		for cat in self._trip_category_names():
+			styles.append({"name": cat})
 		context.travel_styles = styles
 
 		# Related tours — sama trip_categories, isi dgn trip lain jika kurang.
@@ -302,28 +299,52 @@ class Trip(Document):
 		context.no_cache = 1
 		context.active_nav = "trips"
 
+	def _trip_category_names(self) -> list:
+		"""Nama Trip Category aktif trip ini — daripada Travel Date
+		.trip_category [pembersihan: Trip.trip_categories dibuang]."""
+		cat_docs = [d.trip_category for d in frappe.get_all(
+			"Travel Date",
+			filters={"trip": self.name, "status_editorial": "Active"},
+			fields=["trip_category"],
+		) if d.trip_category]
+		if not cat_docs:
+			return []
+		return sorted({
+			c.category_name or c.name
+			for c in frappe.get_all("Trip Category",
+				filters={"name": ["in", list(set(cat_docs))]},
+				fields=["name", "category_name"])
+		})
+
 	def _related_tours(self, limit=3, currency=None):
 		"""Return list of related trip dicts with complete card data."""
-		# FIXED: guna getattr — field trip_categories mungkin tiada dalam schema lama
-		cat = getattr(self, 'trip_categories', None)
+		cats = self._trip_category_names()
 		# Saring ikut jenis trip — cruise cuma cadang cruise, tour cuma cadang tour.
 		cruise = 1 if self.is_a_cruise_trip else 0
 		rows: list = []
 
-		# 1. Main query - same category + same cruise type
-		if cat:
+		# 1. Main query - same category + same cruise type [pembersihan:
+		# padanan kategori melalui Travel Date.trip_category — kolom
+		# Trip.trip_categories telah dibuang].
+		if cats:
 			rows = frappe.db.sql(
 				"""
-				SELECT t.name, t.trip_name, t.route, t.trip_image, t.is_a_cruise_trip,
-				       t.trip_categories
+				SELECT t.name, t.trip_name, t.route, t.trip_image, t.is_a_cruise_trip
 				FROM `tabTrip` t
 				WHERE t.name != %(me)s AND t.status='Active' AND t.published=1
-				  AND t.trip_categories = %(cat)s
 				  AND t.is_a_cruise_trip = %(cruise)s
+				  AND EXISTS (
+				    SELECT 1
+				    FROM `tabTravel Date` td
+				    JOIN `tabTrip Category` tc ON tc.name = td.trip_category
+				    WHERE td.trip = t.name
+				      AND td.status_editorial = 'Active'
+				      AND tc.category_name IN %(cats)s
+				  )
 				ORDER BY t.trip_name
 				LIMIT {lim}
 				""".format(lim=int(limit)),
-				{"me": self.name, "cat": cat, "cruise": cruise},
+				{"me": self.name, "cats": cats, "cruise": cruise},
 				as_dict=True,
 			)
 
@@ -333,8 +354,7 @@ class Trip(Document):
 			rest = limit - len(rows)
 			more = frappe.db.sql(
 				"""
-				SELECT t.name, t.trip_name, t.route, t.trip_image, t.is_a_cruise_trip,
-				       t.trip_categories
+				SELECT t.name, t.trip_name, t.route, t.trip_image, t.is_a_cruise_trip
 				FROM `tabTrip` t
 				WHERE t.name NOT IN %(ex)s AND t.status='Active' AND t.published=1
 				  AND t.is_a_cruise_trip = %(cruise)s
@@ -362,29 +382,33 @@ class Trip(Document):
 					(r.name,), as_dict=True
 				) or []
 
-			# 4. Price + Group Date data. Harga "from" ditapis ikut currency
-			# listing aktif (pola sama _add_starting_price di trip_catalog —
-			# tanpa tapisan ini MIN bercampur-campur currency). Trip tanpa
-			# pakej dalam currency itu → starting_from_price None → kad
-			# papar "On Request".
-			if rows:
-				price_cond = "AND tp.currency = %(cur)s" if currency else ""
-				price_map = {
-					r["trip"]: r["mn"]
-					for r in frappe.db.sql(
-						"""
-						SELECT tp.trip_link AS trip, MIN(pr.price_adult) AS mn
-						FROM `tabTrip Package` tp
-						JOIN `tabTrip Package Price` pr ON pr.parent = tp.name
-						WHERE tp.trip_link IN %(names)s AND tp.status='Active' {price_cond}
-						GROUP BY tp.trip_link
-						""".format(price_cond=price_cond),
-						{"names": [r.name for r in rows], "cur": currency},
-						as_dict=True,
-					)
-				}
+				# 4. Price + Group Date data. Harga "from" ditapis ikut currency
+				# listing aktif (pola sama _add_starting_price_from_offers di
+				# new_catalog — tanpa tapisan ini MIN bercampur-campur
+				# currency). Trip tanpa pakej dalam currency itu →
+				# starting_from_price None → kad papar "On Request".
+				if rows:
+					price_cond = "AND po.currency = %(cur)s" if currency else ""
+					price_map = {
+						r["trip"]: r["mn"]
+						for r in frappe.db.sql(
+							"""
+							SELECT po.trip AS trip, MIN(pr.price_adult) AS mn
+							FROM `tabPackage Offer` po
+							JOIN `tabTrip Package Price` pr
+							  ON pr.parent = po.name
+							 AND pr.parenttype = 'Package Offer'
+							 AND pr.parentfield = 'price_matrix'
+							WHERE po.trip IN %(names)s {price_cond}
+							GROUP BY po.trip
+							""".format(price_cond=price_cond),
+							{"names": [r.name for r in rows], "cur": currency},
+							as_dict=True,
+						)
+					}
 
-				# First group_date per trip
+				# First travel_date per trip (tarikh hadapan sahaja — pola
+				# katalog: Travel Date aktif + departure hadapan).
 				gd_map = {}
 				if rows:
 					trips_tuple = tuple([r.name for r in rows])
@@ -392,12 +416,13 @@ class Trip(Document):
 					gd_rows = frappe.db.sql(
 						f"""
 					SELECT name, trip, total_days, total_nights, departure_date,
-					       sailing_start, max_participants, is_cruise_only
-						FROM `tabTrip Group Date`
+					       sailing_start, is_cruise_only
+						FROM `tabTravel Date`
 						WHERE trip IN ({in_clause})
-						  AND status='Active'
+						  AND status_editorial='Active'
+						  AND departure_date >= CURDATE()
 						ORDER BY trip, COALESCE(sailing_start, departure_date) ASC,
-						         is_cruise_only DESC, departure_date ASC
+							     is_cruise_only DESC, departure_date ASC
 						""",
 						trips_tuple,
 						as_dict=True
@@ -455,21 +480,19 @@ class Trip(Document):
 		"""Propagate trip_name & package_title ke semua linked doctypes apabila berubah."""
 		if self.has_value_changed("trip_name"):
 			self._propagate_trip_name()
-			self._propagate_package_title()
 
 	def _propagate_trip_name(self):
 		"""Push trip_name terkini ke semua rekod yang link ke Trip ini.
 
 		Linked doctypes:
-		- Trip Package       (link: trip_link)
-		- Trip Group Date    (link: trip)
+		- Travel Date        (link: trip — medan trip_name fetch)
 		- [BUANG Nov 2026] Trip Cruise Schedule — schedule tidak lagi
 		  link Trip; identitinya kini Trip Name by Cruise Company.
+		- [BUANG cutover F5] Trip Package & dokumen tarikh lama dipadam.
 		"""
 		new_name = self.trip_name
 		linked = [
-			("Trip Package", "trip_link"),
-			("Trip Group Date", "trip"),
+			("Travel Date", "trip"),
 		]
 
 		for doctype, link_field in linked:
@@ -486,52 +509,6 @@ class Trip(Document):
 					f"Trip: Failed to propagate trip_name to {doctype} for {self.name}",
 				)
 
-	def _propagate_package_title(self):
-		"""Regenerate package_title untuk semua Trip Package yang link ke Trip ini.
-
-		package_title format: "{trip_name} : {package_type} : {airport_or_currency}"
-		Dipanggil bila trip_name berubah supaya package_title sentiasa sync.
-		"""
-		new_trip_name = self.trip_name
-
-		try:
-			# Dapatkan semua Trip Package yang link ke Trip ini
-			packages = frappe.db.sql(
-				"""SELECT name, package_type, airport_form, currency
-				   FROM `tabTrip Package`
-				   WHERE trip_link = %s""",
-				(self.name,),
-				as_dict=True,
-			)
-
-			# P1/M3: helper DIKONGSI dengan Trip Package.validate() — dulu map
-			# kod + format tajuk diduplikasi di sini dan boleh drift bila satu
-			# pihak berubah.
-			from travel_booking.module_travel_booking.doctype.trip_package.trip_package import build_package_title
-
-			for pkg in packages:
-				try:
-					# Regenerate package_title — logik SAMA dengan semasa save
-					new_title = build_package_title(
-						new_trip_name, pkg.package_type, pkg.airport_form, pkg.currency
-					)
-
-					# Update only if changed
-					frappe.db.sql(
-						"""UPDATE `tabTrip Package`
-						   SET package_title = %s
-						   WHERE name = %s AND (package_title IS NULL OR package_title != %s)""",
-						(new_title, pkg.name, new_title),
-					)
-				except Exception:
-					frappe.log_error(
-						frappe.get_traceback(),
-						f"Trip: Failed to update package_title for Trip Package {pkg.name}",
-					)
-
-		except Exception:
-			frappe.log_error(
-				frappe.get_traceback(),
-				f"Trip: Failed to propagate package_title for {self.name}",
-			)
-			
+	# [BUANG cutover F5] _propagate_package_title — Trip Package dipadam;
+	# nama paparan pakej kini Package Offer.offer_name (sumber trip_name
+	# disegerak melalui _propagate_trip_name di atas).

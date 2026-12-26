@@ -451,7 +451,7 @@ def get_customer_detail(customer: str) -> dict:
 		partner["package_discounts"] = frappe.get_all(
 			"Travel B2B Package Discount",
 			filters={"parent": partner.name, "parenttype": "Travel B2B Partner"},
-			fields=["trip_package", "discount_percent"], order_by="idx")
+			fields=["package_offer", "discount_percent"], order_by="idx")
 		partner["channel_split"] = {}
 		for r in frappe.db.sql("""
 			SELECT b.booking_channel AS channel, COUNT(*) AS n

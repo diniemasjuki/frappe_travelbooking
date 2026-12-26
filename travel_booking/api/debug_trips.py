@@ -19,7 +19,7 @@ def debug_trip_names():
 			'success': True,
 			'trip_count': len(trips),
 			'trips': trips,
-			'note': 'Jika name field mengandungi "Trip Group Date" atau "Trip Package", ada masalah data!'
+			'note': 'Jika name field mengandungi nama doctype (cth. "Travel Date" atau "Package Offer"), ada masalah data!'
 		}
 
 	except Exception as e:

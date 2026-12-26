@@ -1,25 +1,23 @@
 # travel_booking/utils/new_catalog.py
 #
-# F5 dwi-baca katalog — bentuk IDENTIK dengan get_ready_bundle()
-# (trip_catalog.py) tetapi dibina daripada struktur baharu:
+# KATALOG TUNGGAL (cutover F5) — dibina daripada struktur baharu:
 #   Travel Date (hadapan) + Package Offer (Active)
 #
 # SUMBER (Stage 2, Nov 2026): tarikh/sailing/ship/port/schedule + trip
 # dibaca DARIPADA Travel Date (satu sumber kebenaran) — BUKAN salinan
-# medan offer. Travel Package hanya rujukan legacy (nama templat,
-# package_template, currency warisan) untuk item pakej compat; offer
-# identiti-sendiri tiada pautan itu. total_days/total_nights dikira
-# daripada tarikh (formula TGD: nights = return - departure).
+# medan offer. [pembersihan] Travel Package & provenance
+# legacy_trip_package dibuang sepenuhnya — offer identiti-sendiri.
+# total_days/total_nights dikira daripada tarikh (nights = return -
+# departure).
 #
-# KUNCI KESERASIAN: item `name` kekal NAMA WARISAN bila provenance wujud
-#   - tarikh: legacy_tgd ATAU nama Travel Date (TD-...) untuk offer
-#     identiti-sendiri (standalone) — get_booking_details offer-mode +
-#     confirm_booking cabang offer tak perlukan nama warisan
-#   - pakej:  legacy_trip_package ATAU nama Package Offer (standalone)
+# KUNCI ITEM (kontrak output):
+#   - tarikh: `name` = nama Travel Date (TD-...); `travel_date` =
+#     nama Travel Date yang sama — kunci cart/wizard & deep-link
+#     ?date= semua atas nama dokumen Travel Date.
+#   - pakej:  `name` = nama Package Offer; `travel_date` = nama
+#     Travel Date pakej dipaut.
 # Tambahan pada setiap item pakej (laluan tulis F5):
-#   - `offer`           → nama Package Offer (confirm_booking @flag ON)
-#   - `travel_package`  → nama Travel Package (legacy; null pada offer
-#                         identiti-sendiri)
+#   - `offer`           → nama Package Offer (confirm_booking)
 # Offer yang tiada baris Price Matrix (belum diisi staf) tidak dijual —
 # disaring keluar di sini supaya wizard tidak bawa pakej mati (confirm
 # akan throw "configure its Price Matrix before selling").
@@ -33,8 +31,8 @@ from frappe.utils import date_diff
 
 
 def _days_nights(departure_date, return_date):
-	"""Formula TGD (trip_group_date.validate): nights = selisih tarikh,
-	days = nights + 1. Tiada return → 0/0 (paparan dilangkau)."""
+	"""Formula tarikh trip: nights = selisih tarikh, days = nights + 1.
+	Tiada return → 0/0 (paparan dilangkau)."""
 	if departure_date and return_date:
 		nights = date_diff(return_date, departure_date)
 		return nights + 1, nights
@@ -42,40 +40,39 @@ def _days_nights(departure_date, return_date):
 
 
 def get_bundle_new() -> tuple:
-	"""Kembalikan (trips, trip_group_dates, trip_packages, trip_is_cruise)
-	— bentuk sama dengan get_ready_bundle()."""
+	"""Kembalikan (trips, travel_dates, trip_packages, trip_is_cruise)
+	— bundle katalog tunggal: {trip_name: [tarikh_dict, ...]}."""
 	today = frappe.utils.today()
 
 	# Tarikh & ops DARIPADA Travel Date; trip melalui Travel Date.trip
 	# (bukan salinan offer / pautan Travel Package). Offer tanpa Travel
-	# Date (stray legacy) tergugur — ia tiada provenance legacy_tgd dan
-	# tidak boleh ditempah melalui aliran compat pun.
+	# Date (stray) tergugur — ia tidak boleh ditempah langsung.
 	offers = frappe.db.sql(
 		"""
-		SELECT o.name, o.package, o.offer_name, o.currency,
-		       o.legacy_tgd, o.legacy_trip_package, o.travel_date,
-		       td.trip_category,
-		       td.departure_date, td.return_date,
-		       td.sailing_start, td.sailing_end,
-		       td.embarkation_port, td.disembarkation_port,
-		       td.cruise_schedule,
-		       t.name AS trip, t.trip_name, t.is_a_cruise_trip,
-		       tp.package_name, tp.package_template, tp.default_currency
-		FROM `tabPackage Offer` o
-		JOIN `tabTravel Date` td ON td.name = o.travel_date
-		JOIN `tabTrip` t ON t.name = td.trip
-		LEFT JOIN `tabTravel Package` tp ON tp.name = o.package
-		WHERE o.status_editorial = 'Active'
-		  AND td.status_editorial = 'Active'
-		  AND td.departure_date >= %(today)s
-		  AND t.status = 'Active'
-		  AND EXISTS (
-		      SELECT 1 FROM `tabTrip Package Price` pm
-		      WHERE pm.parent = o.name
-		        AND pm.parenttype = 'Package Offer' AND pm.parentfield = 'price_matrix'
-		  )
-		ORDER BY td.departure_date ASC, o.name ASC
-		""",
+			SELECT o.name, o.offer_name, o.currency,
+			       o.travel_date,
+			       o.deposit_percent, o.final_payment_days,
+			       td.travel_date_name, td.trip_category,
+			       td.is_cruise_only,
+			       td.departure_date, td.return_date,
+			       td.sailing_start, td.sailing_end,
+			       td.embarkation_port, td.disembarkation_port,
+			       td.cruise_schedule,
+			       t.name AS trip, t.trip_name, t.is_a_cruise_trip
+			FROM `tabPackage Offer` o
+			JOIN `tabTravel Date` td ON td.name = o.travel_date
+			JOIN `tabTrip` t ON t.name = td.trip
+			WHERE o.status_editorial = 'Active'
+			  AND td.status_editorial = 'Active'
+			  AND td.departure_date >= %(today)s
+			  AND t.status = 'Active'
+			  AND EXISTS (
+			      SELECT 1 FROM `tabTrip Package Price` pm
+			      WHERE pm.parent = o.name
+			        AND pm.parenttype = 'Package Offer' AND pm.parentfield = 'price_matrix'
+			  )
+			ORDER BY td.departure_date ASC, o.name ASC
+			""",
 		{"today": today},
 		as_dict=True,
 	)
@@ -106,12 +103,15 @@ def get_bundle_new() -> tuple:
 		c.name: c.symbol
 		for c in frappe.get_all("Currency", fields=["name", "symbol"])
 	}
+	# Fallback currency offer kosong — default syarikat (paksi currency).
+	from travel_booking.api.currency_axis import get_default_currency
+	default_currency = get_default_currency()
 
 	trips: dict = {}
-	tgd: dict = {}
+	travel_dates: dict = {}
 	pkgs: dict = {}
 	cruise: dict = {}
-	seen_tgd: set = set()
+	seen_dates: set = set()
 
 	for o in offers:
 		trip = o.trip
@@ -121,30 +121,29 @@ def get_bundle_new() -> tuple:
 		})
 		cruise[trip] = bool(o.is_a_cruise_trip)
 
-		# Kunci tarikh: nama WARISAN (legacy_tgd) bila wujud — padan
-		# resolusi legacy confirm_booking; offer IDENTITI-SENDIRI
-		# (standalone, ciptaan Travel Manager/wizard baharu tanpa
-		# provenance) guna nama Travel Date (TD-...). Kedua-dua page
-		# detail (get_trip_detail_new) dan bundle ni MESTI guna kunci
-		# yang sama supaya cart Book Now terus sah di wizard.
-		date_key = o.legacy_tgd or o.travel_date
+		# Kunci tarikh: nama dokumen Travel Date (TD-...). Page detail
+		# (get_trip_detail_new) dan bundle ni guna kunci yang sama supaya
+		# cart Book Now terus sah di wizard.
+		date_key = o.travel_date
 
-		# Currency: identiti offer dahulu (kontrak offer-mode), fallback
-		# templat legacy.
-		currency = o.currency or o.default_currency or "MYR"
+		# Currency: identiti offer (kontrak offer-mode) — fallback default
+		# syarikat (paksi currency).
+		currency = o.currency or default_currency or "MYR"
 		total_days, total_nights = _days_nights(
 			o.departure_date, o.return_date)
 
-		if date_key not in seen_tgd:
-			seen_tgd.add(date_key)
+		if date_key not in seen_dates:
+			seen_dates.add(date_key)
 			pr = pool.get(o.cruise_schedule)
 			if pr and int(pr.max_allot or 0) > 0:
 				seats = max(0, int(pr.avail or 0))
 			else:
 				seats = None
-			tgd.setdefault(trip, []).append({
+			travel_dates.setdefault(trip, []).append({
 				"name": date_key,
-				"trip_group_name": o.offer_name or "",
+				"travel_date": date_key,
+				# Nama paparan tarikh (Travel Date.travel_date_name).
+				"trip_group_name": o.travel_date_name or "",
 				"trip_group_code": "",
 				"departure_date": str(o.departure_date or ""),
 				"return_date": str(o.return_date or ""),
@@ -155,7 +154,7 @@ def get_bundle_new() -> tuple:
 				"disembarkation_port": o.disembarkation_port or "",
 				"total_days": total_days,
 				"total_nights": total_nights,
-				"is_cruise_only": (o.package_template == "Cruise Only"),
+				"is_cruise_only": bool(o.is_cruise_only),
 				# Kategori trip tarikh (Travel Date.trip_category) — badge
 				# kad katalog + grouping homepage /cruise.
 				"trip_category": o.trip_category or "",
@@ -166,12 +165,12 @@ def get_bundle_new() -> tuple:
 
 		pkgs.setdefault(date_key, []).append({
 			# Offer identiti-sendiri: guna nama offer sebagai identiti
-			# pakej (tiada legacy_trip_package). get_booking_details
-			# offer-mode (package_offer) yang membaca harga sebenar.
-			"name": o.legacy_trip_package or o.name,
-			"trip_group_date": date_key,
-			"package_name": o.package_name or o.offer_name or "",
-			"package_type": o.package_template or o.offer_name or "",
+			# pakej. get_booking_details offer-mode (package_offer)
+			# yang membaca harga sebenar.
+			"name": o.name,
+			"travel_date": date_key,
+			"package_name": o.offer_name or "",
+			"package_type": o.offer_name or "",
 			"flight": "",
 			"flight_label": "No Flight",
 			"currency": currency,
@@ -182,21 +181,22 @@ def get_bundle_new() -> tuple:
 			"sailing_end": str(o.sailing_end or ""),
 			"total_days": total_days,
 			"total_nights": total_nights,
-			"is_cruise_only": (o.package_template == "Cruise Only"),
+			"is_cruise_only": bool(o.is_cruise_only),
 			# ── F5 tambahan — laluan tulis struktur baharu ──
 			"offer": o.name,
-			"travel_package": o.package,
+			"deposit_percent": float(o.deposit_percent or 0),
+			"final_payment_days": int(o.final_payment_days or 0),
 		})
 
 	# susunan ikut departure date untuk SEMUA jenis trip — grouping
 	# departure date (cruise dah tak ikut sailing)
-	for trip_name, groups in tgd.items():
+	for trip_name, groups in travel_dates.items():
 		groups.sort(key=lambda g: (
 			g["departure_date"] or g["sailing_start"],
 			not g["is_cruise_only"],
 		))
 
-	return list(trips.values()), tgd, pkgs, cruise
+	return list(trips.values()), travel_dates, pkgs, cruise
 
 
 # ══════════════════════════════════════════════
@@ -208,17 +208,16 @@ def _sellable_offers_for_trip(trip_name: str) -> list:
 	yang ada baris Price Matrix — sah untuk dijual. Susun ikut tarikh."""
 	return frappe.db.sql(
 		"""
-		SELECT o.name, o.package, o.offer_name, o.currency,
-		       o.legacy_tgd, o.legacy_trip_package, o.travel_date,
+		SELECT o.name, o.offer_name, o.currency,
+		       o.travel_date,
 		       td.travel_date_name, td.trip_category,
+		       td.is_cruise_only,
 		       td.departure_date, td.return_date,
 		       td.sailing_start, td.sailing_end, td.ship_name,
 		       td.embarkation_port, td.disembarkation_port,
-		       td.cruise_schedule,
-		       tp.package_name, tp.package_template, tp.default_currency
+		       td.cruise_schedule
 		FROM `tabPackage Offer` o
 		JOIN `tabTravel Date` td ON td.name = o.travel_date
-		LEFT JOIN `tabTravel Package` tp ON tp.name = o.package
 		WHERE o.status_editorial = 'Active'
 		  AND td.status_editorial = 'Active'
 		  AND td.departure_date >= CURDATE()
@@ -265,7 +264,7 @@ def get_trip_detail_new(trip_name: str, currency: str | None = None) -> dict:
 	trip_catalog.get_trip_detail() supaya trip.py get_context, trip.html
 	dan trip_detail.js tidak perlu diubah:
 
-    {group_dates, group_date_groups, trip_packages, departure_tgds,
+    {group_dates, group_date_groups, trip_packages, departure_travel_dates,
      starting_from_price, original_starting_from_price, promo_label,
      destinations, is_cruise, currency, currency_native_only,
      starting_from_currency, starting_from_symbol}
@@ -284,7 +283,7 @@ def get_trip_detail_new(trip_name: str, currency: str | None = None) -> dict:
 		"group_dates": [],
 		"group_date_groups": [],
 		"trip_packages": {},
-		"departure_tgds": {},
+		"departure_travel_dates": {},
 		"starting_from_price": None,
 		"original_starting_from_price": None,
 		"promo_label": None,
@@ -322,13 +321,13 @@ def get_trip_detail_new(trip_name: str, currency: str | None = None) -> dict:
 		for c in frappe.get_all("Currency", fields=["name", "symbol"])
 	}
 
-	# --- date items + packages per date_key (kunci = legacy_tgd ATAU nama
-	# Travel Date — SAMA dengan get_bundle_new supaya cart Book Now terus
-	# sah dalam wizard). ---
+	# --- date items + packages per date_key (kunci = nama dokumen Travel
+	# Date — SAMA dengan get_bundle_new supaya cart Book Now terus sah
+	# dalam wizard). ---
 	by_date: dict = {}
 	trip_packages: dict = {}
 	for o in offers:
-		date_key = o.legacy_tgd or o.travel_date
+		date_key = o.travel_date
 		if date_key not in by_date:
 			total_days, total_nights = _days_nights(
 				o.departure_date, o.return_date)
@@ -339,8 +338,8 @@ def get_trip_detail_new(trip_name: str, currency: str | None = None) -> dict:
 				seats = None
 			by_date[date_key] = {
 				"name": date_key,
-				# Nama Travel Date sebenar (date_key mungkin legacy_tgd) —
-				# dipakai trip_detail.js untuk fetch itinerary efektif
+				# Nama dokumen Travel Date (= date_key) — dipakai
+				# trip_detail.js untuk fetch itinerary efektif
 				# (package_catalog.get_effective_itinerary).
 				"travel_date": o.travel_date or "",
 				# Kategori trip tarikh ini (Travel Date.trip_category) —
@@ -377,25 +376,24 @@ def get_trip_detail_new(trip_name: str, currency: str | None = None) -> dict:
 				by_date[date_key]["sailing_label"] = sailing_label
 
 		trip_packages.setdefault(date_key, []).append({
-			"name": o.legacy_trip_package or o.name,
-			"trip_group_date": date_key,
-			"package_name": o.package_name or o.offer_name or "",
-			"package_type": o.package_template or o.offer_name or "",
+			"name": o.name,
+			"travel_date": date_key,
+			"package_name": o.offer_name or "",
+			"package_type": o.offer_name or "",
 			"flight": "",
 			"flight_label": "No Flight",
-			"currency": o.currency or o.default_currency or "MYR",
+			"currency": o.currency or currency,
 			"currency_symbol": symbols.get(
-				(o.currency or o.default_currency or "MYR"), ""),
+				(o.currency or currency), ""),
 			"departure_date": str(o.departure_date or ""),
 			"return_date": str(o.return_date or ""),
 			"sailing_start": str(o.sailing_start or ""),
 			"sailing_end": str(o.sailing_end or ""),
 			"total_days": by_date[date_key]["total_days"],
 			"total_nights": by_date[date_key]["total_nights"],
-			"is_cruise_only": (o.package_template == "Cruise Only"),
+			"is_cruise_only": bool(o.is_cruise_only),
 			# laluan tulis struktur baharu (confirm_booking @flag ON)
 			"offer": o.name,
-			"travel_package": o.package,
 		})
 
 	# ── SATU pilihan tarikh per TRAVEL DATE (kunci = ID dokumen) ──
@@ -413,12 +411,12 @@ def get_trip_detail_new(trip_name: str, currency: str | None = None) -> dict:
 	# Peta departure date → Travel Date (maklumat sahaja — frontend baca
 	# pakej terus ikut kunci Travel Date; map kekal untuk debug/consumer
 	# masa depan).
-	departure_tgds: dict = {}
+	departure_travel_dates: dict = {}
 	if is_cruise:
 		for gd in group_dates:
 			dep = gd["departure_date"] or gd["sailing_start"]
 			if dep:
-				departure_tgds.setdefault(dep, []).append({
+				departure_travel_dates.setdefault(dep, []).append({
 					"name": gd["name"],
 					"departure_date": gd["departure_date"],
 					"trip_group_name": gd["trip_group_name"],
@@ -509,8 +507,8 @@ def get_trip_detail_new(trip_name: str, currency: str | None = None) -> dict:
 			_surcaj = addon_sums.get(r.offer, 0)
 			ctx = {
 				"trip": trip_name,
-				"trip_group_date": None,
-				"trip_package": None,
+				"travel_date": None,
+				"package_offer": None,
 				"currency": r.cur,
 				"departure_date": r.departure_date,
 			}
@@ -536,14 +534,13 @@ def get_trip_detail_new(trip_name: str, currency: str | None = None) -> dict:
 	# Pola kiraan SAMA dengan starting_from di atas: baris price_matrix
 	# termurah (effective — Travel Price Rule promo → label) + surcaj
 	# addon; harga asal untuk strikethrough bila promo. date_key =
-	# COALESCE(o.legacy_tgd, td.name) — SAMA dengan kunci by_date. Medan
-	# TAMBAHAN pada group_dates (kontrak aditif; legacy fallback tiada
-	# medan → frontend sembunyikan baris harga). ---
+	# td.name — SAMA dengan kunci by_date. Medan TAMBAHAN pada
+	# group_dates (kontrak aditif). ---
 	date_prices: dict = {}
 	dp_rows = frappe.db.sql(
 		"""
 		SELECT o.name AS offer, o.currency AS cur,
-		       COALESCE(o.legacy_tgd, td.name) AS date_key,
+		       td.name AS date_key,
 		       td.departure_date,
 		       pm.pricing_for_class AS room_category, pm.price_adult
 		FROM `tabPackage Offer` o
@@ -568,8 +565,8 @@ def get_trip_detail_new(trip_name: str, currency: str | None = None) -> dict:
 			surcaj = float(addon_sums_d.get(r.offer, 0) or 0)
 			ctx = {
 				"trip": trip_name,
-				"trip_group_date": None,
-				"trip_package": None,
+				"travel_date": None,
+				"package_offer": None,
 				"currency": r.cur,
 				"departure_date": r.departure_date,
 			}
@@ -622,12 +619,12 @@ def get_trip_detail_new(trip_name: str, currency: str | None = None) -> dict:
 	# Flag pakej khas per tarikh (auto-derive addon matrix offer) — medan
 	# TAMBAHAN pada kontrak (is_special + inclusions); caller lama tidak
 	# terjejas. offer memang berada dalam trip_packages, jadi derivasi
-	# boleh lakukan terus di sini tanpa peta legacy_tgd.
+	# boleh lakukan terus di sini.
 	detail = {
 		"group_dates": group_dates,
 		"group_date_groups": group_date_groups,
 		"trip_packages": trip_packages,
-		"departure_tgds": departure_tgds,
+		"departure_travel_dates": departure_travel_dates,
 		"starting_from_price": starting_from_price,
 		"original_starting_from_price": original_starting_from_price,
 		"promo_label": promo_label,
@@ -741,8 +738,8 @@ def _add_starting_price_from_offers(trips: list, currency: str | None = None) ->
 		_surcaj = addon_sums.get(r.offer, 0)
 		ctx = {
 			"trip": r.trip,
-			"trip_group_date": None,
-			"trip_package": None,
+			"travel_date": None,
+			"package_offer": None,
 			"currency": r.currency,
 			"departure_date": r.departure_date,
 		}

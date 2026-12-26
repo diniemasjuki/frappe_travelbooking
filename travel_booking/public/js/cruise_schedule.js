@@ -2,7 +2,7 @@
 // Modal pemilihan pakej untuk page /cruise-schedule — butang "Book Now"
 // kad TIDAK terus ke /booknow. Modal papar variant sailing (Cruise Only /
 // Cruise + Flight) + pakej Active setiap variant; guest pilih SATU pakej, barulah
-// proceed ke /booknow?trip_master=..&trip_group_date=..
+// proceed ke /booknow?trip_master=..&travel_date=..
 //
 // Data pilihan di-PRELOAD server-side dalam cruise_schedule.py — setiap kad
 // ada <script type="application/json" class="rc-sched-data"> yang mengandungi
@@ -234,10 +234,10 @@
 
 		if (!data || !data.variants || !data.variants.length) {
 			// Tiada data pilihan (edge) — kekalkan behavior lama: terus ke
-			// wizard dengan TGD perwakilan kad.
+			// wizard dengan Travel Date perwakilan kad.
 			window.location.href =
 				"/booknow?trip_master=" + encodeURIComponent(trip) +
-				"&trip_group_date=" + encodeURIComponent(fallbackTgd);
+				"&travel_date=" + encodeURIComponent(fallbackTgd);
 			return;
 		}
 
@@ -315,7 +315,7 @@
 
 		window.location.href =
 			"/booknow?trip_master=" + encodeURIComponent(current.trip) +
-			"&trip_group_date=" + encodeURIComponent(selection.tgd);
+			"&travel_date=" + encodeURIComponent(selection.tgd);
 	}
 
 	goEl.addEventListener("click", proceedToBookNow);

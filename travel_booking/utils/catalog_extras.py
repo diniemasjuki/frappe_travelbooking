@@ -11,8 +11,7 @@
 #
 # Struktur baharu: Trip >> Travel Date >> Package Offer (F5). Bila tiada
 # offer sah, semua fungsi pulang kosong dan UI berkenaan disembunyikan
-# dengan anggun — laluan legacy (Trip Group Date / Trip Package) tetap
-# berfungsi seperti sedia ada.
+# dengan anggun.
 #
 # Gunaan:
 #   - www/cruise.py      → get_special_travel_dates(), get_upcoming_sailings()
@@ -54,7 +53,7 @@ def _special_offers(travel_dates=None, cruise_only=False):
     (attach_special_flags) kekal TANPA penapis supaya kedua-dua vertikal
     cruise & tour dapat badge/chips masing-masing.
 
-    KEMBALI: [{name, travel_date, legacy_tgd, trip, matrix flags...,
+    KEMBALI: [{name, travel_date, trip, matrix flags...,
     addon_rows}] — addon_rows dikira sekali supaya caller tidak perlu
     query kedua untuk tahu seksi mana berisi.
     """
@@ -66,9 +65,8 @@ def _special_offers(travel_dates=None, cruise_only=False):
     cond_cruise = "AND t.is_a_cruise_trip = 1" if cruise_only else ""
     return frappe.db.sql(
         """
-        SELECT o.name, o.travel_date, o.legacy_tgd, o.trip,
+        SELECT o.name, o.travel_date, o.trip,
                o.currency, o.offer_name, o.flight,
-               tp.package_template,
                o.matrix_flight, o.matrix_hotel, o.matrix_transport,
                o.matrix_meal,
                (SELECT COUNT(*)
@@ -79,7 +77,6 @@ def _special_offers(travel_dates=None, cruise_only=False):
         FROM `tabPackage Offer` o
         JOIN `tabTravel Date` td ON td.name = o.travel_date
         JOIN `tabTrip` t ON t.name = td.trip
-        LEFT JOIN `tabTravel Package` tp ON tp.name = o.package
         WHERE o.status_editorial = 'Active'
           AND td.status_editorial = 'Active'
           AND td.departure_date >= CURDATE()
@@ -170,7 +167,7 @@ def get_special_travel_dates(limit=None, cruise_only=True):
     is_a_cruise_trip=1. Domain cruise tidak memaparkan produk bukan-cruise.
 
     KEMBALI list[dict]: {trip, trip_name, route, trip_image,
-      date_key (untuk ?date= deep-link — legacy_tgd ATAU Travel Date),
+      date_key (untuk ?date= deep-link — nama dokumen Travel Date),
       offer_name, departure/return/sailing_start/sailing_end, ship,
       embarkation/disembarkation_port, total_days/nights, inclusions
       [{key,icon,label}], price, currency, currency_symbol, seats_left}
@@ -268,8 +265,8 @@ def get_special_travel_dates(limit=None, cruise_only=True):
             "route": trip.route or "",
             "trip_image": trip.trip_image
             or "/assets/travel_booking/img/defaultaroya.jpg",
-            "date_key": o.legacy_tgd or o.travel_date,
-            "offer_name": o.package_template or o.offer_name or "",
+            "date_key": o.travel_date,
+            "offer_name": o.offer_name or "",
             "departure_date": str(td.departure_date or ""),
             "return_date": str(td.return_date or ""),
             "sailing_start": str(td.sailing_start or ""),
@@ -321,20 +318,12 @@ def get_special_flags_by_travel_date(travel_dates):
 
 def attach_special_flags(detail: dict) -> dict:
     """Mutiarkan detail/bundle trip dengan flag pakej khas per tarikh —
-    dipanggil dari get_trip_detail (kedua-dua laluan legacy & baharu)
-    supaya trip_detail.js boleh render badge ⭐ + chips tanpa tahu
-    struktur dalaman.
+    dipanggil dari get_trip_detail supaya trip_detail.js boleh render
+    badge ⭐ + chips tanpa tahu struktur dalaman.
 
-    Resolusi kunci tarikh (DUNIA kunci bercampur ikut laluan):
-      - detail baharu: g["travel_date"] = nama Travel Date;
-      - bundle baharu:  g["name"] = date_key = legacy_tgd ATAU nama
-        Travel Date (tanpa medan travel_date berasingan);
-      - legacy:         g["name"] = nama TGD — dipetakan balik ke Travel
-        Date migration anchor (legacy_tgd).
-    Jadi kandidat = travel_date ∪ name, diselesaikan sekali lalu: Travel
-    Date yang (name IN kandidat OR legacy_tgd IN kandidat), dan flag
-    dipromosikan kepada legacy_tgd supaya kedua-dua bentuk date_key
-    menemuinya.
+    Resolusi kunci tarikh: kunci tarikh = nama dokumen Travel Date
+    (g["travel_date"] = g["name"] dalam struktur baharu). Kandidat =
+    travel_date ∪ name, diselesaikan terus sebagai nama Travel Date.
     """
     group_dates = (detail or {}).get("group_dates") or []
     if not group_dates:
@@ -348,26 +337,9 @@ def attach_special_flags(detail: dict) -> dict:
     if not cands:
         return detail
 
-    rows = frappe.get_all(
-        "Travel Date",
-        or_filters=[
-            ["name", "in", cands],
-            ["legacy_tgd", "in", cands],
-        ],
-        fields=["name", "legacy_tgd"],
-    )
-    if not rows:
-        return detail
-
-    flags = get_special_flags_by_travel_date([r.name for r in rows])
+    flags = get_special_flags_by_travel_date(cands)
     if not flags:
         return detail
-
-    # Promosi flag ke kunci legacy_tgd (date_key bundle / TGD legacy).
-    for r in rows:
-        f = flags.get(r.name)
-        if f and r.legacy_tgd:
-            flags.setdefault(r.legacy_tgd, f)
 
     for g in group_dates:
         f = flags.get(g.get("travel_date") or g.get("name"))
@@ -376,11 +348,11 @@ def attach_special_flags(detail: dict) -> dict:
     return detail
 
 
-def get_upcoming_sailings(trips, trip_group_dates, limit=8):
+def get_upcoming_sailings(trips, travel_dates, limit=8):
     """Kad strip JADUAL PELAYARAN TERDEKAT untuk homepage — flatten
-    trip_group_dates (sudah ditapis ready + currency listing oleh
+    travel_dates (sudah ditapis ready + currency listing oleh
     get_catalog_trips), SATU kad per (trip, sailing date) — perwakilan
-    TGD cruise_only (durasi sailing sebenar; corak sama /cruise-schedule).
+    cruise_only (durasi sailing sebenar; corak sama /cruise-schedule).
 
     KEMBALI list[dict]: {trip, trip_name, route, trip_image, date,
     date_label, day, mmm, year, weekday, sail_end, total_days/nights,
@@ -389,7 +361,7 @@ def get_upcoming_sailings(trips, trip_group_dates, limit=8):
     """
     events = []
     for t in trips:
-        for g in trip_group_dates.get(t.get("name"), []) or []:
+        for g in travel_dates.get(t.get("name"), []) or []:
             base = g.get("sailing_start") or g.get("departure_date") or ""
             if not base:
                 continue

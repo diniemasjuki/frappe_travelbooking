@@ -72,6 +72,7 @@ from travel_booking.api.portal_booking import _portal_access
 from travel_booking.api.so_helpers import (
     _booking_items_layout,
     _cabin_layout_from_so,
+    _enqueue_proforma_for_so,
     _get_primary_so,
     _get_or_create_travel_item,
     _item_spec,
@@ -79,10 +80,12 @@ from travel_booking.api.so_helpers import (
     _normalize_pax_type,
     _resolve_booking_from_so,
     _resolve_so_currency_and_rate,
+    _terms_payload_for_booking,
     _write_booking_items,
+    sales_partner_for_booking,
     sales_team_rows_for_booking,
 )
-from travel_booking.api.pricing import _get_pricing_map, _validate_selection_capacity
+from travel_booking.api.pricing import _validate_selection_capacity
 from travel_booking.api.constants import DEFAULT_SELLING_PRICE_LIST, TRAVEL_ITEM_CODE
 
 # Tolerasi bebza pepuluhan (float) bila check "dibayar penuh".
@@ -97,21 +100,18 @@ def _booking_pricing_map(booking: frappe._dict) -> dict:
     """Peta harga SEMASA untuk satu booking — cermin cabang pricing
     confirm_booking (api/booking_engine.py:668-704):
 
-      - offer-mode (F5, Booking.package_offer + flag ON): Price Matrix
-        offer + price rule berkesan + surcaj addon offer (seperti harga
-        asal booking, like-for-like);
-      - legacy: Trip Package Price (tingkah laku lama).
+      - offer-mode (Booking.package_offer): Price Matrix offer + price
+        rule berkesan + surcaj addon offer (seperti harga asal booking,
+        like-for-like);
+      - tanpa offer: Trip Package Price (fallback).
 
     FIX (Fasa 1a): _share_context sebelum ini hanya membaca peta legacy —
     booking offer-mode dapat peta kosong dan harga traveller tambahan
     menjadi salah/kosong.
     """
-    offer_mode = False
-    if booking.get("package_offer"):
-        from travel_booking.utils.flags import use_package_offers
-        offer_mode = use_package_offers()
-    if not offer_mode:
-        return _get_pricing_map(booking.trip_package) if booking.trip_package else {}
+    if not booking.get("package_offer"):
+        # [cutover F5] tiada lagi harga warisan Trip Package.
+        return {}
 
     from travel_booking.api.pricing import (
         _get_offer_pricing_map,
@@ -121,13 +121,13 @@ def _booking_pricing_map(booking: frappe._dict) -> dict:
     from travel_booking.api.price_rule import apply_price_rules
 
     pricing_map = _get_offer_pricing_map(booking.package_offer)
-    td = (frappe.db.get_value("Trip Group Date", booking.trip_date,
+    td = (frappe.db.get_value("Travel Date", booking.travel_date,
                               ["trip", "departure_date"], as_dict=True)
-          if booking.trip_date else None)
+          if booking.travel_date else None)
     rule_ctx = {
         "trip": (td and td.trip) or None,
-        "trip_group_date": None,
-        "trip_package": None,
+        "travel_date": None,
+        "package_offer": None,
         "currency": frappe.db.get_value("Package Offer", booking.package_offer, "currency"),
         "departure_date": (td and td.departure_date) or None,
     }
@@ -147,7 +147,7 @@ def _share_context_core(booking: frappe._dict) -> dict:
     (ownership/B2B). Dipakai oleh laluan portal (_share_context) DAN
     laluan admin Fasa 1a (api/booking_edit.add_booking_pax).
 
-    `booking` = rekod/dict Booking (name, trip_date, trip_package,
+    `booking` = rekod/dict Booking (name, travel_date, trip_package,
     package_offer, customer...). Guard kekal di sini: cruise + reservation
     aktif + SO utama wujud (struktur, bukan kebenaran).
     """
@@ -182,12 +182,12 @@ def _share_context_core(booking: frappe._dict) -> dict:
         ["name", "currency", "transaction_date"], as_dict=True)
 
     trip_name, _departure = _trip_context(booking)
-    group_label = frappe.db.get_value("Trip Group Date", booking.trip_date, "trip_group_name") or ""
+    group_label = frappe.db.get_value("Travel Date", booking.travel_date, "travel_date_name") or ""
 
     return {
         "booking":        booking,
         "booking_doc":    frappe.db.get_value("Booking", booking.name,
-                            ["booking_number", "trip_date"], as_dict=True),
+                            ["booking_number", "travel_date"], as_dict=True),
         "so_name":        so_name,
         "so_currency":    primary_so.currency,
         "layout":         layout,
@@ -223,8 +223,8 @@ def _share_context(booking_number):
 
 def _trip_context(booking):
     """(trip_name, departure_date) — corak sama dengan addon_manager."""
-    if booking.trip_date:
-        row = frappe.db.get_value("Trip Group Date", booking.trip_date,
+    if booking.travel_date:
+        row = frappe.db.get_value("Travel Date", booking.travel_date,
                                   ["trip", "departure_date"], as_dict=True)
         if row:
             return row.trip, row.departure_date
@@ -464,6 +464,7 @@ def _shareable_cabins_core(ctx: dict) -> dict:
     (booking_edit.get_booking_edit_state)."""
     booking = ctx["booking"]
     seats_left = _trip_seats_left(booking)
+    seats_ok = seats_left is None or seats_left > 0
 
     cabins = []
     for cab in ctx["layout"]:
@@ -510,8 +511,8 @@ def _shareable_cabins_core(ctx: dict) -> dict:
             # kapasiti selari booknow (occupancy vs capacity/max_capacity).
             "categories":     _share_category_options(
                                   price, excess, occupancy, capacity, max_capacity),
-            "eligible":       bool(has_room and seats_left > 0),
-            "reason":         "" if (has_room and seats_left > 0) else (
+            "eligible":       bool(has_room and seats_ok),
+            "reason":         "" if (has_room and seats_ok) else (
                 "Cabin is full." if not has_room else "This trip date is fully booked."),
         })
 
@@ -525,56 +526,27 @@ def _shareable_cabins_core(ctx: dict) -> dict:
 
 
 def _trip_seats_left(booking):
-    """Baki tempat peringkat TRIP DATE — corak gate overbooking
-    confirm_booking (max_participants == 0 = unlimited), DITAMBAH
-    kiraan traveller tambahan (pending SO + slot dah aktif) supaya
-    tambah traveller tak boleh oversell trip."""
-    td = frappe.db.get_value("Trip Group Date", booking.trip_date,
-                             ["max_participants"], as_dict=True)
-    if not td or int(td.max_participants or 0) == 0:
-        return 999999  # unlimited
+    """Baki tempat peringkat TRIP DATE — kolam kabin offer schedule
+    (replika logik seats utils/new_catalog): SUM(GREATEST(cabin_allotment
+    - cabin_occupancy, 0)) baris Trip Package Price ber-parenttype
+    'Trip Cruise Schedule' dengan parent = td.cruise_schedule (allotment
+    kontrak − occupancy live reservasi). Schedule tanpa allotment
+    (staf belum konfigur) → None; TD bukan cruise → None (tanpa had).
+    PINTU KAPASITI SEBENAR kekal check_offer_capacity() masa confirm."""
+    td = frappe.db.get_value("Travel Date", booking.travel_date,
+                             ["cruise_schedule"], as_dict=True)
+    if not td or not td.cruise_schedule:
+        return None  # tanpa had (bukan cruise / tiada sailing)
 
-    existing_pax = frappe.db.sql("""
-        SELECT COALESCE(SUM(b.booked_pax), 0)
-        FROM `tabBooking` b
-        WHERE b.trip_date = %s AND b.status != 'Cancelled'
-    """, booking.trip_date)[0][0] or 0
-
-    trip_booking_names = [r[0] for r in frappe.db.get_all(
-        "Booking", filters={"trip_date": booking.trip_date, "status": ["!=", "Cancelled"]},
-        pluck="name")]
-    extra = 0
-    if trip_booking_names:
-        # Slot tambahan yang dah aktif — stamp sales_order pada slot
-        # Booking Reservation setiap booking (label guest_label TIDAK
-        # digunakan; slot seragam "Traveller N") …
-        for booking_name in trip_booking_names:
-            extra += _activated_extras_for(booking_name)
-        # … plus SO tambahan yang masih pending — dikenalpasti tanpa
-        # custom field marker: bukan SO primary booking tersebut, menjual
-        # item TRAVEL-PKG, dan belum ada slot Booking Reservation yang
-        # di-stamp dengan sales_order SO tersebut.
-        extra += frappe.db.sql("""
-            SELECT COALESCE(SUM(soi.qty), 0)
-            FROM `tabSales Order` so
-            INNER JOIN `tabBooking Sales Order` reg
-                 ON reg.sales_order = so.name AND reg.parenttype = 'Booking'
-            JOIN `tabSales Order Item` soi
-                 ON soi.parent = so.name AND soi.parenttype = 'Sales Order'
-            WHERE reg.parent IN %s
-              AND so.docstatus IN (0, 1)
-              AND soi.item_code = %s
-              AND so.name != (
-                  SELECT reg2.sales_order FROM `tabBooking Sales Order` reg2
-                  INNER JOIN `tabSales Order` so2
-                       ON so2.name = reg2.sales_order AND so2.docstatus != 2
-                  WHERE reg2.parent = reg.parent AND reg2.parenttype = 'Booking'
-                  ORDER BY reg2.idx ASC LIMIT 1)
-              AND NOT EXISTS(SELECT 1 FROM `tabBooking Reservation` br
-                             WHERE br.sales_order = so.name)
-        """, (tuple(trip_booking_names), TRAVEL_ITEM_CODE))[0][0] or 0
-
-    return int(td.max_participants) - int(existing_pax) - int(extra)
+    row = frappe.db.sql("""
+        SELECT SUM(GREATEST(cabin_allotment - cabin_occupancy, 0)) AS avail,
+               MAX(cabin_allotment) AS max_allot
+        FROM `tabTrip Package Price`
+        WHERE parenttype = 'Trip Cruise Schedule' AND parent = %s
+    """, td.cruise_schedule, as_dict=True)[0]
+    if row and int(row.max_allot or 0) > 0:
+        return max(0, int(row.avail or 0))
+    return None  # allotment belum dikonfigur — tiada had dipapar
 
 
 # ══════════════════════════════════════════════
@@ -687,6 +659,8 @@ def _create_additional_traveller_order_core(ctx: dict, cabin_no: int, category: 
         # sales_team_rows_for_booking) — SO split/share bukan kehilangan
         # attribution salesperson asal.
         _share_sales_team = sales_team_rows_for_booking(booking.name)
+        _share_partner = sales_partner_for_booking(booking.name)
+        _share_terms = _terms_payload_for_booking(booking.name)
         so = frappe.get_doc({
             "doctype":                "Sales Order",
             "customer":               booking.customer,
@@ -699,11 +673,14 @@ def _create_additional_traveller_order_core(ctx: dict, cabin_no: int, category: 
             "currency":               so_currency,
             "conversion_rate":        conversion_rate,
             "disable_rounded_total":  1,
+            **({"sales_partner": _share_partner} if _share_partner else {}),
             **({"sales_team": _share_sales_team} if _share_sales_team else {}),
+            **_share_terms,
         })
         so.insert(ignore_permissions=True)
         so.flags.ignore_permissions = True
         so.submit()
+        _enqueue_proforma_for_so(so.name)
         # [Nov 2026] SO traveller tambahan didaftarkan pada REGISTRI
         # Booking.sales_orders (menggantikan set field custom_booking —
         # SO tidak lagi memegang link ke Booking).
@@ -786,14 +763,15 @@ def get_new_cabin_options(booking_number: str) -> dict:
     booking = ctx["booking"]
 
     seats_left  = _trip_seats_left(booking)
+    seats_ok = seats_left is None or seats_left > 0
     next_cabin_no = _next_cabin_no(booking.name, ctx["layout"])
     max_cabins  = get_max_cabins()  # Travel Settings; 0 = unlimited
 
     cabins_used = len(ctx["layout"])
     has_cabin_slot = (not max_cabins) or (cabins_used < max_cabins)
-    eligible = seats_left > 0 and has_cabin_slot
+    eligible = seats_ok and has_cabin_slot
     if not eligible:
-        reason = ("This trip date is fully booked." if seats_left <= 0
+        reason = ("This trip date is fully booked." if not seats_ok
                   else "Maximum " + str(max_cabins) + " cabins are allowed per booking.")
     else:
         reason = ""
@@ -890,7 +868,7 @@ def create_new_cabin_order(booking_number: str, room_category: str,
 
     total_pax = main_guests + extra_beds + infants
     seats_left = _trip_seats_left(booking)
-    if seats_left < total_pax:
+    if seats_left is not None and seats_left < total_pax:
         frappe.throw(
             "This trip date does not have enough seats left (" +
             str(max(seats_left, 0)) + " remaining) for " +
@@ -971,6 +949,8 @@ def create_new_cabin_order(booking_number: str, room_category: str,
     frappe.local.session.user = "Administrator"
     try:
         _newcabin_sales_team = sales_team_rows_for_booking(booking.name)
+        _newcabin_partner = sales_partner_for_booking(booking.name)
+        _newcabin_terms = _terms_payload_for_booking(booking.name)
         so = frappe.get_doc({
             "doctype":                "Sales Order",
             "customer":               booking.customer,
@@ -983,11 +963,14 @@ def create_new_cabin_order(booking_number: str, room_category: str,
             "currency":               so_currency,
             "conversion_rate":        conversion_rate,
             "disable_rounded_total":  1,
+            **({"sales_partner": _newcabin_partner} if _newcabin_partner else {}),
             **({"sales_team": _newcabin_sales_team} if _newcabin_sales_team else {}),
+            **_newcabin_terms,
         })
         so.insert(ignore_permissions=True)
         so.flags.ignore_permissions = True
         so.submit()
+        _enqueue_proforma_for_so(so.name)
         # [Nov 2026] SO cabin baharu didaftarkan pada REGISTRI
         # Booking.sales_orders (menggantikan set field custom_booking —
         # SO tidak lagi memegang link ke Booking).

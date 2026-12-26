@@ -30,8 +30,8 @@ class TravelInquiry(Document):
 		source_page: DF.Data | None
 		status: DF.Literal["New", "Contacted", "Converted", "Closed"]
 		trip: DF.Link | None
-		trip_group_date: DF.Link | None
-		trip_package: DF.Link | None
+		travel_date: DF.Link | None
+		package_offer: DF.Link | None
 	# end: auto-generated types
 
 	def validate(self):

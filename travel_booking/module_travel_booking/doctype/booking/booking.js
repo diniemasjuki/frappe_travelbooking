@@ -26,7 +26,7 @@ frappe.ui.form.on("Booking", {
 					&#8226; Repair Contact &#8596; Customer link & Customer billing address<br>\
 					&#8226; Recreate <b>missing</b> Booking Reservations & share traveller slots (if paid)<br>\
 					&#8226; Generate <b>missing</b> Sales Invoices for fully paid Sales Orders<br>\
-					&#8226; Refresh Booking Addon status, Trip Group Date pax count, cabin availability & flight seats<br><br>\
+					&#8226; Refresh Booking Addon status, cabin availability & flight seats<br><br>\
 					If validation issues block reservation regeneration (e.g. room capacity \
 					limitation), you will be asked to <b>proceed with overwrite or abort</b>."
 				),
@@ -106,7 +106,6 @@ function travel_booking_show_result(frm, res) {
 			: "0"
 	);
 	add_row(__("Reservation money snapshots filled"), res.reservations_money_filled || 0);
-	add_row(__("Trip Group Date refreshed"), res.trip_group_date_refreshed || "-");
 	add_row(
 		__("Cruise schedules refreshed"),
 		(res.cruise_schedules_refreshed || []).length

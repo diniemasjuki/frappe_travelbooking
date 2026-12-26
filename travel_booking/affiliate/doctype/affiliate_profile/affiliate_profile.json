@@ -1,0 +1,353 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 1,
+ "allow_rename": 1,
+ "autoname": "AFF-.YYYY.-.#####",
+ "creation": "2026-07-21 11:27:29.457778",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "account_section",
+  "user",
+  "email_id",
+  "phone",
+  "column_break_tarh",
+  "status",
+  "personal_information_section",
+  "full_name",
+  "national_id",
+  "gender",
+  "date_of_birth",
+  "address",
+  "column_break_hsak",
+  "document_id",
+  "image_vstv",
+  "ai_id_check_section",
+  "ai_verification_status",
+  "ai_verification_detail",
+  "column_break_aichk",
+  "ai_extraction",
+  "referral_and_commission_section",
+  "referral_code",
+  "last_referral_code_change",
+  "commission_rate",
+  "commission_base",
+  "default_currency",
+  "column_break_kpcj",
+  "total_sales",
+  "total_commission",
+  "available_balance",
+  "balances_section",
+  "balances",
+  "estimated_totals_section",
+  "total_sales_est",
+  "total_commission_est",
+  "available_balance_est",
+  "payout_details_section",
+  "payout_mode",
+  "sales_partner",
+  "column_break_ejzs",
+  "bank_name",
+  "account_name",
+  "account_number"
+ ],
+ "fields": [
+  {
+   "fieldname": "account_section",
+   "fieldtype": "Section Break",
+   "label": "Account"
+  },
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "User",
+   "options": "User",
+   "unique": 1
+  },
+  {
+   "fieldname": "email_id",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Email Id",
+   "options": "Email",
+   "reqd": 1
+  },
+  {
+   "fieldname": "phone",
+   "fieldtype": "Phone",
+   "in_list_view": 1,
+   "label": "Phone"
+  },
+  {
+   "fieldname": "column_break_tarh",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Status",
+   "options": "Pending Verification\nVerified"
+  },
+  {
+   "fieldname": "personal_information_section",
+   "fieldtype": "Section Break",
+   "label": "Personal Information"
+  },
+  {
+   "fieldname": "full_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Full Name"
+  },
+  {
+   "fieldname": "national_id",
+   "fieldtype": "Data",
+   "label": "IC Number / National ID"
+  },
+  {
+   "fieldname": "gender",
+   "fieldtype": "Select",
+   "label": "Gender",
+   "options": "Male\nFemale"
+  },
+  {
+   "fieldname": "date_of_birth",
+   "fieldtype": "Date",
+   "label": "Date of Birth"
+  },
+  {
+   "fieldname": "address",
+   "fieldtype": "Small Text",
+   "label": "Address"
+  },
+  {
+   "fieldname": "column_break_hsak",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "document_id",
+   "fieldtype": "Attach",
+   "label": "Document ID"
+  },
+  {
+   "fieldname": "image_vstv",
+   "fieldtype": "Image",
+   "options": "document_id"
+  },
+  {
+   "description": "Filled automatically by the AI ID features from Affiliate Settings - never typed by hand. The admin approving this profile should treat it as one input among others, not as proof on its own.",
+   "fieldname": "ai_id_check_section",
+   "fieldtype": "Section Break",
+   "label": "AI ID Check"
+  },
+  {
+   "default": "Not Verified",
+   "fieldname": "ai_verification_status",
+   "fieldtype": "Select",
+   "label": "AI ID Verification",
+   "options": "Not Verified\nMatch\nMismatch",
+   "read_only": 1
+  },
+  {
+   "fieldname": "ai_verification_detail",
+   "fieldtype": "Small Text",
+   "label": "AI Verification Notes",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_aichk",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Raw details the AI OCR read off the uploaded ID document (full name, national ID, birthdate, gender, address).",
+   "fieldname": "ai_extraction",
+   "fieldtype": "Long Text",
+   "label": "AI ID Extraction (Raw)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "referral_and_commission_section",
+   "fieldtype": "Section Break",
+   "label": "Referral and Commission"
+  },
+  {
+   "fieldname": "referral_code",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Referral Code",
+   "length": 8,
+   "unique": 1
+  },
+  {
+   "fieldname": "last_referral_code_change",
+   "fieldtype": "Datetime",
+   "label": "Last Referral Code Change",
+   "read_only": 1
+  },
+  {
+   "fieldname": "commission_rate",
+   "fieldtype": "Percent",
+   "label": "Commission Rate(%)"
+  },
+  {
+   "description": "Leave blank to use the default Commission Base from Affiliate Settings. Set explicitly to override the base for this affiliate only.",
+   "fieldname": "commission_base",
+   "fieldtype": "Select",
+   "label": "Commission Base (override)",
+   "options": "\nGross\nNett"
+  },
+  {
+   "description": "Currency the affiliate prefers for display. Defaults to the site's company currency when blank. The portal shows estimated totals (approx.) converted into this currency; exact amounts are always kept per sale currency in Balances by Currency below.",
+   "fieldname": "default_currency",
+   "fieldtype": "Link",
+   "label": "Preferred Display Currency",
+   "options": "Currency"
+  },
+  {
+   "fieldname": "column_break_kpcj",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Estimated total converted into the site's default company currency (approx., for uniform reporting/leaderboard ranking). Exact per-currency figures are in Balances by Currency.",
+   "fieldname": "total_sales",
+   "fieldtype": "Currency",
+   "label": "Total Sales",
+   "read_only": 1
+  },
+  {
+   "description": "Estimated total converted into the site's default company currency (approx.). Exact per-currency figures are in Balances by Currency.",
+   "fieldname": "total_commission",
+   "fieldtype": "Currency",
+   "label": "Total Commission",
+   "read_only": 1
+  },
+  {
+   "description": "Estimated total converted into the site's default company currency (approx.). Exact per-currency figures are in Balances by Currency.",
+   "fieldname": "available_balance",
+   "fieldtype": "Currency",
+   "label": "Available Balance",
+   "read_only": 1
+  },
+  {
+   "fieldname": "balances_section",
+   "fieldtype": "Section Break",
+   "label": "Balances by Currency"
+  },
+  {
+   "description": "Exact totals per currency, in each sale's original transaction currency. Maintained automatically - do not edit.",
+   "fieldname": "balances",
+   "fieldtype": "Table",
+   "label": "Balances",
+   "options": "Affiliate Currency Balance",
+   "read_only": 1
+  },
+  {
+   "fieldname": "estimated_totals_section",
+   "fieldtype": "Section Break",
+   "label": "Estimated Totals (Preferred Display Currency)"
+  },
+  {
+   "description": "Approx. conversion of all currencies into the Preferred Display Currency, using Currency Exchange rates. Shows 0 when no rate is available for any component (the portal hides the estimate in that case).",
+   "fieldname": "total_sales_est",
+   "fieldtype": "Currency",
+   "label": "Total Sales (Est.)",
+   "options": "default_currency",
+   "read_only": 1
+  },
+  {
+   "description": "Approx. conversion of all currencies into the Preferred Display Currency, using Currency Exchange rates. Shows 0 when no rate is available for any component (the portal hides the estimate in that case).",
+   "fieldname": "total_commission_est",
+   "fieldtype": "Currency",
+   "label": "Total Commission (Est.)",
+   "options": "default_currency",
+   "read_only": 1
+  },
+  {
+   "description": "Approx. conversion of all currencies into the Preferred Display Currency, using Currency Exchange rates. Shows 0 when no rate is available for any component (the portal hides the estimate in that case).",
+   "fieldname": "available_balance_est",
+   "fieldtype": "Currency",
+   "label": "Available Balance (Est.)",
+   "options": "default_currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payout_details_section",
+   "fieldtype": "Section Break",
+   "label": "Payout Details"
+  },
+  {
+   "default": "Manual Claim",
+   "description": "How the affiliate receives commission payouts. Manual Claim: they request a payout themselves from the portal whenever their balance qualifies. Monthly: a payout is generated automatically for them on the site's Monthly Payout Day (Affiliate Settings), and manual claiming is disabled.",
+   "fieldname": "payout_mode",
+   "fieldtype": "Select",
+   "label": "Payout Mode",
+   "options": "Manual Claim\nMonthly"
+  },
+  {
+   "fieldname": "sales_partner",
+   "fieldtype": "Link",
+   "label": "Sales Partner",
+   "options": "Sales Partner"
+  },
+  {
+   "fieldname": "column_break_ejzs",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "bank_name",
+   "fieldtype": "Data",
+   "label": "Bank Name"
+  },
+  {
+   "fieldname": "account_name",
+   "fieldtype": "Data",
+   "label": "Account Name"
+  },
+  {
+   "fieldname": "account_number",
+   "fieldtype": "Data",
+   "label": "Account Number"
+  }
+ ],
+ "grid_page_length": 50,
+ "link_display_mode": "Search",
+ "links": [
+  {
+   "link_doctype": "Affiliate Commission",
+   "link_fieldname": "affiliate"
+  },
+  {
+   "link_doctype": "Affiliate Payout",
+   "link_fieldname": "affiliate"
+  }
+ ],
+ "modified": "2026-11-01 16:45:06.613864",
+ "modified_by": "Administrator",
+ "module": "Affiliate",
+ "name": "Affiliate Profile",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "show_title_field_in_link": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "full_name"
+}

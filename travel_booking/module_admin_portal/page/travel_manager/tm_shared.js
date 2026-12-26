@@ -60,6 +60,53 @@
 		const mtb = (method, args = {}) =>
 			frappe.call({ method: 'travel_booking.api.manage_trip_booking.' + method, args, quiet: true })
 				.then(r => r?.message ?? null);
+		// ── [Dec 2026] GATEWAY MENU BAHARU (v12 — menu navigation 5 bahagian):
+		// cfg — config_admin (definitions generik + Travel/Website Settings;
+		// endpoint values: dict guna payload JSON — corak tmg)
+		const cfg = (method, args = {}) =>
+			frappe.call({ method: 'travel_booking.api.config_admin.' + method,
+				args, quiet: true, use_json: true })
+				.then(r => r?.message ?? null);
+		// fga — flight_admin (direktori Flight Schedule)
+		const fga = (method, args = {}) =>
+			frappe.call({ method: 'travel_booking.api.flight_admin.' + method, args, quiet: true })
+				.then(r => r?.message ?? null);
+		// rsv — reservation_admin (direktori Reservation & Addon Reservation)
+		const rsv = (method, args = {}) =>
+			frappe.call({ method: 'travel_booking.api.reservation_admin.' + method, args, quiet: true })
+				.then(r => r?.message ?? null);
+		// b2b — b2b_admin (direktori Customers B2B; values: dict → JSON)
+		const b2b = (method, args = {}) =>
+			frappe.call({ method: 'travel_booking.api.b2b_admin.' + method,
+				args, quiet: true, use_json: true })
+				.then(r => r?.message ?? null);
+		// ccx — cancellation_admin (direktori + keputusan Cancellation Request)
+		const ccx = (method, args = {}) =>
+			frappe.call({ method: 'travel_booking.api.cancellation_admin.' + method,
+				args, quiet: true })
+				.then(r => r?.message ?? null);
+		// vch — voucher_admin (direktori Voucher + toggle status)
+		const vch = (method, args = {}) =>
+			frappe.call({ method: 'travel_booking.api.voucher_admin.' + method, args, quiet: true })
+				.then(r => r?.message ?? null);
+		// prl — price_rule_admin (direktori Price Rule + toggle aktif)
+		const prl = (method, args = {}) =>
+			frappe.call({ method: 'travel_booking.api.price_rule_admin.' + method, args, quiet: true })
+				.then(r => r?.message ?? null);
+		// aff — affiliate_admin (direktori Affiliate, BACA sahaja)
+		const aff = (method, args = {}) =>
+			frappe.call({ method: 'travel_booking.api.affiliate_admin.' + method, args, quiet: true })
+				.then(r => r?.message ?? null);
+		// drp — dashboard_reports (KPI/Status/Departures untuk Timeline)
+		const drp = (method, args = {}) =>
+			frappe.call({ method: 'travel_booking.api.dashboard_reports.' + method, args, quiet: true })
+				.then(r => r?.message ?? null);
+		// res — resources_api (direktori Crew; Gantt/slot kekal halaman
+		// /app/travel-resources)
+		const res = (method, args = {}) =>
+			frappe.call({ method: 'travel_booking.resources_management.api.resources_api.' + method,
+				args, quiet: true })
+				.then(r => r?.message ?? null);
 
 		// ── BADGE STATUS (v10) — komponen STOK Frappe .es-badge: tona nama →
 		// data-theme, bertema light & dark secara automatik. Tiada warna heks
@@ -514,7 +561,7 @@
 
 			$m.find('.tblk-body').html(slice.length ? `
 				<div class="tblk-cards">${cards.join('')}</div>
-				<div class="tblk-table-wrap">
+				<div class="tblk-table-wrap card">
 					<table class="tblk-table tblk-static">
 						<thead><tr>${headCells}</tr></thead>
 						<tbody>${trs.join('')}</tbody>

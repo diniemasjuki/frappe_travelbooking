@@ -65,9 +65,7 @@ class Booking(Document):
 		total_amount: DF.Currency
 		total_days: DF.ReadOnly | None
 		total_night: DF.ReadOnly | None
-		trip_date: DF.Link | None
 		trip_name: DF.ReadOnly | None
-		trip_package: DF.Link | None
 		trip_title: DF.ReadOnly | None
 		voucher: DF.Link | None
 		voucher_discount: DF.Currency
@@ -305,7 +303,7 @@ class Booking(Document):
 
 		CONSISTENCY FIX (P1/H5): dulu frappe.db.delete() pukal — hook
 		after_delete reservation (sync_cabin_availability) dan on_trash
-		(refresh_related) TIDAK terpicak, meninggalkan Trip Group Date
+		(refresh_related) TIDAK terpicak, meninggalkan kiraan itu basi
 		current_participants, Flight.seats_occupied & occupancy kabin stale
 		sampai reservation tak berkaitan berubah lain. Delete satu-per-satu
 		supaya SEMUA hook dokumen berjalan.

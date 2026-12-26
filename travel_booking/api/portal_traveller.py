@@ -2357,7 +2357,7 @@ def verify_guest_token(token: str = ""):
     booking, slot, _actor = _resolve_guest_token(token)
 
     # Trip info untuk header guest (trip title, tarikh pergi/pulang, pakej).
-    # Tarikh diutamakan dari Trip Group Date (sumber kebenaran jadual trip),
+    # Tarikh diutamakan dari Travel Date (sumber kebenaran jadual trip),
     # fallback ke tarikh pada Booking itu sendiri.
     trip_name      = frappe.db.get_value("Booking", booking.name, "trip_name") or ""
     trip_row = frappe.db.sql("""
@@ -2367,26 +2367,26 @@ def verify_guest_token(token: str = ""):
             b.return_date      AS booking_return,
             td.departure_date  AS group_departure,
             td.return_date     AS group_return,
-            td.trip_group_name,
-            tp.package_title,
-            tp.package_code,
-            tp.package_type,
+            td.travel_date_name,
+            po.offer_name AS package_title,
+            po.group_block_code AS package_code,
+            po.sale_mode AS package_type,
             -- Status cruise peringkat trip/pakej — penentu paparan panel
-            -- Cruise Cabin (rantau fetch: Trip → Trip Group Date → Booking
+            -- Cruise Cabin (rantau fetch: Trip → Travel Date → Booking
             -- → Reservation; semua salinan flag yang sama, di-OR supaya
             -- rekod lama yang fetch_from belum sync kekal betul).
             tm.is_a_cruise_trip AS trip_is_cruise,
-            tp.is_a_cruise_trip AS package_is_cruise,
+            td.is_a_cruise_trip AS package_is_cruise,
             b.is_a_cruise_trip  AS booking_is_cruise
         FROM `tabBooking` b
-        LEFT JOIN `tabTrip`            tm ON tm.name = b.trip_name
-        LEFT JOIN `tabTrip Group Date` td ON td.name = b.trip_date
-        LEFT JOIN `tabTrip Package`    tp ON tp.name = b.trip_package
+        LEFT JOIN `tabTrip`         tm ON tm.name = b.trip_name
+        LEFT JOIN `tabTravel Date`  td ON td.name = b.travel_date
+        LEFT JOIN `tabPackage Offer` po ON po.name = b.package_offer
         WHERE b.name = %s
     """, booking.name, as_dict=True)
     trip_row = trip_row[0] if trip_row else None
 
-    # Tarikh: Trip Group Date diutamakan, fallback tarikh pada Booking.
+    # Tarikh: Travel Date diutamakan, fallback tarikh pada Booking.
     departure_date = (trip_row.group_departure if trip_row else None) or \
         (trip_row.booking_departure if trip_row else None)
     return_date    = (trip_row.group_return if trip_row else None) or \
@@ -2436,7 +2436,7 @@ def verify_guest_token(token: str = ""):
         "fullname_format": "First Name + Last Name",
         "departure_date":  str(departure_date) if departure_date else "",
         "return_date":     str(return_date) if return_date else "",
-        "trip_group_name": (trip_row.trip_group_name if trip_row else "") or "",
+        "trip_group_name": (trip_row.travel_date_name if trip_row else "") or "",
         "package_title":   ((trip_row.package_title if trip_row else "") or ""),
         "package_code":    ((trip_row.package_code if trip_row else "") or ""),
         "package_type":    ((trip_row.package_type if trip_row else "") or ""),

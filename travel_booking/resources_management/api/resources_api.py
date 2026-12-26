@@ -19,7 +19,7 @@ def get_gantt_data(filters: str | None = None) -> list:
             - end_date: str (YYYY-MM-DD)
             - crew: str (crew name)
             - status: str (Planned/Confirmed/Cancelled/Completed)
-            - trip_group_date: str
+            - travel_date: str
 
     Returns:
         list of dict with Gantt task data
@@ -36,8 +36,8 @@ def get_gantt_data(filters: str | None = None) -> list:
             base_filters["end_date"] = ["<=", filters["end_date"]]
         if filters.get("status"):
             base_filters["status"] = filters["status"]
-        if filters.get("trip_group_date"):
-            base_filters["trip_group_date"] = filters["trip_group_date"]
+        if filters.get("travel_date"):
+            base_filters["travel_date"] = filters["travel_date"]
         if filters.get("batch"):
             base_filters["batch"] = filters["batch"]
 
@@ -53,7 +53,7 @@ def get_gantt_data(filters: str | None = None) -> list:
                 "max_crew",
                 "current_crew",
                 "trip_name",
-                "trip_group_date",
+                "travel_date",
                 "batch",
             ],
             order_by="start_date asc",
@@ -95,7 +95,7 @@ def get_gantt_data(filters: str | None = None) -> list:
                 "progress": 100 if slot.status == "Completed" else (50 if slot.status == "Confirmed" else 0),
                 "status": slot.status,
                 "trip_name": slot.trip_name,
-                "trip_group_date": slot.trip_group_date,
+                "travel_date": slot.travel_date,
                 "batch": slot.batch or "",
                 "batch_label": batch_label,
                 "max_crew": slot.max_crew or 1,
@@ -257,7 +257,7 @@ def get_slot_detail(slot_name: str) -> dict:
                 "status": slot.status,
                 "max_crew": slot.max_crew or 1,
                 "current_crew": slot.current_crew or 0,
-                "trip_group_date": slot.trip_group_date,
+                "travel_date": slot.travel_date,
                 "trip_name": slot.trip_name,
                 "notes": slot.notes,
             },
@@ -806,3 +806,109 @@ def remove_crew_from_slot(slot_name: str, crew_id: str) -> dict:
         frappe.log_error(f"Error removing crew from slot: {str(e)}", "Resources Management API")
         frappe.throw(str(e))
 
+
+
+# ══════════════════════════════════════════════
+# DIREKTORI CREW (Travel Manager > Individuals > Crew — Dec 2026)
+# ══════════════════════════════════════════════
+
+# Bacaan direktori crew = 4 role desk Travel Manager (corak
+# MANAGE_TRIP_ROLES api/manage_trip_booking.py) — halaman memaparkan
+# kontak crew (emel/akaun user).
+CREW_DIRECTORY_ROLES = ["System Manager", "Tour Manager", "Tour Operator",
+                        "Accounts User"]
+
+
+def _require_crew_directory_access():
+    if not frappe.session.user or frappe.session.user == "Guest":
+        frappe.throw(_("Please login to access this page"),
+                     frappe.PermissionError)
+    user_roles = frappe.get_roles()
+    if not any(role in CREW_DIRECTORY_ROLES for role in user_roles):
+        frappe.throw(
+            _("You do not have permission to access this page. Required roles: {0}")
+            .format(", ".join(CREW_DIRECTORY_ROLES)),
+            frappe.PermissionError,
+        )
+
+
+@frappe.whitelist()
+def get_crew_directory(search: str = "", status: str = "", grade: str = "",
+                       role_position: str = "", limit: int = 500) -> dict:
+    """Direktori SEMUA crew (orang — master doctype Crew) untuk halaman
+    Crew (Travel Manager, Dec 2026): datatable carian server-side +
+    penapis status/grade/posisi. Perancangan SLOT/Gantt kekal di halaman
+    /app/travel-resources (sedia ada) — direktori ini merujuknya.
+
+    Setiap baris dibawa bilangan alokasi slot seumur hidup + slot akan
+    datang (Crew Allocation → Crew Slot) SEKALI panggilan (GROUP BY)."""
+    _require_crew_directory_access()
+    limit = max(1, min(int(limit or 500), 1000))
+
+    conds = []
+    params = {"limit": limit}
+    if (search or "").strip():
+        params["search"] = "%{}%".format(search.strip())
+        conds.append("""(c.name LIKE %(search)s
+            OR IFNULL(c.crew_name, '') LIKE %(search)s
+            OR IFNULL(c.email, '') LIKE %(search)s
+            OR IFNULL(c.department, '') LIKE %(search)s)""")
+    if (status or "").strip():
+        params["status"] = status.strip()
+        conds.append("c.status = %(status)s")
+    if (grade or "").strip():
+        params["grade"] = grade.strip()
+        conds.append("c.grade = %(grade)s")
+    if (role_position or "").strip():
+        params["role_position"] = role_position.strip()
+        conds.append("c.role_position = %(role_position)s")
+    where = ("WHERE " + " AND ".join(conds)) if conds else ""
+
+    rows = frappe.db.sql(
+        """
+        SELECT
+            c.name,
+            c.crew_name,
+            c.status,
+            c.grade,
+            c.role_position,
+            c.department,
+            c.email,
+            c.user,
+            c.modified,
+            (SELECT COUNT(*) FROM `tabCrew Allocation` ca
+             WHERE ca.crew = c.name AND ca.parenttype = 'Crew Slot') AS slot_count,
+            (SELECT COUNT(*) FROM `tabCrew Allocation` ca2
+             JOIN `tabCrew Slot` cs ON cs.name = ca2.parent
+             WHERE ca2.crew = c.name AND ca2.parenttype = 'Crew Slot'
+               AND IFNULL(cs.end_date, cs.start_date) >= %(today)s
+               AND cs.status NOT IN ('Cancelled', 'Completed')) AS upcoming_slots
+        FROM `tabCrew` c
+        {where}
+        ORDER BY c.crew_name asc
+        LIMIT %(limit)s
+        """.format(where=where),
+        dict(params, today=nowdate()),
+        as_dict=True,
+    )
+    total = frappe.db.sql(
+        "SELECT COUNT(*) AS c FROM `tabCrew` c {where}".format(where=where),
+        params,
+        as_dict=True,
+    )[0].c
+
+    by_status = {
+        r.status: r.c
+        for r in frappe.db.sql(
+            "SELECT status, COUNT(*) AS c FROM `tabCrew` GROUP BY status",
+            as_dict=True,
+        )
+    }
+
+    return {
+        "rows": rows,
+        "total": total,
+        "truncated": total > len(rows),
+        "by_status": {s: by_status.get(s, 0) for s in
+                      ("Active", "Inactive", "On Leave")},
+    }

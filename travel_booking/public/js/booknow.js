@@ -4,8 +4,8 @@
 // pattern yang sama dengan portal.js/portal_booking.js/dsb untuk
 // traveller.html).
 //
-// Data dari Frappe (trip_group_dates, trip_packages, trip_master,
-// trip_group_date) dibaca dari elemen <script id="pageData"> yang kekal
+// Data dari Frappe (travel_dates, trip_packages, trip_master,
+// travel_date) dibaca dari elemen <script id="pageData"> yang kekal
 // inline dalam booking.html (perlu Jinja templating server-side, tak boleh
 // dipindah ke fail static).
 
@@ -17,13 +17,13 @@ try { _data = JSON.parse(_dataEl.textContent); } catch(e) {
   alert("Unable to load booking data. Please refresh the page.");
   window.location.href = "/trips";
 }
-const trip_group_dateS    = _data.trip_group_dates;
+const travelDatesS    = _data.travel_dates;
 const TRIP_PACKAGES = _data.trip_packages;
 // {tripName: true|false} — cruise trip papar & susun tarikh ikut SAILING date
 // (sailing_start), bukan departure_date. Sumber: trip_is_cruise di booking.py.
 const TRIP_CRUISE_FLAGS = _data.trip_cruise_flags || {};
 const INIT_TRIP   = _data.trip_master;
-const INIT_DATE   = _data.trip_group_date;
+const INIT_DATE   = _data.travel_date;
 // Kosong untuk Guest (customer biasa, tak login) — cookie kosong dah
 // cukup selamat untuk endpoint allow_guest (rujuk apiCall()). Terisi
 // HANYA kalau session semasa authenticated (repeat customer baru login
@@ -38,11 +38,13 @@ const CSRF_TOKEN  = _data.csrf_token || "";
 // PAPARAN sahaja: gate OTP sebenar disahkan semula di confirm_booking().
 var BOOKING_ACTOR = (_data && _data.booking_actor) || null;
 
-// ─── F5 STRUKTUR BAHARU (flag use_package_offers dari booknow.py) ───
+// ─── F5: struktur baharu satu-satunya laluan (cutover selesai) ───
 // Bila ON: item pakej terpilih membawa kunci `travel_package` + `offer`
 // (disuntik oleh shim katalog) — dihantar ke confirm_booking supaya
 // backend cabang ke aliran tulis struktur baharu (stok offer ditolak).
-var USE_PACKAGE_OFFERS = !!(_data && _data.use_package_offers);
+var USE_PACKAGE_OFFERS = true; // cutover F5 — sentiasa aktif
+var DEFAULT_CONSULTANT = (_data && _data.default_consultant) || "";
+var state_consultant   = DEFAULT_CONSULTANT;
 
 // ─── SESSION PROFILE (prefill Step 2 untuk user yang sudah login) ──
 // {full_name, phone} — data user SENDIRI dari session, dikira server-side
@@ -86,7 +88,7 @@ var _b2bPctPending = false;
 const state = {
   step:         0,
   trip_master:  INIT_TRIP,
-  trip_group_date:    INIT_DATE,
+  travel_date:    INIT_DATE,
   trip_package: "",
   trip_name:    "",
   group_name:   "",
@@ -137,22 +139,26 @@ var state_payment_settings = {
   cashback_enabled:          true,
   cashback_percent:          5,
   default_deposit_percent:   20,
+  default_final_payment_days: 30,
+  payment_term_note:         "",
+  hold_expiry_hours:         72,
+  manual_payment_methods:    [],
   online_payment_enabled:    true,
   online_payment_min_amount: 0,
 };
 
-// Kapasiti PERINGKAT TRIP (Trip Group Date.max_participants). group_seats_left
-// = baki tempat (max_participants − SUM booked_pax booking lain, dari
-// www/booking.py). null/undefined → UNLIMITED (max_participants = 0) → tiada
-// had di frontend. Dipakai groupCapLeft() (baris guest itemized) supaya jumlah
-// guest SEMUA room tak melebihi baki kapasiti trip — sepadan dengan gate
-// backend confirm_booking() yang juga guna seats_left (bukan max_participants
-// mentah).
+// Kapasiti PERINGKAT TARIKH — seats kini dari katalog baharu (`seats_left`
+// per Travel Date). group_seats_left = baki tempat tarikh terpilih, diambil
+// terus daripada katalog (tiada lagi kiraan max_participants − booked_pax
+// sisi frontend). null/undefined → UNLIMITED → tiada had di frontend.
+// Dipakai groupCapLeft() (baris guest itemized) supaya jumlah
+// guest SEMUA room tak melebihi baki kapasiti tarikh — sepadan dengan gate
+// backend confirm_booking() yang juga guna seats_left.
 function syncGroupSeatsLeft() {
-  var all = (typeof trip_group_dateS !== "undefined" && trip_group_dateS)
-    ? (trip_group_dateS[state.trip_master] || []) : [];
-  var tgd = all.find(function(g) { return g.name === state.trip_group_date; });
-  state.group_seats_left = tgd ? tgd.seats_left : null;
+  var all = (typeof travelDatesS !== "undefined" && travelDatesS)
+    ? (travelDatesS[state.trip_master] || []) : [];
+  var td = all.find(function(g) { return g.travel_date === state.travel_date; });
+  state.group_seats_left = td ? td.seats_left : null;
 }
 
 // Jumlah guest (main_guests + extra_beds + infants) SEMUA room — dipakai
@@ -370,7 +376,7 @@ function hideLoading() {
 
 function saveState() {
   try {
-    if (!state.trip_group_date || !state.trip_package || state.step < 1 || state.step >= 4) return;
+    if (!state.travel_date || !state.trip_package || state.step < 1 || state.step >= 5) return;
     var bn = document.getElementById("bnwBillingName");
     var be = document.getElementById("bnwBillingEmail");
     var bp = document.getElementById("bnwBillingPhone");
@@ -394,10 +400,10 @@ function saveState() {
       billing.country       = _addr.bnwBillingCountry;
     }
     var snap = {
-      step:         Math.min(state.step, 3),
+      step:         Math.min(state.step, 4),
       trip_master:  state.trip_master,
-      trip_group_date:    state.trip_group_date,
-      trip_package: state.trip_package,
+      travel_date:    state.travel_date,
+      package_offer: state.trip_package,
       trip_name:    state.trip_name,
       group_name:   state.group_name,
       package_label: state.package_label,
@@ -434,6 +440,7 @@ function saveState() {
       terms_ok:     (function() { var cb = document.getElementById("bnwTermsAccept"); return cb ? !!cb.checked : false; })(),
       terms_ref:    (function() { var c = document.getElementById("bnwTermsCard"); return c ? (c.getAttribute("data-terms-name") || "") : ""; })(),
       cust_message: (function() { var el = document.getElementById("bnwCustomerMessage"); return el ? el.value : ""; })(),
+      consultant:   (function() { var el = document.getElementById("bnwConsultantSelect"); return el ? el.value : (state_consultant || ""); })(),
       // Pilihan addon (Step 2) — {addon_package: qty}. Bertahan refresh /
       // Back dari Stripe supaya re-confirm menghantar semula nilai sama.
       addons:       (state.addons || {}),
@@ -589,15 +596,15 @@ async function apiCall(method, args, useGet) {
 // (cth format varian lama "TP260913:1") atau pakej yang dah ditapis
 // keluar oleh currency filter server. get_booking_details dengan nama
 // sedemikian memulangkan error "Trip Package not found" / 0 kabin —
-// jadi sentiasa sahkan semula terhadap senarai pakej sah TGD semasa:
-//   1. nama tepat wujud dalam TRIP_PACKAGES[TGD]      → kekal
+// jadi sentiasa sahkan semula terhadap senarai pakej sah TD semasa:
+//   1. nama tepat wujud dalam TRIP_PACKAGES[TD]       → kekal
 //   2. buang suffix varian lama ":N" → cuba padan semula
-//   3. fallback pakej PERTAMA TGD itu
+//   3. fallback pakej PERTAMA TD itu
 // state.trip_package dikemas kini supaya API + payload kemudian
 // (confirm_booking dsb.) semuanya konsisten dengan nama muktamad.
 function resolveTripPackageName() {
-  var pkgs = (typeof TRIP_PACKAGES !== "undefined" && TRIP_PACKAGES[state.trip_group_date])
-    ? TRIP_PACKAGES[state.trip_group_date] : [];
+  var pkgs = (typeof TRIP_PACKAGES !== "undefined" && TRIP_PACKAGES[state.travel_date])
+    ? TRIP_PACKAGES[state.travel_date] : [];
   var name = state.trip_package || "";
   var hit = pkgs.find(function(p) { return p.name === name; });
   if (!hit && name) {
@@ -619,10 +626,10 @@ function restoreWizard() {
   if (!raw) return false;
   var snap;
   try { snap = JSON.parse(raw); } catch (e) { return false; }
-  if (!snap || !snap.trip_group_date || !snap.trip_package || snap.step === undefined) return false;
+  if (!snap || !snap.travel_date || !snap.trip_package || snap.step === undefined) return false;
 
   state.trip_master  = snap.trip_master || "";
-  state.trip_group_date    = snap.trip_group_date;
+  state.travel_date    = snap.travel_date;
   state.trip_package = snap.trip_package;
   state.trip_name    = snap.trip_name || "";
   state.group_name   = snap.group_name || "";
@@ -649,8 +656,8 @@ function restoreWizard() {
   // fallback _restoredPkgs[0] di bawah hanya betulkan selectedPackage
   // TETAPI state.trip_package kekal basi, dan loadCabins() tetap hantar
   // nama pakej tidak sah ke API (punca error "Trip Package not found").
-  var _restoredPkgs = (typeof TRIP_PACKAGES !== "undefined" && TRIP_PACKAGES[state.trip_group_date])
-    ? TRIP_PACKAGES[state.trip_group_date] : [];
+  var _restoredPkgs = (typeof TRIP_PACKAGES !== "undefined" && TRIP_PACKAGES[state.travel_date])
+    ? TRIP_PACKAGES[state.travel_date] : [];
   resolveTripPackageName();
   selectedPackage = _restoredPkgs.find(function(p) { return p.name === state.trip_package; }) || (_restoredPkgs[0] || null);
 
@@ -803,6 +810,11 @@ function restoreWizard() {
         if (_cntR) _cntR.textContent = String(_msgR.value.length);
       }
     }
+    if (snap.consultant !== undefined) {
+      state_consultant = snap.consultant || DEFAULT_CONSULTANT || "";
+      var _consR = document.getElementById("bnwConsultantSelect");
+      if (_consR && state_consultant) _consR.value = state_consultant;
+    }
 
     // Susun atur langkah (5 langkah): 1=Rooms, 2=Add-ons, 3=Billing,
     // 4=Payment, 5=Confirmation. Restore paling jauh = Payment (4) —
@@ -889,25 +901,68 @@ function checkStripeReturn() {
 
   var bookingNumber   = params.get("ref");
   var prName          = params.get("pr");
+  var returnToken     = params.get("t") || "";
+  var isManualReturn  = params.get("mp") === "1";
+  var isHeldReturn    = params.get("held") === "1";
   var paymentIntentId = params.get("payment_intent"); // Stripe auto-append selepas redirect
   if (!bookingNumber) return false;
 
-  showLoading("Confirming your payment...");
+  showLoading(
+    isHeldReturn ? "Loading your held booking..." :
+    isManualReturn ? "Loading your booking confirmation..." :
+    "Confirming your payment..."
+  );
 
-  // FALLBACK VERIFICATION — jangan bergantung pada webhook Stripe semata-
-  // mata. get_payment_result() semak status PaymentIntent TERUS dari
-  // Stripe dan (kalau 'succeeded' tapi Payment Request kita masih belum
-  // 'Paid') trigger set_as_paid() server-side SEGERA. Tanpa ni, webhook
-  // yang lambat >18 saat buat screen confirm papar "Pending" +
-  // "Amount Paid RM 0.00" walaupun bayaran sebenar dah berjaya —
-  // inilah punca paparan sifar pada screen pengesahan bayaran.
-  // Silent-fail (catch kosong) — polling di bawah tetap jalan walau apa
-  // pun hasil verification ni.
+  // Manual Payment & Held Booking tidak melalui webhook Stripe — buat satu
+  // panggilan get_wizard_confirmation terus tanpa polling 18 saat.
+  if (isManualReturn || isHeldReturn) {
+    loadDirectReturnConfirmation(bookingNumber, returnToken, isManualReturn ? "manual" : "held");
+    return true;
+  }
+
   var verifyFirst = paymentIntentId ? verifyPaymentIntent(paymentIntentId) : Promise.resolve();
   verifyFirst.then(function() {
     pollWizardConfirmation(bookingNumber, prName, 0);
   });
   return true;
+}
+
+function loadDirectReturnConfirmation(bookingNumber, token, returnMode) {
+  var _savedSnapshot = null;
+  try {
+    var _rawSnap = sessionStorage.getItem("bnw_confirm_snapshot");
+    if (_rawSnap) {
+      _savedSnapshot = JSON.parse(_rawSnap);
+      if (_savedSnapshot && _savedSnapshot.booking_number !== bookingNumber) {
+        _savedSnapshot = null;
+      }
+    }
+  } catch(_e) {}
+
+  apiCall(
+    "travel_booking.api.booking.get_wizard_confirmation",
+    { booking_number: bookingNumber, token: token || "" },
+    true
+  ).then(function(result) {
+    if (!result || result.exc) {
+      renderStripeReturnConfirmation(bookingNumber, _savedSnapshot, true, returnMode);
+      return;
+    }
+    if (_savedSnapshot) {
+      var _merged = Object.assign({}, _savedSnapshot, result);
+      if (!_merged.trip_name && _savedSnapshot.trip_name) _merged.trip_name = _savedSnapshot.trip_name;
+      if (!_merged.departure_date && _savedSnapshot.departure_date) _merged.departure_date = _savedSnapshot.departure_date;
+      if (!_merged.return_date && _savedSnapshot.return_date) _merged.return_date = _savedSnapshot.return_date;
+      if (!_merged.total_rooms && _savedSnapshot.total_rooms) _merged.total_rooms = _savedSnapshot.total_rooms;
+      if (!_merged.total_guests && _savedSnapshot.total_guests) _merged.total_guests = _savedSnapshot.total_guests;
+      result = _merged;
+    }
+    clearWizardState();
+    renderStripeReturnConfirmation(bookingNumber, result, true, returnMode);
+    try { sessionStorage.removeItem("bnw_confirm_snapshot"); } catch(_e) {}
+  }).catch(function() {
+    renderStripeReturnConfirmation(bookingNumber, _savedSnapshot, true, returnMode);
+  });
 }
 
 // Sahkan PaymentIntent guna backend (bukan percaya redirect_status URL —
@@ -1013,12 +1068,19 @@ function pollWizardConfirmation(bookingNumber, prName, attempt) {
 // kosong selepas full-page redirect (wizard state client-side hilang konteks).
 // Semua maklumat di sini datang dari backend (get_wizard_confirmation), bukan
 // dari state client yang tak boleh dipercayai selepas redirect luar.
-function renderStripeReturnConfirmation(bookingNumber, result, isSettled) {
+function _formatTravelDateRange(depDate, retDate) {
+  if (!depDate) return "-";
+  return fmtDate(depDate) + (retDate ? " – " + fmtDate(retDate) : "");
+}
+
+function renderStripeReturnConfirmation(bookingNumber, result, isSettled, returnMode) {
   hideLoading();
   document.getElementById("bnwConfirmRef").textContent = bookingNumber;
 
   var bookingStatus = result ? (result.booking_status || "") : "";
-  renderConfirmStatusBadge(bookingStatus);
+  var isHeldMode = (returnMode === "held") || (result && result.checkout_method === "Held Booking");
+  var isManualMode = (returnMode === "manual") || (result && result.checkout_method === "Manual Transfer");
+  renderConfirmStatusBadge(isHeldMode ? "Held Booking" : bookingStatus);
   renderConfirmActions(bookingStatus, bookingNumber);
 
   // Event GA4 purchase — pulangan dari Stripe (online payment). Booking
@@ -1052,15 +1114,13 @@ function renderStripeReturnConfirmation(bookingNumber, result, isSettled) {
     var bannerName5El = document.getElementById("bnwBannerTripName5");
     if (bannerName5El) bannerName5El.textContent = result.trip_name || "";
 
-    // Group Summary line: "Group: 2026-09-13 : TRIP2613 : Cruise + Flight"
+    // Travel Date summary line pada banner (Item 8: ganti Group info kepada Travel Date)
     var bannerSum5El = document.getElementById("bnwBannerSummary5");
     if (bannerSum5El) {
-      var groupText = "Group: " + (result.group_name || "");
-      // Append package type if available
-      if (result.package_label && !groupText.includes(result.package_label)) {
-        groupText += " : " + result.package_label;
-      }
-      bannerSum5El.textContent = groupText;
+      var tdText = result.departure_date
+        ? "Travel Date: " + _formatTravelDateRange(result.departure_date, result.return_date)
+        : (result.package_label || "");
+      bannerSum5El.textContent = tdText;
     }
 
     // Departure/Return Dates line: "Departure: 13 Sep 2026 – 22 Sep 2026 ✈️"
@@ -1162,26 +1222,49 @@ function renderStripeReturnConfirmation(bookingNumber, result, isSettled) {
         '<div class="bnw-confirm-row"><span>Payment Status</span><strong>' + result.payment_status + '</strong></div>';
     }
 
+    // ITEM 8: Travel Date (tarikh pergi–balik) & jumlah keseluruhan bilik/kabin sahaja
+    var travelDateStr = _formatTravelDateRange(result.departure_date, result.return_date);
+    var roomUnitLabel = result.is_cruise_trip ? "Total Cabins" : "Total Rooms";
+    var totalRoomsRow = (result.total_rooms > 0)
+      ? '<div class="bnw-confirm-row"><span>' + roomUnitLabel + '</span><strong>' + result.total_rooms + '</strong></div>'
+      : '';
+    var totalGuestsRow = (result.total_guests > 0)
+      ? '<div class="bnw-confirm-row"><span>Total Guests</span><strong>' + result.total_guests + '</strong></div>'
+      : '';
+    var methodRow = "";
+    if (isHeldMode) {
+      methodRow = '<div class="bnw-confirm-row"><span>Payment Method</span><strong>Held Booking (Pay Later)</strong></div>';
+      if (result.hold_expires_on) {
+        methodRow += '<div class="bnw-confirm-row"><span>Hold Valid Until</span><strong>' + result.hold_expires_on + '</strong></div>';
+      }
+    } else if (isManualMode) {
+      var mpLabel = result.manual_payment_method ? ("Manual Payment (" + result.manual_payment_method + ")") : "Manual Payment";
+      methodRow = '<div class="bnw-confirm-row"><span>Payment Method</span><strong>' + mpLabel + '</strong></div>';
+      if (result.manual_payment_amount > 0 && !amountPaidRow) {
+        methodRow += '<div class="bnw-confirm-row"><span>Submitted Amount</span><strong>' + fmt(result.manual_payment_amount) + ' (Pending Verification)</strong></div>';
+      }
+    }
+
     document.getElementById("bnwConfirmDetails").innerHTML =
       '<div class="bnw-confirm-row"><span>Trip</span><strong>' + (result.trip_name || "") + '</strong></div>' +
-      '<div class="bnw-confirm-row"><span>Departure Group</span><strong>' + (result.group_name || "") + '</strong></div>' +
+      '<div class="bnw-confirm-row"><span>Travel Date</span><strong>' + travelDateStr + '</strong></div>' +
+      totalGuestsRow + totalRoomsRow +
+      methodRow +
       '<div class="bnw-confirm-row"><span>Total</span><strong>' + fmt(result.grand_total || 0) + '</strong></div>' +
       amountPaidRow + balanceDueRow + paymentStatusRow +
       '<div class="bnw-confirm-row"><span>Booking Ref</span><strong>' + bookingNumber + '</strong></div>';
 
-    // Blok Add-ons — data dari snapshot (state client hilang selepas
-    // redirect Stripe); laluan ini sentiasa Online Payment.
+    // Blok Add-ons — data dari snapshot
     renderAddonConfirmBox(
       bookingNumber,
       result.addon_lines || [],
       !!result.addons_created,
       result.addon_total || 0,
       result.addons_error || "",
-      "Online Payment"
+      isHeldMode ? "Pay Later" : (isManualMode ? "Manual Transfer" : "Online Payment")
     );
   } else {
     // Result is null — API failed or returned error
-    // Show minimal info but still display the banner & basic details
     var banner5El = document.getElementById("bnwTripBanner5");
     if (banner5El) banner5El.style.display = "";
 
@@ -1193,13 +1276,21 @@ function renderStripeReturnConfirmation(bookingNumber, result, isSettled) {
       '<div class="bnw-confirm-row" style="color:#666;"><span>Status</span><strong>Loading details...</strong></div>';
   }
 
-  if (isSettled === false) {
+  if (isHeldMode) {
+    document.getElementById("bnwConfirmEmail").innerHTML =
+      'Your booking has been placed on hold.' +
+      (result && result.cust_email ? ' Confirmation sent to <strong>' + result.cust_email + '</strong>.' : '') +
+      '<br>Log in to your portal anytime before the hold expires to complete your payment.';
+  } else if (isManualMode) {
+    document.getElementById("bnwConfirmEmail").innerHTML =
+      'Thank you — your manual payment proof has been received.' +
+      (result && result.cust_email ? ' Confirmation sent to <strong>' + result.cust_email + '</strong>.' : '') +
+      '<br>We\'ll notify you by email once your payment is verified.';
+  } else if (isSettled === false) {
     document.getElementById("bnwConfirmEmail").innerHTML =
       'Your payment is being confirmed. This can take up to a minute — ' +
       'you will receive an email confirmation shortly. No need to pay again.';
   } else {
-    // Traveller details boleh diisi bila-bila masa (kunci dah dibuang) —
-    // mesej sama untuk semua status lepas payment settled (Accepted ke atas).
     document.getElementById("bnwConfirmEmail").innerHTML =
       'A confirmation email has been sent with your booking details.<br>' +
       'Complete traveller details anytime in your portal.';
@@ -1242,17 +1333,17 @@ function _getBillingPhoneFull() {
 }
 
 // ─── DEEP LINK: ?trip=PACKAGE_ID (jump terus dari marketing site) ──
-// Satu Trip Package boleh SAH untuk BANYAK Trip Group Date (hubungan
+// Satu Trip Package boleh SAH untuk BANYAK Travel Date (hubungan
 // many-to-many melalui child table 'Trip Package Group Date Select' —
 // rujuk trip_package.json/select_group_by_date) — jadi bagi satu Package
 // ID sahaja, kita TAK semestinya dapat SATU sailing date secara unik.
-// Strategi: kumpul SEMUA Trip Group Date yang package ni sah untuknya,
+// Strategi: kumpul SEMUA Travel Date yang package ni sah untuknya,
 // utamakan sailing AKAN DATANG (>= hari ini) yang TERAWAL — kalau semua
 // dah lepas tarikh, fallback ke yang terawal keseluruhan (lebih baik
 // drpd gagal terus). Customer tetap boleh tukar tarikh sendiri di UI
 // lepas ni.
 //
-// Data (TRIP_PACKAGES, trip_group_dateS) SUDAH dimuatkan penuh di
+// Data (TRIP_PACKAGES, travelDatesS) SUDAH dimuatkan penuh di
 // client-side (JSON dari server, rujuk _data di atas) — tiada perlu
 // panggilan API tambahan untuk resolve ni.
 
@@ -1297,7 +1388,7 @@ if (!_restored) {
       _cart = null;
     }
     state.trip_master  = _cart.trip_master;
-    state.trip_group_date = _cart.group_date;
+    state.travel_date = _cart.group_date;
     state.trip_name     = _cart.trip_name || "";
     state.is_cruise_trip = !!_cart.is_cruise;
     // Reserve dari kad kabin (page trip): kategori kabin pra-pilih untuk
@@ -1305,43 +1396,43 @@ if (!_restored) {
     // (sah + available; kosong/salah → bilik pertama mula kosong).
     state.prefill_room_category = _cart.room_category || "";
 
-    // ── REVERSE TRACE (cruise): tentukan TGD SEBENAR dari (pakej + tarikh
+    // ── REVERSE TRACE (cruise): tentukan TD SEBENAR dari (pakej + tarikh
     // berlepas) ── Radio tarikh di page trip kini mewakili DEPARTURE date
-    // (dulu sailing date); TGD yang tepat ditentukan semula di sini daripada
+    // (dulu sailing date); TD yang tepat ditentukan semula di sini daripada
     // pautan pakej sebenar. Kunci padanan ikut departure_date || sailing_start
-    // — sama dengan kunci peta departure_tgds server. Cart lama (pra-fix)
+    // — sama dengan kunci peta departure_tds server. Cart lama (pra-fix)
     // yang membawa sailing_start dalam medan lama masih dipadankan selagi
-    // nilainya sama; tiada padanan → TGD cart dikekalkan.
+    // nilainya sama; tiada padanan → TD cart dikekalkan.
     if (state.is_cruise_trip && _cart.package_name) {
-      var _tdsAll = (typeof trip_group_dateS !== "undefined" && trip_group_dateS)
-        ? (trip_group_dateS[state.trip_master] || []) : [];
+      var _tdsAll = (typeof travelDatesS !== "undefined" && travelDatesS)
+        ? (travelDatesS[state.trip_master] || []) : [];
       var _depKey = _cart.departure_date || _cart.sailing_start || "";
       if (!_depKey) {
-        // Cart lama tanpa kunci tarikh — terbitkan dari TGD cart (jika sah).
-        var _cartTd = _tdsAll.find(function (g) { return g.name === state.trip_group_date; });
+        // Cart lama tanpa kunci tarikh — terbitkan dari TD cart (jika sah).
+        var _cartTd = _tdsAll.find(function (g) { return g.travel_date === state.travel_date; });
         _depKey = (_cartTd && (_cartTd.departure_date || _cartTd.sailing_start)) || "";
       }
       if (_depKey) {
         var _cands = _tdsAll.filter(function (g) {
           return (g.departure_date || g.sailing_start) === _depKey
-            && ((typeof TRIP_PACKAGES !== "undefined" && TRIP_PACKAGES[g.name]) || [])
+            && ((typeof TRIP_PACKAGES !== "undefined" && TRIP_PACKAGES[g.travel_date]) || [])
               .some(function (p) { return p.name === _cart.package_name; });
         });
         if (_cands.length === 1) {
-          state.trip_group_date = _cands[0].name;
+          state.travel_date = _cands[0].travel_date;
         } else if (_cands.length > 1) {
           // Pilihan departure date (popup di page trip) dihormati selagi
           // masih salah satu kandidat; jika tidak, gunakan yang terawal.
-          var _stillValid = _cands.some(function (g) { return g.name === state.trip_group_date; });
-          if (!_stillValid) state.trip_group_date = _cands[0].name;
+          var _stillValid = _cands.some(function (g) { return g.travel_date === state.travel_date; });
+          if (!_stillValid) state.travel_date = _cands[0].travel_date;
         }
       }
     }
 
     // Resolve selectedPackage dari TRIP_PACKAGES (diperlukan oleh loadCabins
     // dan fungsi lain seperti banner type display)
-    var _pkgs = (typeof TRIP_PACKAGES !== "undefined" && TRIP_PACKAGES[state.trip_group_date])
-      ? TRIP_PACKAGES[state.trip_group_date] : [];
+    var _pkgs = (typeof TRIP_PACKAGES !== "undefined" && TRIP_PACKAGES[state.travel_date])
+      ? TRIP_PACKAGES[state.travel_date] : [];
 
     // Cari dalam current group date dulu
     selectedPackage = _cart.package_name
@@ -1365,7 +1456,7 @@ if (!_restored) {
     // FALLBACK currency-filter: pakej cart tak wujud dalam TRIP_PACKAGES —
     // server tapis pakej ikut currency listing (polisi get_trip_detail),
     // jadi cart lama / dari fallback native boleh bawa pakej currency lain.
-    // Guna pakej pertama TGD itu — elak pakej fantom (harga/currency kosong).
+    // Guna pakej pertama TD itu — elak pakej fantom (harga/currency kosong).
     if (!selectedPackage && _pkgs.length) {
       selectedPackage = _pkgs[0];
     }
@@ -1396,11 +1487,11 @@ if (!_restored) {
       || "RM";
 
 
-    var _allTds = (typeof trip_group_dateS !== "undefined" && trip_group_dateS)
-      ? (trip_group_dateS[state.trip_master] || []) : [];
-    var _td = _allTds.find(function(g) { return g.name === state.trip_group_date; });
+    var _allTds = (typeof travelDatesS !== "undefined" && travelDatesS)
+      ? (travelDatesS[state.trip_master] || []) : [];
+    var _td = _allTds.find(function(g) { return g.travel_date === state.travel_date; });
     if (_td) {
-      state.group_name = _td.trip_group_name || (fmtDate(_td.departure_date) + ' – ' + fmtDate(_td.return_date));
+      state.group_name = _td.travel_date_name || (fmtDate(_td.departure_date) + ' – ' + fmtDate(_td.return_date));
     }
 
     // MULTI-COMPANY: pastikan currency billing konsisten dengan
@@ -1456,7 +1547,7 @@ async function loadCabins() {
     const data = await apiCall(
       "travel_booking.api.booking.get_booking_details",
       Object.assign(
-        { trip_group_date: state.trip_group_date, trip_package: state.trip_package },
+        { travel_date: state.travel_date, package_offer: state.trip_package },
         _offerParams
       ),
       true  // GET
@@ -1466,8 +1557,8 @@ async function loadCabins() {
     // is_cruise_trip: penentu model harga/kapasiti — cruise=slot (Main Guest/
     // Extra Bed/Infant), non-cruise=umur (Adult/Children/Infant).
     state.is_cruise_trip = !!(data.trip && data.trip.is_a_cruise_trip);
-    // Sync baki kapasiti trip (seats_left) untuk limiter groupCapFor() di
-    // stage 2 — null = unlimited (max_participants = 0). Dipanggil di sini
+    // Sync baki kapasiti tarikh (seats_left) untuk limiter groupCapFor() di
+    // stage 2 — null = unlimited. Dipanggil di sini
     // (loadCabins) supaya kedua-dua flow — restoreWizard — dapat
     // nilai terkini tanpa duplikasi.
     syncGroupSeatsLeft();
@@ -1482,33 +1573,23 @@ async function loadCabins() {
     var bannerNameEl = document.getElementById("bnwBannerTripName");
     if (bannerNameEl && data.trip) bannerNameEl.textContent = data.trip.trip_name;
 
-    // ── Hero cover — gambar cover trip sebagai background banner.
-    // Trip tak berubah sepanjang wizard → apply sekali ke SEMUA banner
-    // (Step 1-4) melalui CSS var --bnw-hero-img; gradient gelap di CSS
-    // kekal melindungi kebolehbacaan teks di atas gambar.
-    var _heroImg = (data.trip && data.trip.trip_image) || "/assets/travel_booking/img/defaultaroya.jpg";
-    ["", "2", "3", "4", "5"].forEach(function(_sfx) {
-      var _bEl = document.getElementById("bnwTripBanner" + _sfx);
-      if (_bEl) _bEl.style.setProperty("--bnw-hero-img", 'url("' + _heroImg + '")');
-    });
-
-    // ── Papar maklumat dari SELECTED TRIP GROUP DATE (②) ──
-    // Gunakan state.trip_group_date (dari cart) untuk lookup Trip Group Date info.
-    // Ini adalah group date yang USER PILIH dari dropdown di trip.html.
+    // ── Papar maklumat dari SELECTED TRAVEL DATE (②) ──
+    // Gunakan state.travel_date (dari cart) untuk lookup Travel Date info.
+    // Ini adalah tarikh yang USER PILIH dari dropdown di trip.html.
     var _selectedTgd = null;
-    if (trip_group_dateS && trip_group_dateS[state.trip_master]) {
-      _selectedTgd = trip_group_dateS[state.trip_master].find(function(g) {
-        return g.name === state.trip_group_date;
+    if (travelDatesS && travelDatesS[state.trip_master]) {
+      _selectedTgd = travelDatesS[state.trip_master].find(function(g) {
+        return g.travel_date === state.travel_date;
       }) || null;
     }
 
-    // Group Name (SKU format — full name dari Trip Group Date doctype).
-    // Format "Group: <trip_group_name>" SAHAJA — sama dengan banner Step 2-4
+    // Group Name (nama paparan — full name dari Travel Date).
+    // Format "Group: <travel_date_name>" SAHAJA — sama dengan banner Step 2-4
     // (_updateBannerCore) supaya banner konsisten merentasi wizard. Dahulu
-    // Step 1 prepend kod TGD ("RT2606 / ...") yang Steps 2-4 tak papar.
+    // Step 1 prepend kod TD ("RT2606 / ...") yang Steps 2-4 tak papar.
     var bannerGroupEl = document.getElementById("bnwBannerGroupName");
     if (bannerGroupEl) {
-      var _groupName = (_selectedTgd && _selectedTgd.trip_group_name) || (data.trip_group_date && data.trip_group_date.trip_group_name) || "";
+      var _groupName = (_selectedTgd && _selectedTgd.travel_date_name) || (data.travel_date && data.travel_date.travel_date_name) || "";
       bannerGroupEl.textContent = "Group: " + _groupName;
     }
 
@@ -1548,7 +1629,7 @@ async function loadCabins() {
     }
 
     // ── Date Info: Separate lines for Departure & Sailing ──
-    // Semua tarikh dari SELECTED TRIP GROUP DATE (user's choice), bukan dari package
+    // Semua tarikh dari SELECTED TRAVEL DATE (user's choice), bukan dari package
     var _depText = "", _sailText = "", _departFromText = "", _embarkText = "";
 
     // Departure/Return dates — papar kecuali Cruise Only (cruise only ada Sailing sahaja)
@@ -1570,7 +1651,7 @@ async function loadCabins() {
     }
 
     // Sailing dates untuk cruise trips
-    // Dari _selectedTgd (Trip Group Date yang user pilih)
+    // Dari _selectedTgd (Travel Date yang user pilih)
     if (state.is_cruise_trip && _selectedTgd) {
       if (_selectedTgd.sailing_start) {
         _sailText = "Sailing: " + fmtDate(_selectedTgd.sailing_start) + " – " + fmtDate(_selectedTgd.sailing_end) + " ⛵";
@@ -1579,7 +1660,7 @@ async function loadCabins() {
 
     // Embarkation / Disembarkation Port — dipapar selepas Sailing (cruise).
     // Format: "Embarkation: {embark} – {disembark}". Sumber: _selectedTgd
-    // (pageData trip_group_dates, dari get_ready_bundle trip_catalog.py).
+    // (pageData travel_dates, dari get_ready_bundle trip_catalog.py).
     if (state.is_cruise_trip && _selectedTgd && _selectedTgd.embarkation_port) {
       _embarkText = "Embarkation: " + formatPortRange(_selectedTgd.embarkation_port, _selectedTgd.disembarkation_port);
     }
@@ -1625,9 +1706,9 @@ async function loadCabins() {
       var flyFromEl = document.getElementById("bnwBannerFlyFrom" + suffix);
       if (nameEl && data.trip) nameEl.textContent = data.trip.trip_name;
 
-      // Display trip_group_name sepenuhnya (SKU format — jangan modify)
-      if (groupEl && data.trip_group_date) {
-        var _groupName2 = data.trip_group_date.trip_group_name || "";
+      // Display travel_date_name sepenuhnya (nama paparan — jangan modify)
+      if (groupEl && data.travel_date) {
+        var _groupName2 = data.travel_date.travel_date_name || "";
         groupEl.textContent = "Group: " + _groupName2;
       }
 
@@ -1826,7 +1907,7 @@ function initRooms() {
 
 // Had maksimum cabin per booking — dari Travel Settings melalui pageData
 // (www/booknow.py → get_max_cabins()). 0 = TANPA HAD. Backend
-// (confirm_booking → _validate_selection_capacity) menyemak semula had
+// (confirm_booking → validate kapasiti selection) menyemak semula had
 // yang sama — nilai di sini untuk UX sahaja (disable butang + alert).
 var MAX_CABINS_PER_BOOKING = Number(_data.max_cabins);
 if (!isFinite(MAX_CABINS_PER_BOOKING) || MAX_CABINS_PER_BOOKING < 0) {
@@ -1881,7 +1962,7 @@ function removeRoom(uid) {
 // (main_guests/extra_beds/infants) KEKAL sumber harga/kapasiti/payload —
 // di-derive semula (syncRoomCounters) selepas setiap mutasi, jadi seluruh
 // rantaian sedia ada (priceRoomSelection, aggregateSelections, payload,
-// backend _price_selection/_validate_selection_capacity) tak berubah.
+// backend _price_selection + validasi kapasiti selection) tak berubah.
 
 // Slot label paparan — ikut label Travel Settings (price_config), konsisten
 // dengan label stepper lama + Payment Summary.
@@ -1953,7 +2034,7 @@ function roomSlotCaps(room) {
   if (!c) return none;
   var capacity    = c.capacity || 0;
   // max_capacity === 0 (eksplisit) -> UNLIMITED (overbooking dibenarkan);
-  // NULL -> fallback capacity (padan server _validate_selection_capacity).
+  // NULL -> fallback capacity (padan validasi kapasiti selection server).
   var unlimited   = (c.max_capacity === 0);
   var maxCapacity = unlimited ? Infinity : (c.max_capacity || capacity);
   var mainCap     = capacity > 0 ? capacity : Infinity;
@@ -2133,15 +2214,6 @@ function buildGuestRows(room, cab, pricing, origPricing) {
     rate.className = "bnw-guest-rate";
     rate.innerHTML = guestRowRate(room, g, pricing, origPricing);
     row.appendChild(rate);
-
-    // Nota child cruise: kadar dewasa dikenakan (kategori umur = data).
-    if (state.is_cruise_trip && g.category === "child" && g.slot !== "infant") {
-      var childNote = document.createElement("span");
-      childNote.className = "bnw-guest-childnote";
-      childNote.title = "Age category is recorded for rooming; the adult fare applies to this cabin.";
-      childNote.textContent = "adult fare";
-      row.appendChild(childNote);
-    }
 
     if (isLead) {
       var lock = document.createElement("span");
@@ -3196,14 +3268,14 @@ function renderCabinSummaryLines(linesEl, emptyMsg) {
 }
 
 // Head kad summary: baris trip ("Nama · Tarikh · Jenis pakej") + baris
-// Total Guests. Field admin (trip_group_name/package_title) SENGAJA tak
+// Total Guests. Field paparan (travel_date_name/package_title) SENGAJA tak
 // diguna terus — dua-dua dah mengandungi nama trip + tarikh + jenis
 // bertindih (rujuk nota buildOrderSummary lama). Bina dari field ATOMIC.
 function renderSummaryHead(tripId, paxId, data) {
-  var grpForSummary = (trip_group_dateS[state.trip_master] || []).find(function(g) {
-    return g.name === state.trip_group_date;
+  var grpForSummary = (travelDatesS[state.trip_master] || []).find(function(g) {
+    return g.travel_date === state.travel_date;
   });
-  var pkgForSummary = (TRIP_PACKAGES[state.trip_group_date] || []).find(function(p) {
+  var pkgForSummary = (TRIP_PACKAGES[state.travel_date] || []).find(function(p) {
     return p.name === state.trip_package;
   });
   var tripEl = document.getElementById(tripId);
@@ -3219,18 +3291,52 @@ function renderSummaryHead(tripId, paxId, data) {
   if (paxEl) paxEl.textContent = data ? data.totalPax : 0;
 }
 
-// Anggaran deposit standard (pct daripada jumlah, dinaikkan ke min gateway
-// bila kaedah Online). Dipakai Step 1 & 2 supaya NOMBOR deposit sentiasa
-// sama; Step 3 pula guna getEffectiveMin yang tepat dengan kaedah bayaran
-// terpilih.
+// ITEM 1: Maklumat Payment Term berkesan (override Package Offer → fallback
+// Travel Settings) — dipaparkan sebagai rujukan & jadual bayaran SAHAJA,
+// TIDAK menyekat jumlah minimum split payment di ruang checkout.
+function getEffectivePaymentTerm() {
+  var s = state_payment_settings || {};
+  var pkgDep = (typeof selectedPackage !== "undefined" && selectedPackage && selectedPackage.deposit_percent > 0)
+    ? parseFloat(selectedPackage.deposit_percent) : 0;
+  var pkgDays = (typeof selectedPackage !== "undefined" && selectedPackage && selectedPackage.final_payment_days > 0)
+    ? parseInt(selectedPackage.final_payment_days, 10) : 0;
+  return {
+    deposit_percent: pkgDep > 0 ? pkgDep : (parseFloat(s.default_deposit_percent) || 0),
+    final_payment_days: pkgDays > 0 ? pkgDays : (parseInt(s.default_final_payment_days, 10) || 0),
+    note: (s.payment_term_note || "").trim(),
+  };
+}
+
+function formatPaymentTermLabel() {
+  var pt = getEffectivePaymentTerm();
+  if (pt.deposit_percent > 0) {
+    return "Payment Term (" + pt.deposit_percent + "% deposit)";
+  }
+  return "Payment Term";
+}
+
+function formatPaymentTermNote() {
+  var pt = getEffectivePaymentTerm();
+  var parts = [];
+  if (pt.deposit_percent > 0) {
+    parts.push(pt.deposit_percent + "% deposit to confirm booking");
+  }
+  if (pt.final_payment_days > 0) {
+    parts.push("balance due " + pt.final_payment_days + " days before departure");
+  }
+  var base = parts.length ? ("Payment term: " + parts.join(", ") + ".") : "";
+  if (pt.note) {
+    base = base ? (base + " " + pt.note) : pt.note;
+  }
+  return base;
+}
+
+// Anggaran deposit rujukan mengikut Payment Term (untuk panduan sahaja —
+// tidak mempengaruhi had minimum split payment di Step 4).
 function depositEstimateFor(amt) {
-  var stdDep = Math.round(amt * (state_payment_settings.default_deposit_percent / 100) * 100) / 100;
-  var onlineMin = parseFloat((state_payment_settings || {}).online_payment_min_amount) || 0;
-  // Rule 2: bila Online (kaedah default) & deposit (%) < min gateway,
-  // naikkan anggaran deposit ke min (di-cap pada total) supaya Step 1
-  // padan dengan floor minimum di Step 3 (getOnlineMinPay).
-  return (state_payment_method === "Online Payment" && onlineMin && stdDep < onlineMin)
-    ? Math.min(onlineMin, amt) : stdDep;
+  var pt = getEffectivePaymentTerm();
+  var pct = pt.deposit_percent > 0 ? pt.deposit_percent : 100;
+  return Math.round(amt * (pct / 100) * 100) / 100;
 }
 
 // Kad "Payment Summary" di Step 1 (Rooms & Passengers) — live-sync setiap
@@ -3290,7 +3396,7 @@ if (step1NextEl) step1NextEl.addEventListener("click", function() {
 // STEP 2: ADD-ONS (katalog wizard — sebelum booking wujud)
 // ═══════════════════════════════════════════════════════════
 // Katalog di-fetch dari get_wizard_addons (allow_guest) sekali per
-// konteks (TGD + pakej/offer + currency). Harga paparan sahaja —
+// konteks (TD + pakej/offer + currency). Harga paparan sahaja —
 // confirm_booking() re-price semula dari DB (server-authoritative).
 // Add-on adalah PILIHAN: butang Continue sentiasa aktif.
 
@@ -3308,12 +3414,12 @@ function addonEligiblePax() {
 // Kunci konteks fetch — berubah bila customer tukar tarikh/pakej/currency.
 function addonContextKey() {
   var offer = (USE_PACKAGE_OFFERS && selectedPackage && selectedPackage.offer) || "";
-  return (state.trip_group_date || "") + "|" + offer + "|" + billingCurrency();
+  return (state.travel_date || "") + "|" + offer + "|" + billingCurrency();
 }
 
 var _addonFetching = false;
 function ensureAddonsLoaded(force) {
-  if (!state.trip_group_date) return;
+  if (!state.travel_date) return;
   // Pastikan state.selections segar daripada state.rooms — restoreWizard
   // hanya pulihkan rooms; eligiblePax (had qty Per Pax) bergantung pada
   // agregat ini. aggregateSelections() reset + rebuild — idempoten.
@@ -3337,7 +3443,7 @@ function ensureAddonsLoaded(force) {
   apiCall(
     "travel_booking.api.addon_manager.get_wizard_addons",
     {
-      trip_group_date: state.trip_group_date,
+      travel_date: state.travel_date,
       travel_package:  (USE_PACKAGE_OFFERS && selectedPackage && selectedPackage.travel_package) || "",
       package_offer:   (USE_PACKAGE_OFFERS && selectedPackage && selectedPackage.offer) || "",
       currency:        billingCurrency(),
@@ -4390,11 +4496,10 @@ function refreshOrderSummaryTotal() {
   totalEl.textContent = fmt(calcDiscountedTotal());
   if (typeof applyB2bPercentToDisplay === "function") applyB2bPercentToDisplay();
 
-  // Deposit row Step 3 — getEffectiveMin supaya kad
-  // Payment Summary selaras dengan angka sebenar yang akan dibayar mengikut
-  // kaedah bayaran terpilih (Online diangkat ke min gateway, dll).
+  // Payment Term rujukan Step 4 — papar anggaran deposit ikut Payment Term
+  // (bukan had minimum split payment).
   var depEl = document.getElementById("bnwOrderDeposit");
-  if (depEl) depEl.textContent = fmt(getEffectiveMin());
+  if (depEl) depEl.textContent = fmt(depositEstimateFor(calcDiscountedTotal()));
 
   // Cashback row — papar hanya bila Manual Transfer dipilih & cashback aktif
   // (B2B: tidak layak cashback — slot additional discount dipakai untuk net)
@@ -4436,8 +4541,13 @@ async function loadPaymentSettings() {
                                     ? result.bank_accounts : state_payment_settings.bank_accounts,
         cashback_enabled:        !!result.cashback_enabled,
         cashback_percent:        result.cashback_percent || 0,
-        default_deposit_percent: result.default_deposit_percent || 20,
+        default_deposit_percent: result.default_deposit_percent !== undefined ? result.default_deposit_percent : 20,
+        default_final_payment_days: result.default_final_payment_days !== undefined ? result.default_final_payment_days : 30,
+        payment_term_note:       result.payment_term_note || "",
+        hold_expiry_hours:       result.hold_expiry_hours || 0,
+        manual_payment_methods:  result.manual_payment_methods || [],
         online_payment_enabled:  result.online_payment_enabled !== false,
+        online_payment_by_currency: result.online_payment_by_currency || null,
         online_payment_min_amount: parseFloat(result.online_payment_min_amount) || 0,
       };
     }
@@ -4483,16 +4593,15 @@ function renderPaymentSettingsUI() {
   // dokumen reka bentuk multi-currency: "sembunyikan pilihan payment,
   // bukan fallback senyap ke MYR" — elak customer transfer duit currency
   // asing ke bank yang salah/tak ditrack betul).
+  var hasNonBankManual = Array.isArray(s.manual_payment_methods) && s.manual_payment_methods.some(function(m) {
+    return !m.show_bank_details;
+  });
   var labelManualEl = document.getElementById("bnwLabelManual");
   if (labelManualEl) {
-    if (bankInfo) {
+    if (bankInfo || hasNonBankManual) {
       labelManualEl.style.display = "";
     } else {
       labelManualEl.style.display = "none";
-      // Kalau customer TERLANJUR dah pilih Manual Transfer sebelum tukar
-      // ke currency yang tiada Manual Transfer — paksa balik ke Online
-      // Payment (satu-satunya pilihan yang pasti sah untuk semua currency,
-      // rujuk "Pilihan A" — satu akaun Stripe untuk semua currency).
       var manualRadio = labelManualEl.querySelector("input[type=radio]");
       if (manualRadio && manualRadio.checked) {
         var onlineRadio = document.querySelector('input[name="paymentMethod"][value="Online Payment"]');
@@ -4525,15 +4634,41 @@ function renderPaymentSettingsUI() {
     if (labelManualEl) labelManualEl.classList.add("bnw-no-cashback");
   }
 
-  // Deposit % label — ganti "Deposit (20%)" hardcoded dengan nilai sebenar
-  // (label sama dipakai di kad Payment Summary Step 1, 2 & 3)
-  var depositLabelStep1 = document.getElementById("bnwTotalsDepositLabel");
-  var depositLabelStep2 = document.getElementById("bnwBookingDepositLabel");
-  var depositLabelSum3  = document.getElementById("bnwOrderDepositLabel");
-  var depositLabelText  = "Deposit (" + s.default_deposit_percent + "%)";
-  if (depositLabelStep1) depositLabelStep1.textContent = depositLabelText;
-  if (depositLabelStep2) depositLabelStep2.textContent = depositLabelText;
-  if (depositLabelSum3)  depositLabelSum3.textContent  = depositLabelText;
+  // ITEM 1: Paparan Payment Term dari Travel Settings (ganti label "Deposit (5%)")
+  var termLabelText = formatPaymentTermLabel();
+  var termNoteText  = formatPaymentTermNote();
+  [
+    "bnwTotalsDepositLabel",
+    "bnwAddonSummaryDepositLabel",
+    "bnwBookingDepositLabel",
+    "bnwOrderDepositLabel",
+  ].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.textContent = termLabelText;
+  });
+  [
+    "bnwTotalsPaymentTermNote",
+    "bnwAddonPaymentTermNote",
+    "bnwBookingPaymentTermNote",
+    "bnwOrderPaymentTermNote",
+  ].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) {
+      el.textContent = termNoteText;
+      el.style.display = termNoteText ? "" : "none";
+    }
+  });
+  var payCardNoteEl = document.getElementById("bnwPayCardPaymentTermNote");
+  if (payCardNoteEl) {
+    if (termNoteText) {
+      payCardNoteEl.innerHTML =
+        '<i class="ti ti-info-circle" style="margin-right:4px;vertical-align:-1px"></i>' +
+        termNoteText + ' Split payments are accepted.';
+      payCardNoteEl.style.display = "block";
+    } else {
+      payCardNoteEl.style.display = "none";
+    }
+  }
 
   // Refresh total/pay summary sekiranya method dah dipilih dan cashback berbeza dari fallback
   if (typeof updatePaymentUI === "function") updatePaymentUI();
@@ -4582,7 +4717,7 @@ async function applyVoucher() {
       "travel_booking.api.booking.validate_voucher",
       {
         code:            code,
-        trip_group_date: state.trip_group_date,
+        travel_date: state.travel_date,
         grand_total:     grand,
         email:           state.billing ? state.billing.email : "",
         selections:      JSON.stringify(activeSelectionsForVoucher),
@@ -4676,7 +4811,7 @@ async function applyAffiliateCode() {
   try {
     var result = await apiCall(
       "travel_booking.api.booking.validate_affiliate_code",
-      { code: code, trip_group_date: state.trip_group_date },
+      { code: code, travel_date: state.travel_date },
       true  // GET
     );
 
@@ -4851,25 +4986,19 @@ function onPaymentMethodChange(radio) {
 }
 
 function getDiscounted() { return calcDiscountedTotal(); }
-function getMinPay()    { return Math.round(getDiscounted() * (state_payment_settings.default_deposit_percent / 100) * 100) / 100; }
+// ITEM 1 (Split Payment): kadar deposit Payment Term TIDAK menyekat had
+// minimum bayaran di ruang checkout — customer bebas membuat bayaran runcit /
+// split payment (>= 1 untuk Manual; >= online_payment_min_amount untuk Online).
+function getMinPay()    { return Math.min(1, getMaxPay()); }
 function getMaxPay()    { return Math.round(getDiscounted() * 100) / 100; }
 
-// Deposit floor untuk Online Payment — diangkat ke online_payment_min_amount
-// (min gateway, cth Stripe minimum per currency) bila deposit biasa
-// (default_deposit_percent%) lebih rendah, di-cap pada full total. Jadi bila
-// deposit < min gateway, customer masih boleh bayar online tapi deposit
-// DINAIKKAN ke min gateway (bukan disembunyikan). Online cuma disembunyikan
-// bila jumlah penuh trip sendiri < min gateway (lihat evaluateOnlinePayment).
 function getOnlineMinPay() {
-  var base = getMinPay();
   var full = getMaxPay();
   var onlineMin = parseFloat((state_payment_settings || {}).online_payment_min_amount) || 0;
-  if (!onlineMin) return base;
-  return Math.min(Math.max(base, onlineMin), full);
+  var floor = Math.max(1, onlineMin);
+  return Math.min(floor, full);
 }
 
-// Lantai deposit berkesan ikut kaedah pembayaran: Online guna getOnlineMinPay
-// (diangkat ke min gateway), lain-lain guna deposit biasa (getMinPay).
 function getEffectiveMin() {
   return (state_payment_method === "Online Payment") ? getOnlineMinPay() : getMinPay();
 }
@@ -4984,10 +5113,8 @@ function validatePay() {
   var ok  = true;
   if (state_payment_amount < min) {
     err.style.display = "block";
-    // Bila Online & deposit diangkat ke min gateway, label "(X% deposit)"
-    // tak tepat — guna label min gateway sebaliknya.
-    var raised = state_payment_method === "Online Payment" && min > getMinPay() + 0.001;
-    err.textContent = "Minimum payment is " + fmt(min) + (raised ? " (online payment minimum)." : " (" + state_payment_settings.default_deposit_percent + "% deposit).");
+    var isOnlineFloor = state_payment_method === "Online Payment" && min > 1;
+    err.textContent = "Minimum payment is " + fmt(min) + (isOnlineFloor ? " (online payment minimum)." : ".");
     ok = false;
   } else if (state_payment_amount > max) {
     err.style.display = "block";
@@ -5074,15 +5201,28 @@ function updatePaymentUI() {
   if (labelPayLaterEl) labelPayLaterEl.classList.toggle("bnw-radio-selected", isPayLater);
 
   var isManual = state_payment_method === "Manual Transfer";
-  var manualCardEl = document.getElementById("bnwManualTransferCard");
-  if (manualCardEl) manualCardEl.style.display = isManual ? "block" : "none";
   var payNowLabelEl = document.getElementById("bnwPayNowLabel");
-  if (payNowLabelEl) payNowLabelEl.textContent = isPayLater ? "Confirm Booking" : (isManual ? "Submit Booking" : "Pay Now");
+  if (payNowLabelEl) payNowLabelEl.textContent = isPayLater ? "Confirm Held Booking" : (isManual ? "Proceed to Manual Payment" : "Pay Now");
 
   validatePay();
   refreshPaySummary();
   refreshOrderSummaryTotal();
 }
+
+// Consultant (Sales Person) dropdown wiring (Item 3)
+function getSelectedConsultant() {
+  var el = document.getElementById("bnwConsultantSelect");
+  return el ? (el.value || "").trim() : (state_consultant || "");
+}
+(function() {
+  var sel = document.getElementById("bnwConsultantSelect");
+  if (!sel) return;
+  if (state_consultant && !sel.value) sel.value = state_consultant;
+  sel.addEventListener("change", function() {
+    state_consultant = sel.value || "";
+    saveState();
+  });
+})();
 
 // Payment-amount input wiring
 // Medan amount HANYA menerima format float currency — digit + maks 2 titik
@@ -5603,30 +5743,8 @@ document.getElementById("bnwPayNowBtn").addEventListener("click", async function
     alert("Please enter a payment amount between " + fmt(getEffectiveMin()) + " and " + fmt(getMaxPay()) + ".");
     return;
   }
-  if (state_payment_method === "Manual Transfer" && !state_receipt_data) {
-    alert("Please upload your payment receipt before submitting.");
-    return;
-  }
-  var bankTransferRef = "";
-  var bankTransferDate = "";
-  var bankTransferNote = "";
-  if (state_payment_method === "Manual Transfer") {
-    bankTransferRef = document.getElementById("bnwBankTransferRefInput").value.trim();
-    if (!bankTransferRef) {
-      alert("Please enter your bank transfer reference number before submitting.");
-      return;
-    }
-    // Tarikh transaksi (YYYY-MM-DD dari input date) + nota/memo — pilihan;
-    // nilai di-trim, tarikh disahkan semula di backend (getdate).
-    var dateEl = document.getElementById("bnwBankTransferDateInput");
-    var noteEl = document.getElementById("bnwBankTransferNoteInput");
-    bankTransferDate = dateEl ? (dateEl.value || "").trim() : "";
-    bankTransferNote = noteEl ? noteEl.value.trim().slice(0, 500) : "";
-  }
   // ── T&C gate — checkbox WAJIB bila panel T&C dipaparkan (dokumen aktif
-  // wujud). Bila belum tick: tunjuk error inline + scroll ke kad supaya
-  // customer nampak apa yang kurang (bukan alert pukal). Server sahkan
-  // SEMULA di confirm_booking() — ini hanya UX.
+  // wujud). Server sahkan SEMULA di confirm_booking() — ini hanya UX.
   if (!isTermsAccepted()) {
     showTermsError(true);
     var _termsCard = getTermsCard();
@@ -5634,17 +5752,14 @@ document.getElementById("bnwPayNowBtn").addEventListener("click", async function
     return;
   }
   var payment_type = state_payment_method === "Pay Later"
-    ? "Deposit"  // amount_paid=0 dihantar terus di bawah — nilai ni tak
-                 // ubah kelakuan (deposit_amount = amount_paid bila
-                 // amount_paid diberi eksplisit), cuma untuk kejelasan.
+    ? "Deposit"
     : (state_payment_amount >= getMaxPay() - 0.001 ? "Full Payment" : "Deposit");
-  showLoading(state_payment_method === "Manual Transfer" ? "Submitting booking..." :
-              state_payment_method === "Pay Later" ? "Confirming your booking..." :
+  showLoading(state_payment_method === "Manual Transfer" ? "Preparing manual payment..." :
+              state_payment_method === "Pay Later" ? "Confirming your held booking..." :
               "Creating your booking...");
   
   try {
     // Hantar PER-CABIN (setiap room = satu cabin) — bukan agregat.
-    // Ini kekalkan susunan cabin dalam SO + model SLOT (Main Guest/Extra Bed/Infant).
     var activeSelections = state.rooms
       .filter(function(r) { return r.room_category && (r.main_guests + r.extra_beds + r.infants) > 0; })
       .map(function(r) {
@@ -5653,16 +5768,9 @@ document.getElementById("bnwPayNowBtn").addEventListener("click", async function
           main_guests:   r.main_guests,
           extra_beds:    r.extra_beds,
           infants:       r.infants,
-          // Itemized guests (ADDITIVE metadata) — kategori umur per slot,
-          // diderive daripada baris yang sama dengan kaunter (konsisten
-          // oleh binaan; server validasi semula _validate_guest_list).
-          // Klien lama tanpa medan ni kekal sah di server.
           guests:        (r.guests || []).map(function(g) {
             return { slot: g.slot || "main", category: g.category || "adult" };
           }),
-          // Hanya relevan untuk cabin cruise SOLO (total penghuni 1 —
-          // pilihan privacy dipapar situ sahaja). Kosong = Private
-          // (behavior lama). Server sanitize semula — nilai luar jangkalan dibuang.
           room_privacy:  (state.is_cruise_trip && (r.main_guests + r.extra_beds + r.infants) === 1)
             ? (r.room_privacy === "Open Sharing" ? "Open Sharing" : "Private")
             : "",
@@ -5672,10 +5780,8 @@ document.getElementById("bnwPayNowBtn").addEventListener("click", async function
     var result = await apiCall(
       "travel_booking.api.booking.confirm_booking",
       {
-        trip_group_date:      state.trip_group_date,
+        travel_date:      state.travel_date,
         trip_package:   state.trip_package,
-        // F5: rujukan struktur baharu dari item pakej terpilih (flag ON);
-        // kosong bila flag OFF → backend laluan lama 100%.
         travel_package: (USE_PACKAGE_OFFERS && selectedPackage && selectedPackage.travel_package) || "",
         package_offer:  (USE_PACKAGE_OFFERS && selectedPackage && selectedPackage.offer) || "",
         selections:     activeSelections,
@@ -5685,29 +5791,12 @@ document.getElementById("bnwPayNowBtn").addEventListener("click", async function
         payment_method: state_payment_method,
         voucher_code:   state_voucher_code,
         affiliate_code: state_affiliate_code,
-        receipt:        state_receipt_data || "",
-        bank_transfer_ref: bankTransferRef,
-        // Tarikh transaksi bank (ISO) + nota transaksi — disimpan pada
-        // Payment Entry (posting_date/reference_date + remarks).
-        bank_transfer_date: bankTransferDate,
-        bank_transfer_note: bankTransferNote,
-        // booking_number dari wizard state yang di-restored (jika customer
-        // kembali dari checkout "Back" untuk tukar kaedah bayaran). Backend
-        // guna ini untuk cancel booking lama (elak duplicate) sebelum cipta
-        // booking baharu. Kosong untuk booking pertama.
+        sales_person:   getSelectedConsultant(),
         booking_number: (state.booking && state.booking.booking_number) || "",
-        // On-behalf (fasa 1 booking-channel): affiliate/sales user tempah
-        // bagi pihak customer — minta server langkau OTP. Server sahkan
-        // semula role session; nilai ini sahaja TIDAK mencukupi.
         on_behalf:      !!state.on_behalf,
-        // ── T&C + pesanan customer (Step 4) ── terms_reference ialah nama
-        // dokumen T&C yang DIPAPAR semasa customer tick — server validasi
-        // ia masih dokumen aktif semasa confirm (elak versi lapuk).
         terms_accepted:  isTermsAccepted() && !!getTermsCheckbox(),
         terms_reference: getTermsRef(),
         customer_message: customerMessageValue(),
-        // ── Pilihan addon (Step 2) — [{addon_package, qty}] sahaja; harga
-        // di-re-price semula 100% server-side (nilai client tak dipercayai).
         addons:        addonLinesPayloadJson(),
       },
       false  // POST
@@ -5719,8 +5808,7 @@ document.getElementById("bnwPayNowBtn").addEventListener("click", async function
 
     state.booking = result;
 
-    // Event GA4 add_payment_info — booking dicipta & maklumat bayaran
-    // dihantar (sebelum redirect Stripe / papar confirmation). Per-site.
+    // Event GA4 add_payment_info
     try {
       if (window.RCGA && RCGA.enabled()) {
         RCGA.event("add_payment_info", {
@@ -5736,25 +5824,23 @@ document.getElementById("bnwPayNowBtn").addEventListener("click", async function
       }
     } catch (_gaErr) { /* analytics tak boleh ganggu aliran bayaran */ }
 
-    // Online Payment → redirect ke Stripe checkout.
-    // JANGAN clearWizardState() di sini — customer mungkin tekan "Back" di
-    // checkout untuk tukar kaedah bayaran. Wizard state tersimpan supaya
-    // restoreWizard() boleh pulihkan Step 3 (payment step). booking_number
-    // juga disimpan (via saveState) supaya re-confirm tahu untuk cancel
-    // booking lama (elak duplicate) sebelum cipta booking baharu.
-    if (result.payment_url) {
+    // Online Payment (/checkout) ATAU Manual Payment (/manual-payment) →
+    // simpan state + confirmation snapshot dalam sessionStorage dan redirect.
+    var _nextPaymentUrl = result.payment_url || result.manual_payment_url || "";
+    if (_nextPaymentUrl) {
       saveState();
 
-      // SAVE confirmation snapshot sebelum redirect — data ni hilang
-      // selepas full-page redirect ke Stripe, jadi kita simpan dalam
-      // sessionStorage supaya boleh restore bila user balik ke /booknow
       try {
         var _snapTgd = null;
-        if (trip_group_dateS && trip_group_dateS[state.trip_master]) {
-          _snapTgd = trip_group_dateS[state.trip_master].find(function(g) {
-            return g.name === state.trip_group_date;
+        if (travelDatesS && travelDatesS[state.trip_master]) {
+          _snapTgd = travelDatesS[state.trip_master].find(function(g) {
+            return g.travel_date === state.travel_date;
           }) || null;
         }
+        var _snapRooms = activeSelections.length;
+        var _snapGuests = activeSelections.reduce(function(acc, r) {
+          return acc + (r.main_guests || 0) + (r.extra_beds || 0) + (r.infants || 0);
+        }, 0);
         var _confirmSnapshot = {
           booking_number:  result.booking_number || "",
           trip_master:     state.trip_master || "",
@@ -5767,12 +5853,13 @@ document.getElementById("bnwPayNowBtn").addEventListener("click", async function
           sailing_start:   (_snapTgd && _snapTgd.sailing_start) || "",
           sailing_end:     (_snapTgd && _snapTgd.sailing_end) || "",
           is_cruise_trip:  !!state.is_cruise_trip,
+          total_rooms:     _snapRooms,
+          total_guests:    _snapGuests,
           flight:          (selectedPackage && selectedPackage.flight) || "",
           flight_label:    (selectedPackage && selectedPackage.flight_label) || "",
           grand_total:     result.grand_total || 0,
           advance_paid:    result.advance_paid || 0,
-          // Addon (Step 2) — ringkasan untuk skrin confirmation selepas
-          // kembali dari Stripe (state client hilang selepas redirect).
+          cust_email:      (state.billing && state.billing.email) || "",
           addon_lines:     addonSelectedLines().map(function(l) {
             return {
               title: l.pkg.addon_package_name || l.addon.addon_title,
@@ -5788,8 +5875,8 @@ document.getElementById("bnwPayNowBtn").addEventListener("click", async function
         sessionStorage.setItem("bnw_confirm_snapshot", JSON.stringify(_confirmSnapshot));
       } catch(_e) { /* silent fail — API will be used as fallback */ }
 
-      showLoading("Redirecting to secure payment...");
-      window.location.href = result.payment_url;
+      showLoading(result.manual_payment_url ? "Redirecting to manual payment..." : "Redirecting to secure payment...");
+      window.location.href = _nextPaymentUrl;
       return;
     }
 
@@ -5902,15 +5989,16 @@ function showConfirmation(booking) {
   if (bannerName5El) bannerName5El.textContent = state.trip_name;
 
   var bannerSum5El = document.getElementById("bnwBannerSummary5");
-  if (bannerSum5El) bannerSum5El.textContent = "Group: " + state.group_name;
-
-  // Departure / Sailing / Depart From dates
   var _selectedTgd5 = null;
-  if (trip_group_dateS && trip_group_dateS[state.trip_master]) {
-    _selectedTgd5 = trip_group_dateS[state.trip_master].find(function(g) {
-      return g.name === state.trip_group_date;
+  if (travelDatesS && travelDatesS[state.trip_master]) {
+    _selectedTgd5 = travelDatesS[state.trip_master].find(function(g) {
+      return g.travel_date === state.travel_date;
     }) || null;
   }
+  var _travelDateStr5 = _selectedTgd5 && _selectedTgd5.departure_date
+    ? _formatTravelDateRange(_selectedTgd5.departure_date, _selectedTgd5.return_date)
+    : (state.group_name || "-");
+  if (bannerSum5El) bannerSum5El.textContent = "Travel Date: " + _travelDateStr5;
 
   var dep5El = document.getElementById("bnwBannerDeparture5");
   if (dep5El && _selectedTgd5 && _selectedTgd5.departure_date && !_isCruiseOnly4) {
@@ -5945,7 +6033,7 @@ function showConfirmation(booking) {
   } else if (sail5El) { sail5El.style.display = "none"; }
 
   // Embarkation / Disembarkation Port — selepas Sailing (Step 4 normal).
-  // Sumber: _selectedTgd5 (pageData trip_group_dates dari get_ready_bundle).
+  // Sumber: _selectedTgd5 (pageData travel_dates dari get_ready_bundle).
   var embark5El = document.getElementById("bnwBannerEmbarkation5");
   if (embark5El) {
     if (state.is_cruise_trip && _selectedTgd5 && _selectedTgd5.embarkation_port) {
@@ -6011,38 +6099,23 @@ function showConfirmation(booking) {
     ? "Pay later via portal"
     : fmt(state_payment_amount);
 
-  // Pecahan bilik & tetamu — data yang SAMA dengan Payment Summary Step 1-3
-  // (renderCabinSummaryLines/getCabinSummaryData) supaya info yang customer
-  // lihat dari awal wizard dibawa konsisten sehingga skrin pengesahan.
+  // ITEM 8: Gantikan senarai setiap bilik/kabin kepada jumlah keseluruhan sahaja
   var roomsRowsHtml = "";
   try {
     var cdata = getCabinSummaryData();
     if (cdata.cabins.length) {
+      var unitLabel = state.is_cruise_trip ? "Total Cabins" : "Total Rooms";
       roomsRowsHtml +=
-        '<div class="bnw-confirm-row"><span>Total Guests</span><strong>' + cdata.totalPax + '</strong></div>';
-      cdata.cabins.forEach(function(c) {
-        // Kira bilangan per label tanpa ubah susunan — cth "2 Adult, 1 Children"
-        var counts = [];
-        c.guestLines.forEach(function(g) {
-          var lbl = g[0].slice(g[0].indexOf(": ") + 2);
-          var found = null;
-          for (var i = 0; i < counts.length; i++) {
-            if (counts[i].lbl === lbl) { found = counts[i]; break; }
-          }
-          if (found) found.n++; else counts.push({ lbl: lbl, n: 1 });
-        });
-        var txt = counts.map(function(x) { return x.n + " " + x.lbl; }).join(", ");
-        roomsRowsHtml +=
-          '<div class="bnw-confirm-row"><span>' + c.title + '</span><strong>' + txt + '</strong></div>';
-      });
+        '<div class="bnw-confirm-row"><span>Total Guests</span><strong>' + cdata.totalPax + '</strong></div>' +
+        '<div class="bnw-confirm-row"><span>' + unitLabel + '</span><strong>' + cdata.cabins.length + '</strong></div>';
     }
   } catch (_roomsErr) { /* jangan ganggu skrin pengesahan */ }
 
   document.getElementById("bnwConfirmDetails").innerHTML =
     '<div class="bnw-confirm-row"><span>Trip</span><strong>' + state.trip_name + '</strong></div>' +
-    '<div class="bnw-confirm-row"><span>Departure Group</span><strong>' + state.group_name + '</strong></div>' +
+    '<div class="bnw-confirm-row"><span>Travel Date</span><strong>' + _travelDateStr5 + '</strong></div>' +
     roomsRowsHtml +
-    '<div class="bnw-confirm-row"><span>Payment Method</span><strong>' + payMethodLabel + '</strong></div>' +
+    '<div class="bnw-confirm-row"><span>Payment Method</span><strong>' + (payMethodLabel === "Pay Later" ? "Held Booking (Pay Later)" : payMethodLabel) + '</strong></div>' +
     (state_payment_method !== "Pay Later" ? '<div class="bnw-confirm-row"><span>Amount Paid</span><strong>' + payAmountDisplay + '</strong></div>' : '') +
     voucherRowHtml + referralRowHtml + cashbackRowHtml +
     '<div class="bnw-confirm-row"><span>Total</span><strong>' + fmt(totalAmt) + '</strong></div>' +

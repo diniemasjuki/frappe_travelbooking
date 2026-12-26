@@ -11,6 +11,8 @@ from frappe.utils import date_diff
 
 
 def execute():
+	if not frappe.db.table_exists("Trip Group Date"):
+		return  # cutover F5 — jadual TGD sudah digugur
 	fixed = 0
 	rows = frappe.db.sql("""
 		SELECT b.name, o.departure_date, o.return_date,

@@ -10,9 +10,10 @@
 #     message (opsyenal), source_page (hidden — URL page semasa),
 #     affiliate_code (opsyenal — kod referral dari link ?sp=, untuk
 #       attribution affiliate),
-#     trip / trip_group_date / trip_package (opsyenal — pilihan semasa
+#     trip / travel_date / trip_package (opsyenal — pilihan semasa
 #       user dalam session booknow, dibaca dari sessionStorage oleh
-#       widget), company_website (honeypot tersembunyi — bot sahaja
+#       widget; travel_date = nama Travel Date — anchor tunggal),
+#       company_website (honeypot tersembunyi — bot sahaja
 #       yang mengisi)
 #
 # Konfigurasi widget (enable/teks): Travel Website → Floating Chat Button.
@@ -41,8 +42,8 @@ def create_inquiry(
     source_page: str = "",
     affiliate_code: str = "",
     trip: str = "",
-    trip_group_date: str = "",
-    trip_package: str = "",
+    travel_date: str = "",
+    package_offer: str = "",
     company_website: str = "",
 ) -> dict:
     """Simpan soalan prospect dari floating chat form sebagai Travel Inquiry.
@@ -52,9 +53,10 @@ def create_inquiry(
     booking. Kod tak sah/tak verified TIDAK menolak inquiry; attribution
     hanya dibiarkan kosong.
 
-    `trip`/`trip_group_date`/`trip_package` (pilihan semasa user dalam
-    session booknow) disahkan wujud dalam DB sebelum disimpan — nilai
-    session yang korup/stale dibuang senyap tanpa menolak lead.
+    `trip`/`travel_date`/`trip_package` (pilihan semasa user dalam
+    session booknow; travel_date = nama Travel Date) disahkan wujud
+    dalam DB sebelum disimpan — nilai session yang korup/stale dibuang
+    senyap tanpa menolak lead.
 
     `company_website` ialah honeypot tersembunyi pada borang — request yang
     mengisinya (bot) menerima respons "berjaya" tanpa sebarang rekod
@@ -77,8 +79,8 @@ def create_inquiry(
             "domain": derive_domain(source_page),
             **_resolve_affiliate(affiliate_code),
             "trip": _valid_link("Trip", trip),
-            "trip_group_date": _valid_link("Trip Group Date", trip_group_date),
-            "trip_package": _valid_link("Trip Package", trip_package),
+            "travel_date": _valid_link("Travel Date", travel_date),
+            "package_offer": _valid_link("Package Offer", package_offer),
         }
     ).insert(ignore_permissions=True)
 
@@ -90,12 +92,16 @@ def _valid_link(doctype: str, value: str) -> str:
 
     Data dari session booknow (sessionStorage) boleh jadi korup atau
     stale — lead dari prospect tidak sepatutnya gagal disimpan semata-mata
-    kerana satu Link tak sah.
+    kerana satu Link tak sah. Doctype yang telah dipadam (cth. nama
+    warisan) turut dirawat sebagai tak sah — bukan ralat.
     """
     value = (value or "").strip()
     if not value:
         return ""
-    return value if frappe.db.exists(doctype, value) else ""
+    try:
+        return value if frappe.db.exists(doctype, value) else ""
+    except Exception:
+        return ""
 
 
 def _resolve_affiliate(affiliate_code: str) -> dict:

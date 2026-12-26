@@ -142,10 +142,10 @@ def sales_team_rows_for_booking(booking_name):
     setiap Sales Order & Sales Invoice membawa salesperson yang sama dengan
     booking asal. Urutan:
       1. Salin rows SO utama registri (sumber kebenaran semasa confirm).
-      2. Fallback: booking_channel "Staff" → Sales Person milik booked_by
+      2. Fallback: Booking.sales_person (field Consultant pada Booking).
+      3. Fallback: booking_channel "Staff" → Sales Person milik booked_by
          (booking lama sebelum atribusi auto, atau SO utama tanpa rows).
-    Pulang [] bila booking memang tiada salesperson (Direct/Affiliate/B2B).
-    """
+    Pulang [] bila booking memang tiada salesperson."""
     if not booking_name or not frappe.db.exists("Booking", booking_name):
         return []
     primary_so = _get_primary_so(booking_name)
@@ -158,14 +158,124 @@ def sales_team_rows_for_booking(booking_name):
         )
         if rows:
             return rows
-    booking = frappe.db.get_value(
-        "Booking", booking_name, ["booking_channel", "booked_by"], as_dict=True
-    )
+    booking_fields = ["booking_channel", "booked_by"]
+    if frappe.db.has_column("Booking", "sales_person"):
+        booking_fields.append("sales_person")
+    booking = frappe.db.get_value("Booking", booking_name, booking_fields, as_dict=True)
+    if booking and booking.get("sales_person"):
+        return [{"sales_person": booking.sales_person, "allocated_percentage": 100.0}]
     if booking and booking.booking_channel == "Staff":
         sp = sales_person_for_user(booking.booked_by)
         if sp:
             return [{"sales_person": sp, "allocated_percentage": 100.0}]
     return []
+
+
+def sales_partner_for_booking(booking_name):
+    """Sales Partner (Booking.affiliate) untuk booking — sumber atribusi
+    seragam merentasi semua SO sekunder (addon / upgrade / reschedule / share)
+    dan Sales Invoice supaya komisen & penjejakan partner tidak terputus."""
+    if not booking_name or not frappe.db.exists("Booking", booking_name):
+        return None
+    partner = frappe.db.get_value("Booking", booking_name, "affiliate")
+    if partner and frappe.db.exists("Sales Partner", partner):
+        return partner
+    return None
+
+
+def _terms_payload_for(terms_name, doc_ctx=None):
+    """Pulangkan dict {'tc_name': ..., 'terms': ...} untuk Sales Order /
+    Sales Invoice daripada rekod standard 'Terms and Conditions'. Render
+    templat Jinja jika ada melalui helper standard ERPNext (fallback teks
+    mentah jika gagal)."""
+    terms_name = (terms_name or "").strip()
+    if not terms_name or not frappe.db.exists("Terms and Conditions", terms_name):
+        return {}
+    terms_html = ""
+    try:
+        from erpnext.setup.doctype.terms_and_conditions.terms_and_conditions import (
+            get_terms_and_conditions,
+        )
+        terms_html = get_terms_and_conditions(terms_name, doc_ctx or {}) or ""
+    except Exception:
+        terms_html = ""
+    if not terms_html:
+        terms_html = frappe.db.get_value("Terms and Conditions", terms_name, "terms") or ""
+    return {"tc_name": terms_name, "terms": terms_html}
+
+
+def _terms_payload_for_booking(booking_name, doc_ctx=None):
+    """Dapatkan {'tc_name', 'terms'} daripada Booking.terms_reference untuk
+    didaftarkan pada Sales Order / Sales Invoice berkaitan."""
+    if not booking_name or not frappe.db.exists("Booking", booking_name):
+        return {}
+    terms_ref = frappe.db.get_value("Booking", booking_name, "terms_reference")
+    return _terms_payload_for(terms_ref, doc_ctx=doc_ctx)
+
+
+def _resolve_manual_paid_to_account(company, currency, mode_of_payment=None):
+    """Selesaikan akaun `paid_to` bagi Payment Entry manual mengikut keutamaan:
+      1. Akaun lalai pada `Mode of Payment Account` bagi (mode_of_payment, company)
+         yang sepadan dengan currency dokumen (atau currency syarikat).
+      2. Jika Mode of Payment bertype 'Cash': akaun default_cash_account syarikat
+         atau akaun Cash aktif pertama dalam currency tersebut.
+      3. Konfigurasi `Travel Settings > Multi Currency Account` untuk currency
+         (`manual_transfer_paid_to_account`).
+      4. Fallback akaun Bank aktif pertama milik syarikat."""
+    paid_to = None
+    mop_type = None
+    if mode_of_payment and frappe.db.exists("Mode of Payment", mode_of_payment):
+        mop_type = frappe.db.get_value("Mode of Payment", mode_of_payment, "type")
+        mop_acc = frappe.db.get_value(
+            "Mode of Payment Account",
+            {"parent": mode_of_payment, "parenttype": "Mode of Payment", "company": company},
+            "default_account",
+        )
+        if mop_acc:
+            acc_cur = frappe.db.get_value("Account", mop_acc, "account_currency")
+            if not currency or not acc_cur or acc_cur == currency:
+                paid_to = mop_acc
+
+    if not paid_to and mop_type == "Cash":
+        default_cash = frappe.db.get_value("Company", company, "default_cash_account")
+        if default_cash:
+            acc_cur = frappe.db.get_value("Account", default_cash, "account_currency")
+            if not currency or not acc_cur or acc_cur == currency:
+                paid_to = default_cash
+        if not paid_to:
+            paid_to = frappe.db.get_value(
+                "Account",
+                {"account_type": "Cash", "company": company, "is_group": 0, "disabled": 0,
+                 **({"account_currency": currency} if currency else {})},
+                "name",
+            )
+        if not paid_to:
+            paid_to = frappe.db.get_value(
+                "Account",
+                {"account_type": "Cash", "company": company, "is_group": 0, "disabled": 0},
+                "name",
+            )
+
+    if not paid_to:
+        travel_settings = frappe.get_cached_doc("Travel Settings")
+        for row in (travel_settings.get("currency_accounts") or []):
+            if row.currency == currency and row.manual_transfer_paid_to_account:
+                paid_to = row.manual_transfer_paid_to_account
+                break
+
+    if not paid_to:
+        frappe.log_error(
+            title="Manual Payment - Account Fallback",
+            message="Manual payment paid_to account not configured for currency '" +
+            str(currency) + "' / mode '" + str(mode_of_payment or "") +
+            "' (company " + str(company) + "). Falling back to company Bank account.",
+        )
+        paid_to = frappe.db.get_value(
+            "Account",
+            {"account_type": "Bank", "company": company, "is_group": 0, "disabled": 0},
+            "name",
+        )
+    return paid_to
 
 
 def _compute_payment_status(paid, total):
@@ -889,22 +999,15 @@ def _activate_booking(booking_name, force=False):
         "guest_state":         booking_addr.get("cust_state") or "",
         "guest_country":       booking_addr.get("cust_country") or "",
     }
-    # ── Rantaian tarikh/schedule reservasi — [Nov 2026] dahulu fetch_from
-    # (date_selection ← booking.trip_date → trip_cruise_schedule ←
-    # date_selection.cruise_schedule), kini di-stamp EKSPLISIT supaya
-    # booking struktur baharu TIDAK bergantung pada TGD legasi:
-    # schedule resolve daripada TRAVEL DATE (struktur baharu) dahulu,
-    # fallback TGD anchor (booking legasi pra-struktur baharu).
+    # ── Rantaian tarikh/schedule reservasi — di-stamp EKSPLISIT: schedule
+    # resolve daripada TRAVEL DATE (anchor tunggal cutover F5).
     _bk_date = frappe.db.get_value(
         "Booking", booking_name,
-        ["travel_date", "trip_date", "trip_package"], as_dict=True) or {}
+        ["travel_date", "package_offer"], as_dict=True) or {}
     _cruise_schedule = None
     if _bk_date.travel_date:
         _cruise_schedule = frappe.db.get_value(
             "Travel Date", _bk_date.travel_date, "cruise_schedule")
-    if not _cruise_schedule and _bk_date.trip_date:
-        _cruise_schedule = frappe.db.get_value(
-            "Trip Group Date", _bk_date.trip_date, "cruise_schedule")
 
     count = 0
     # FASA 0 (booking-centric): layout daripada Booking Item — sumber
@@ -977,14 +1080,13 @@ def _activate_booking(booking_name, force=False):
                     "room_category":   cabin.get("room_category"),
                     "cabin_no":        cabin.get("cabin_no"),
                     "pax_type":        pax_type,
-                    # Rantaian tarikh/schedule — eksplisit (dahulu
-                    # fetch_from booking.trip_date / date_selection).
-                    # date_selection: TGD anchor (legasi, paparan Desk);
-                    # trip_cruise_schedule: Travel Date dahulu → TGD —
-                    # INI kunci occupancy kolam cabin_rates.
-                    "date_selection":  _bk_date.trip_date,
+                    # Rantaian tarikh/schedule — eksplisit (anchor tunggal
+                    # cutover F5). travel_date: paparan Desk & skop group;
+                    # trip_cruise_schedule: kunci occupancy kolam
+                    # cabin_rates.
+                    "travel_date":     _bk_date.travel_date,
                     "trip_cruise_schedule": _cruise_schedule,
-                    "trip_package":    _bk_date.trip_package,
+                    "package_offer":   _bk_date.package_offer,
                     # Room privacy pilihan customer (snapshot SO) — "Private"
                     # / "Open Sharing". Kosong untuk booking lama / cabin
                     # multi-pax (pilihan hanya wujud untuk solo cruise).
@@ -1359,29 +1461,15 @@ def _safe_date(raw) -> str:
 
 def _create_manual_payment_entry(so_name, customer_name, amount, receipt_data="", label="receipt", bank_transfer_ref="",
                                  cashback_percent=0, allocated_amount=None, discount_components=None,
-                                 payment_date="", note=""):
-    """Manual transfer — cipta Payment Entry DRAFT + attach resit.
+                                 payment_date="", note="", mode_of_payment=None):
+    """Manual payment — cipta Payment Entry DRAFT + attach resit.
     Draft (docstatus 0) = menunggu admin verify & submit. Corak sama dgn portal.
 
-    payment_date: tarikh transaksi bank customer (YYYY-MM-DD — format
-    internal sistem; dipapar ikut format Travel Website di portal).
-    Kosong → hari ini. note: nota/memo customer tentang transaksi (pilihan)
-    — ditulis ke awal PE.remarks supaya admin nampak dahulu.
-
-    CASHBACK (jika cashback_percent > 0): SO kekal GROSS dan PE membawa
-    deduction ke akaun Marketing Expenses company tersebut (rujuk
-    _resolve_cashback_deduction). 'amount' ialah CASH sebenar yang customer
-    transfer (net cashback); 'allocated_amount' ialah bahagian GROSS SO yang
-    dibetulkan (cash + cashback). allocated_amount kosong = tiada cashback
-    (allocate terus cash — behavior lama, backward compatible).
-
-    DISKAUN ORDER-LEVEL (voucher/referral): 'discount_components' ialah
-    senarai (description, amount) — setiap satu menjadi baris deduction
-    berasingan ke akaun Marketing Expenses (rujuk
-    _build_discount_deduction_rows). allocated_amount kosong tapi komponen
-    wujud → gross_allocated dikira semula = cash + jumlah komponen.
-    allocated_amount terkurang dari cash + komponen → diangkat supaya PE
-    sentiasa seimbang (received + deductions = allocated).
+    mode_of_payment: nama rekod standard `Mode of Payment` ERPNext (cth
+    'Bank Transfer', 'Cash', 'Card Terminal', 'Other'). Jika diberi dan sah,
+    direkod pada `pe.mode_of_payment` serta memandu resolusi akaun `paid_to`.
+    payment_date: tarikh transaksi customer (YYYY-MM-DD — format internal
+    sistem). note: nota/memo customer tentang transaksi (pilihan).
     """
     from erpnext.accounts.party import get_party_account
 
@@ -1389,35 +1477,25 @@ def _create_manual_payment_entry(so_name, customer_name, amount, receipt_data=""
     if not so:
         return None
 
+    # Sahkan mode_of_payment terhadap master ERPNext; fallback 'Bank Transfer' jika wujud
+    resolved_mop = None
+    if mode_of_payment:
+        mop_clean = str(mode_of_payment).strip()
+        if frappe.db.exists("Mode of Payment", {"name": mop_clean, "enabled": 1}):
+            resolved_mop = mop_clean
+        else:
+            frappe.throw(
+                _("Selected manual payment method '{0}' is not an enabled Mode of Payment.").format(mop_clean),
+                title="Invalid Payment Method",
+            )
+    elif frappe.db.exists("Mode of Payment", {"name": "Bank Transfer", "enabled": 1}):
+        resolved_mop = "Bank Transfer"
+
     original_user = frappe.local.session.user
     frappe.local.session.user = "Administrator"
     try:
         company = so.company or frappe.db.get_single_value("Global Defaults", "default_company")
-        paid_to = None
-        travel_settings = frappe.get_cached_doc("Travel Settings")
-
-        for row in (travel_settings.get("currency_accounts") or []):
-
-            if row.currency == so.currency and row.manual_transfer_paid_to_account:
-                paid_to = row.manual_transfer_paid_to_account
-                break
-
-        if not paid_to:
-            frappe.log_error(
-                title="Manual Transfer - Currency Account Missing",
-                message="Manual Transfer paid_to account not configured for currency '" +
-                str(so.currency) + "' (SO " + so_name + "). Using fallback to the " +
-                "first Bank-type Account for the company — please configure it in " +
-                "Travel Settings > Multi Currency Account.",
-            )
-            # FIXED: fallback dulu ditulis SEMULA di luar blok if, menimpa
-            # nilai paid_to dari Travel Settings walaupun ianya dijumpai —
-            # menjadikan konfigurasi per-currency tidak pernah berkesan.
-            # Kini fallback hanya berlaku bila TCA tiada baris untuk
-            # currency SO berkenaan.
-            paid_to = frappe.db.get_value(
-                "Account", {"account_type": "Bank", "company": company, "is_group": 0}, "name"
-            )
+        paid_to = _resolve_manual_paid_to_account(company, so.currency, resolved_mop)
         party_account = get_party_account("Customer", customer_name, company)
 
         # CASHBACK + DISKAUN ORDER-LEVEL — kira bahagian gross, deduction &
@@ -1442,9 +1520,10 @@ def _create_manual_payment_entry(so_name, customer_name, amount, receipt_data=""
         pe = frappe.new_doc("Payment Entry")
         pe.payment_type    = "Receive"
         pe.company         = company
-        # Tarikh transaksi bank customer (dari resit) — sama kelakuan
-        # submit_manual_payment() portal: posting_date = reference_date =
-        # tarikh transaksi, fallback hari ini bila kosong/tak sah.
+        if resolved_mop:
+            pe.mode_of_payment = resolved_mop
+        # Tarikh transaksi customer (dari borang / resit) — posting_date =
+        # reference_date = tarikh transaksi.
         pe.posting_date    = _safe_date(payment_date) or frappe.utils.today()
         pe.party_type      = "Customer"
         pe.party           = customer_name
@@ -1469,7 +1548,8 @@ def _create_manual_payment_entry(so_name, customer_name, amount, receipt_data=""
                 pe.append("deductions", _row)
         if cashback_row:
             pe.append("deductions", cashback_row)
-        pe.remarks = "Manual transfer (booking) for " + so_name + \
+        method_label = resolved_mop or "Manual transfer"
+        pe.remarks = method_label + " (booking) for " + so_name + \
         (". Ref: " + bank_transfer_ref if bank_transfer_ref else "")
         if note:
             pe.remarks += ". Note: " + note
@@ -1611,13 +1691,14 @@ def _maybe_auto_invoice_so(so_name):
             so_custom = frappe.db.get_value(
                 "Sales Order", so_name,
                 ["custom_booking_addon", "apply_discount_on",
-                 "additional_discount_percentage", "discount_amount"], as_dict=True
+                 "additional_discount_percentage", "discount_amount",
+                 "tc_name", "terms", "sales_partner", "commission_rate"], as_dict=True
             )
+            _si_booking = _resolve_booking_from_so(so_name)
             if so_custom:
                 # [Nov 2026] SI kekal membawa custom_booking (link derived —
                 # dipakai dashboard/receipt), tapi sumbernya kini registri
                 # Booking.sales_orders (SO tidak lagi memegang link).
-                _si_booking = _resolve_booking_from_so(so_name)
                 if _si_booking:
                     si.custom_booking = _si_booking
                 if so_custom.custom_booking_addon:
@@ -1633,12 +1714,36 @@ def _maybe_auto_invoice_so(so_name):
                     si.discount_amount = float(so_custom.discount_amount)
                     si.run_method("calculate_taxes_and_totals")
 
+            # GUARANTEE Terms & Conditions (Item 9): salin dari SO atau
+            # fallback terus daripada Booking.terms_reference supaya setiap
+            # Sales Invoice pasti membawa T&C booking yang dipersetujui.
+            if not si.get("tc_name"):
+                if so_custom and so_custom.tc_name:
+                    si.tc_name = so_custom.tc_name
+                    si.terms = so_custom.terms or frappe.db.get_value(
+                        "Terms and Conditions", so_custom.tc_name, "terms") or ""
+                elif _si_booking:
+                    _tc = _terms_payload_for_booking(_si_booking, doc_ctx=si.as_dict())
+                    if _tc:
+                        si.tc_name = _tc["tc_name"]
+                        si.terms = _tc["terms"]
+
+            # GUARANTEE atribusi Sales Partner (Item 3): salin dari SO atau
+            # fallback daripada Booking.affiliate.
+            if not si.get("sales_partner"):
+                _sp_partner = (so_custom.sales_partner if so_custom else None) or (
+                    sales_partner_for_booking(_si_booking) if _si_booking else None
+                )
+                if _sp_partner:
+                    si.sales_partner = _sp_partner
+                    if so_custom and so_custom.commission_rate:
+                        si.commission_rate = so_custom.commission_rate
+
             # GUARANTEE atribusi salesperson pada invois — mapper ERPNext
             # (make_sales_invoice) memang menyalin SO.sales_team secara
             # add_if_empty, tapi JANGAN bergantung semata-mata pada core
             # mapper (boleh berubah pada bench update). Salin sendiri bila
-            # invois masih kosong — allocated_amount dibawa terus kerana SI
-            # fully-paid mewarisi grand_total SO yang sama.
+            # invois masih kosong — fallback Booking.sales_person.
             if not si.get("sales_team"):
                 so_team = frappe.get_all(
                     "Sales Team",
@@ -1647,6 +1752,8 @@ def _maybe_auto_invoice_so(so_name):
                             "allocated_amount"],
                     order_by="idx asc",
                 )
+                if not so_team and _si_booking:
+                    so_team = sales_team_rows_for_booking(_si_booking)
                 for row in so_team:
                     si.append("sales_team", row)
 
@@ -1746,3 +1853,165 @@ def _maybe_auto_invoice_so(so_name):
             title="Auto Sales Invoice Error",
             message="Auto-invoice failed for SO " + so_name + ": " + str(e),
         )
+
+
+# ══════════════════════════════════════════════
+# AUTO PROFORMA INVOICE (native ERPNext Proforma Invoice)
+# ══════════════════════════════════════════════
+
+def _cancel_proformas_for_so(so_name, delete=False):
+    """Batalkan (dan opsyenal padam) semua Proforma Invoice native ERPNext
+    yang berpaut kepada `so_name`. WAJIB dipanggil SEBELUM `so.cancel()` /
+    `frappe.delete_doc("Sales Order", so_name)` kerana ERPNext menyekat
+    pembatalan/pemadaman SO selagi wujud Proforma Invoice submitted."""
+    if not so_name or not frappe.db.exists("DocType", "Proforma Invoice"):
+        return 0
+    filters = {"sales_order": so_name}
+    if not delete:
+        filters["docstatus"] = ["!=", 2]
+    proformas = frappe.get_all("Proforma Invoice", filters=filters, fields=["name", "docstatus"])
+    if not proformas:
+        return 0
+    _original_user = frappe.local.session.user
+    frappe.local.session.user = "Administrator"
+    count = 0
+    try:
+        for row in proformas:
+            try:
+                pf = frappe.get_doc("Proforma Invoice", row.name)
+                pf.flags.ignore_permissions = True
+                if pf.docstatus == 1:
+                    pf.cancel()
+                if delete:
+                    frappe.delete_doc("Proforma Invoice", row.name, ignore_permissions=True)
+                count += 1
+            except Exception as e:
+                frappe.log_error(
+                    title="Proforma Cancel Error",
+                    message="Failed to cancel Proforma Invoice " + str(row.name) +
+                            " for SO " + str(so_name) + ": " + str(e),
+                )
+    finally:
+        frappe.local.session.user = _original_user
+    return count
+
+
+def _generate_proforma_for_so(so_name):
+    """Jana dan submit dokumen native ERPNext `Proforma Invoice` (PRO-.YYYY.-)
+    untuk satu Sales Order submitted — idempoten (pulangkan nama sedia ada
+    jika Proforma submitted sudah wujud).
+
+    T&C dan Payment Schedule diwarisi automatik daripada Sales Order melalui
+    Print Format `Rarecation Proforma Invoice` semasa `ProformaInvoice.on_submit()`
+    menjana PDF. Tiada impak GL/perakaunan atau MyInvois."""
+    if not so_name or not frappe.db.exists("DocType", "Proforma Invoice"):
+        return None
+    if not frappe.db.get_single_value("Travel Settings", "auto_generate_proforma_invoice"):
+        return None
+    if not frappe.db.get_single_value("Selling Settings", "enable_proforma_invoice"):
+        return None
+
+    existing = frappe.db.get_value(
+        "Proforma Invoice", {"sales_order": so_name, "docstatus": 1}, "name"
+    )
+    if existing:
+        return existing
+
+    so = frappe.db.get_value("Sales Order", so_name, ["docstatus", "grand_total"], as_dict=True)
+    if not so or so.docstatus != 1 or float(so.grand_total or 0) <= 0:
+        return None
+
+    _original_user = frappe.local.session.user
+    frappe.local.session.user = "Administrator"
+    try:
+        from travel_booking.api.constants import PRINT_FORMAT_PROFORMA
+        from erpnext.selling.doctype.proforma_invoice.proforma_invoice import make_proforma_invoice
+
+        so_doc = frappe.get_doc("Sales Order", so_name)
+        items_payload = [
+            {
+                "so_detail": item.name,
+                "qty": float(item.qty or 0),
+                "amount": float(item.amount or 0),
+                "description": item.description or item.item_name,
+            }
+            for item in (so_doc.items or [])
+            if float(item.qty or 0) > 0
+        ]
+        if not items_payload:
+            return None
+
+        pf_format = (
+            PRINT_FORMAT_PROFORMA
+            if frappe.db.exists("Print Format", PRINT_FORMAT_PROFORMA)
+            else (frappe.db.get_single_value("Selling Settings", "default_proforma_print_format")
+                  or "Proforma Invoice")
+        )
+        pf_name = make_proforma_invoice(
+            sales_order=so_name,
+            items=frappe.as_json(items_payload),
+            based_on="Quantity",
+            print_format=pf_format,
+        )
+        frappe.db.commit()
+        return pf_name
+    except Exception as e:
+        frappe.log_error(
+            title="Auto Proforma Invoice Error",
+            message="Auto-generate Proforma Invoice failed for SO " + str(so_name) + ": " + str(e),
+        )
+        return None
+    finally:
+        frappe.local.session.user = _original_user
+
+
+def _enqueue_proforma_for_so(so_name):
+    """Jadualkan penjanaan Proforma Invoice secara asynchronous selepas commit
+    supaya kelajuan checkout tidak terjejas oleh rendering PDF dan tiada
+    proforma yatim jika transaksi rollback."""
+    if not so_name or not frappe.db.exists("DocType", "Proforma Invoice"):
+        return
+    if not frappe.db.get_single_value("Travel Settings", "auto_generate_proforma_invoice"):
+        return
+    if not frappe.db.get_single_value("Selling Settings", "enable_proforma_invoice"):
+        return
+    try:
+        frappe.enqueue(
+            "travel_booking.api.so_helpers._generate_proforma_for_so",
+            queue="short",
+            so_name=so_name,
+            enqueue_after_commit=True,
+        )
+    except Exception as e:
+        frappe.log_error(
+            title="Proforma Enqueue Error",
+            message="Failed to enqueue Proforma Invoice for SO " + str(so_name) + ": " + str(e),
+        )
+
+
+def _get_or_create_proforma_attachment(so_name):
+    """Pulangkan list lampiran `[{'fid': file_name}]` bagi PDF Proforma Invoice
+    untuk disertakan pada emel Booking Pending. Jika Proforma belum wujud dan
+    auto_generate_proforma_invoice aktif, cuba jana secara segerak dengan selamat."""
+    if not so_name or not frappe.db.exists("DocType", "Proforma Invoice"):
+        return []
+    pf_name = frappe.db.get_value(
+        "Proforma Invoice", {"sales_order": so_name, "docstatus": 1}, "name"
+    )
+    if not pf_name:
+        pf_name = _generate_proforma_for_so(so_name)
+    if not pf_name:
+        return []
+    pdf_url = frappe.db.get_value("Proforma Invoice", pf_name, "proforma_pdf")
+    if not pdf_url:
+        return []
+    file_name = frappe.db.get_value(
+        "File",
+        {
+            "file_url": pdf_url,
+            "attached_to_doctype": "Proforma Invoice",
+            "attached_to_name": pf_name,
+        },
+        "name",
+    )
+    return [{"fid": file_name}] if file_name else []

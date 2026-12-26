@@ -118,35 +118,101 @@
   // dan re-confirm. Backend cancel booking lama (elak duplicate) bila
   // booking_number dihantar semula.
   var backBtn = document.getElementById("co-back-btn");
+  var abortModal = document.getElementById("coAbortModal");
+  var holdConfirmBtn = document.getElementById("coHoldConfirmBtn");
+  var returnWizardBtn = document.getElementById("coReturnWizardBtn");
+  var stayCheckoutBtn = document.getElementById("coStayCheckoutBtn");
+  var CSRF_TOKEN = _data.csrf_token || "";
+
+  function _cancelAndReturn() {
+    if (backBtn) {
+      backBtn.disabled = true;
+      backBtn.textContent = "Cancelling...";
+    }
+    if (timeoutHandle) clearTimeout(timeoutHandle);
+
+    fetch("/api/method/travel_booking.api.stripe_checkout.cancel_checkout_payment?pr=" + encodeURIComponent(PR_NAME) + "&t=" + encodeURIComponent(CHECKOUT_TOKEN))
+      .then(function() {})
+      .catch(function() {})
+      .then(function() {
+        var base = window.location.origin;
+        if (RET && RET.indexOf("//") !== 0 && RET.indexOf("/traveller/") === 0) {
+          window.location.href = base + RET;
+          return;
+        }
+        window.location.href = base + "/booknow";
+      });
+  }
+
+  function _holdBookingAndConfirm() {
+    if (holdConfirmBtn) {
+      holdConfirmBtn.disabled = true;
+      holdConfirmBtn.textContent = "Holding your booking...";
+    }
+    if (returnWizardBtn) returnWizardBtn.disabled = true;
+    if (timeoutHandle) clearTimeout(timeoutHandle);
+
+    var headers = { "Content-Type": "application/json" };
+    if (CSRF_TOKEN) headers["X-Frappe-CSRF-Token"] = CSRF_TOKEN;
+
+    fetch("/api/method/travel_booking.api.stripe_checkout.convert_booking_to_held", {
+      method: "POST",
+      headers: headers,
+      credentials: "same-origin",
+      body: JSON.stringify({
+        booking_number: REF,
+        t: CHECKOUT_TOKEN,
+        pr: PR_NAME,
+      }),
+    })
+      .then(function(r) { return r.json(); })
+      .then(function(res) {
+        var msg = res && res.message;
+        if (msg && msg.confirm_url) {
+          try { sessionStorage.removeItem("bnw_booking_wizard"); } catch (e) {}
+          window.location.href = window.location.origin + msg.confirm_url;
+          return;
+        }
+        throw new Error((res && res.exception) || "Unable to hold booking.");
+      })
+      .catch(function() {
+        if (holdConfirmBtn) {
+          holdConfirmBtn.disabled = false;
+          holdConfirmBtn.textContent = "Hold Booking for Later (Recommended)";
+        }
+        if (returnWizardBtn) returnWizardBtn.disabled = false;
+        alert("Could not convert booking to Held Booking. Returning to booking form.");
+        _cancelAndReturn();
+      });
+  }
+
   if (backBtn) {
     backBtn.addEventListener("click", function() {
-      // Kalau bayaran dah settle (succeeded/already_paid), tak perlu cancel —
-      // just kembali ke halaman sebelumnya.
       if (paymentSettled) {
         window.history.back();
         return;
       }
-      backBtn.disabled = true;
-      backBtn.textContent = "Cancelling...";
-      if (timeoutHandle) clearTimeout(timeoutHandle);
-
-      fetch("/api/method/travel_booking.api.stripe_checkout.cancel_checkout_payment?pr=" + encodeURIComponent(PR_NAME) + "&t=" + encodeURIComponent(CHECKOUT_TOKEN))
-        .then(function() { /* hasil tak penting — redirect tetap jalan */ })
-        .catch(function() { /* senyap — redirect tetap jalan walau gagal */ })
-        .then(function() {
-          var base = window.location.origin;
-          // Portal flow — honori laluan asal customer (ret).
-          if (RET && RET.indexOf("//") !== 0 &&
-              (RET.indexOf("/traveller/") === 0 || RET.indexOf("/traveller/") === 0)) {
-            window.location.href = base + RET;
-            return;
-          }
-          // Wizard flow — kembali ke /booknow (plain, tanpa step=confirm)
-          // supaya restoreWizard() jalan & pulihkan Step 3. Customer boleh
-          // tukar kaedah bayaran & re-confirm. booking_number tersimpan dalam
-          // wizard state supaya backend tahu untuk cancel booking lama.
-          window.location.href = base + "/booknow";
-        });
+      // ITEM 7: Untuk aliran wizard (/booknow), syorkan pelanggan untuk
+      // memegang (Hold) tempahan buat kemudian sebelum meninggalkan checkout.
+      if (SOURCE === "wizard" && REF && abortModal) {
+        abortModal.classList.add("is-open");
+        return;
+      }
+      _cancelAndReturn();
+    });
+  }
+  if (holdConfirmBtn) {
+    holdConfirmBtn.addEventListener("click", _holdBookingAndConfirm);
+  }
+  if (returnWizardBtn) {
+    returnWizardBtn.addEventListener("click", function() {
+      if (abortModal) abortModal.classList.remove("is-open");
+      _cancelAndReturn();
+    });
+  }
+  if (stayCheckoutBtn) {
+    stayCheckoutBtn.addEventListener("click", function() {
+      if (abortModal) abortModal.classList.remove("is-open");
     });
   }
 

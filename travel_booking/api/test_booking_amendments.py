@@ -39,7 +39,7 @@ def _price_fixture():
 	kategori ber-harga: cat_high lebih mahal (kes upgrade), cat_low
 	berkadar single > twin (kes roommate match)."""
 	row = frappe.db.sql("""
-		select p1.parent as trip_package,
+		select p1.parent as package_offer,
 		       p1.pricing_for_class as cat_low,
 		       p1.price_adult as adult_low,
 		       p1.price_adult_single as single_low,
@@ -47,8 +47,10 @@ def _price_fixture():
 		       p2.price_adult as adult_high
 		from `tabTrip Package Price` p1
 		join `tabTrip Package Price` p2
-		     on p2.parent = p1.parent and p2.parenttype = 'Trip Package'
-		where p1.parenttype = 'Trip Package'
+		     on p2.parent = p1.parent and p2.parenttype = 'Package Offer'
+		    and p2.parentfield = 'price_matrix'
+		where p1.parenttype = 'Package Offer'
+		  and p1.parentfield = 'price_matrix'
 		  and p1.price_adult > 0
 		  and p1.price_adult_single > p1.price_adult
 		  and p2.price_adult > p1.price_adult
@@ -90,7 +92,7 @@ def _make_primary_so(customer, currency, company, price_list, lines):
 	return so
 
 
-def _make_booking(booking_number, customer, trip_package, trip_date, so, specs):
+def _make_booking(booking_number, customer, travel_date, so, specs):
 	"""Booking + registri SO utama + baris Booking Item — cermin kabelan
 	confirm_booking selepas SO disubmit."""
 	b = frappe.get_doc({
@@ -99,8 +101,7 @@ def _make_booking(booking_number, customer, trip_package, trip_date, so, specs):
 		"status": "Accepted",
 		"payment_status": "Pending",
 		"customer": customer,
-		"trip_package": trip_package,
-		"trip_date": trip_date,
+		"travel_date": travel_date,
 		"is_a_cruise_trip": 1,
 		"checkout_method": "Manual Transfer",
 	}).insert(ignore_permissions=True)
@@ -127,12 +128,12 @@ class BookingAmendmentsTestCase(IntegrationTestCase):
 		super().setUpClass()
 		cls.fx = _price_fixture()
 		cls.axis = _axis_default()
-		cls.tgd = frappe.db.get_value("Trip Group Date", {"is_a_cruise_trip": 1}, "name") \
-			or frappe.db.get_value("Trip Group Date", {}, "name")
+		cls.travel_date = frappe.db.get_value("Travel Date", {"is_a_cruise_trip": 1}, "name") \
+			or frappe.db.get_value("Travel Date", {}, "name")
 		cls.customer = frappe.get_all("Customer", limit=1, pluck="name")
 
 	def _fixture_ok(self):
-		return bool(self.fx and self.axis and self.tgd and self.customer)
+		return bool(self.fx and self.axis and self.travel_date and self.customer)
 
 	def setUp(self):
 		super().setUp()
@@ -167,7 +168,7 @@ class BookingAmendmentsTestCase(IntegrationTestCase):
 		frappe.db.set_value("Sales Order", so.name, "advance_paid", so.grand_total)
 
 		b = _make_booking("RTESTUP" + frappe.utils.random_string(4).upper(),
-		                  customer, fx.trip_package, self.tgd, so,
+		                  customer, self.travel_date, so,
 		                  [_item_spec(fx.cat_low, 1, "Main Guest", fx.adult_low),
 		                   _item_spec(fx.cat_low, 1, "Main Guest", fx.adult_low)])
 
@@ -275,7 +276,7 @@ class BookingAmendmentsTestCase(IntegrationTestCase):
 
 		b = _make_booking(
 			"RTESTRM" + frappe.utils.random_string(4).upper(),
-			customer, fx.trip_package, self.tgd, so,
+			customer, self.travel_date, so,
 			[_item_spec(fx.cat_low, 1, "Main Guest", single_rate,
 			            rate_basis="Single", room_privacy="Open Sharing")])
 		res = _make_reservation(b.name, fx.cat_low)

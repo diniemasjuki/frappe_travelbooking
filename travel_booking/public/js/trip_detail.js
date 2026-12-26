@@ -6,7 +6,7 @@
 //
 // Aliran:
 //   step 2: pilih date (sailing/departure) → radio dari DATA.group_dates
-//   step 3: AJAX search_packages_by_date(start, end) → button dengan format package:group_date
+//   step 3: butang pakej per tarikh (preload katalog) — format package:travel_date
 //   step 4: [Book Now] → simpan package_variant = "package_name:group_date" ke session
 
 // ── Block right-click pada gallery images ──
@@ -52,7 +52,7 @@
   var _dateModal = null;
 
   // NOTE: packages TIDAK di-preload. populatePackages() buat AJAX call
-  // ke search_packages_by_date bila user pilih tarikh.
+  // dalam DATA.trip_packages bila user pilih tarikh.
 
   var gdSel = document.getElementById("rcDetailGroupDate");
   // #rcDetailPackage TAK WUJUD pada page cruise (seksyen "Choose Package"
@@ -84,7 +84,7 @@
     meal: { icon: "ti-tools-kitchen-2", label: "Meals" },
   };
 
-  // ── Parse ?trip_group_date=RC...&trip_package=TP...&sp=... from URL ──
+  // ── Parse ?travel_date=RC...&trip_package=TP...&sp=... from URL ──
   // 'sp' ialah affiliate referral code (Sales Partner) — dipasang oleh pautan
   // affiliate yang menuju terus ke page detail trip. Code ni dirambat ke
   // /booknow (via bnw_cart + URL param) supaya wizard boleh pre-fill &
@@ -92,17 +92,17 @@
   var _wishPkg = "", _wishGd = "", _sp = "";
   try {
     var qs = new URLSearchParams(window.location.search);
-    // ?date=<tgd|travel_date> — alias ringkas untuk deep-link kad pakej
-    // khas homepage / chips tarikh kad trip (?trip_group_date= kekal
-    // dibaca untuk pautan lama; share My Trip kini jana ?date=/?package=).
-    _wishGd = qs.get("date") || qs.get("trip_group_date") || "";
+    // ?date=<travel_date> — alias ringkas untuk deep-link kad pakej
+    // khas homepage / chips tarikh kad trip (?travel_date= dibaca juga;
+    // share My Trip jana ?date=/?package=).
+    _wishGd = qs.get("date") || qs.get("travel_date") || "";
     _wishPkg = qs.get("package") || qs.get("trip_package") || "";
     _sp = (qs.get("sp") || "").trim().toUpperCase();
   } catch (_e) {}
 
   // Selaraskan param tarikh/pakej pada URL semasa (history.replaceState —
   // tanpa reload). Param LAIN (utm_*, sp/affiliate, dsb.) kekal — hanya
-  // date/package yang diset/dibuang, param legacy trip_group_date/
+  // date/package yang diset/dibuang, param legacy travel_date/
   // trip_package dibersihkan supaya tiada konflik bila page di-reload.
   function syncUrlParams(params) {
     try {
@@ -111,7 +111,7 @@
         if (params[k]) cur.set(k, params[k]);
         else cur.delete(k);
       });
-      cur.delete("trip_group_date");
+      cur.delete("travel_date");
       cur.delete("trip_package");
       var qsStr = cur.toString();
       var next = window.location.pathname
@@ -147,7 +147,7 @@
   }
 
   // ── Pakej untuk sesuatu tarikh ──
-  // SATU pilihan tarikh = SATU Travel Date / TGD (kunci = ID dokumen) —
+  // SATU pilihan tarikh = SATU Travel Date (kunci = ID dokumen) —
   // pakej diambil terus dari trip_packages[kunci]. Tiada union merentasi
   // tarikh: union sailing lama mencampurkan Travel Date berbeza yang
   // berkongsi sailing, union departure pula mencampurkan Travel Date
@@ -182,7 +182,7 @@
     });
   }
   // ── Selected package state ──
-  // group_date datang dari API response (package's trip_group_date),
+  // group_date datang dari API response (package's travel_date),
   // BUKAN dari date radio — ini memastikan data consistency.
   var _selectedPkg = "";
   // URL sync ditahan semasa BOOT (auto-select pakej pertama pada load
@@ -567,8 +567,8 @@
     }
 
     // Pakej tarikh ini — BUTANG pilih terus (satu langkah, tanpa modal).
-    // Row aktif = pakej terpilih semasa (padan _selectedPkg + TGD-nya —
-    // varian pakej sama nama boleh wujud pada TGD berlainan).
+    // Row aktif = pakej terpilih semasa (padan _selectedPkg + Travel
+    // Date-nya — varian pakej sama nama boleh wujud pada TD berlainan).
     var pkgsInfo = (DATA.trip_packages || {})[gdInfo.name] || [];
     var pkgRows = pkgsInfo.map(function (p) {
       var type = (p.package_type || "").trim() || p.package_name || p.name;
@@ -583,7 +583,7 @@
       var curBadge = (p.currency && p.currency !== LISTING_CURRENCY)
         ? ' <span class="rc-pkg-badge rc-pkg-badge-cur">' + esc(p.currency_symbol || p.currency) + " " + esc(p.currency) + '</span>'
         : "";
-      var isActive = _selectedPkg === p.name && _selectedPkgGd === p.trip_group_date;
+      var isActive = _selectedPkg === p.name && _selectedPkgGd === p.travel_date;
       return '<button type="button" class="rc-dtpkg-row'
         + (isActive ? ' rc-dtpkg-row-active' : '')
         + '" aria-pressed="' + (isActive ? "true" : "false") + '">'
@@ -651,7 +651,7 @@
         var p = pkgsInfo[i];
         if (!p) return;
         rowBtn.addEventListener("click", function () {
-          selectPackage(p.name, p.trip_group_date, p);
+          selectPackage(p.name, p.travel_date, p);
         });
       }
     );
@@ -1191,7 +1191,7 @@
   }
 
   // ════ STEP 3: Load packages for selected date ════
-  // SATU radio tarikh = SATU Travel Date / TGD (ID dokumen) — pakej
+  // SATU radio tarikh = SATU Travel Date (ID dokumen) — pakej
   // diambil terus dari trip_packages[kunci tarikh]. Varian pakej (fly
   // cruise / cruise only / durasi berbeza) dalam Travel Date yang sama
   // dipapar sebagai butang pakej sendiri; Travel Date lain — walaupun
@@ -1215,7 +1215,7 @@
     var gdId = getSelectedGroupDateId();
     var preloaded = DATA.trip_packages || {};
 
-    // Pakej terus dari kunci tarikh terpilih (Travel Date / TGD) —
+    // Pakej terus dari kunci tarikh terpilih (Travel Date) —
     // satu tarikh = satu kumpulan berlepas; tiada union merentasi tarikh.
     var pkgs = preloaded[gdId] || null;
 
@@ -1224,25 +1224,10 @@
       return;
     }
 
-    // Fallback: AJAX fetch if preloaded data is missing
-    var parts = dateValue.split(":");
-    var startDate = parts[0];
-    var endDate = parts[1] || "";
-
-    var url = "/api/method/travel_booking.api.pricing.search_packages_by_date"
-      + "?start_date=" + encodeURIComponent(startDate)
-      + "&end_date=" + encodeURIComponent(endDate)
-      + "&trip=" + encodeURIComponent(DATA.trip_master || "");
-
-    fetch(url, { headers: { "X-Requested-With": "XMLHttpRequest" } })
-      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-      .then(function (res) {
-        var pkgs = (res && res.message) ? res.message : res;
-        renderPackageButtons(pkgs);
-      })
-      .catch(function () {
-        if (pkgSel) pkgSel.innerHTML = '<p class="rc-muted">Couldn\x27t load packages. Please try again.</p>';
-      });
+    // [cutover F5] Fallback AJAX search_packages_by_date dibuang
+    // (endpoint legacy dipadam) — semua tarikh kini di-preload dalam
+    // DATA.trip_packages daripada katalog baharu.
+    if (pkgSel) pkgSel.innerHTML = '<p class="rc-muted">No packages available for this date.</p>';
   }
 
   function renderPackageButtons(pkgs) {
@@ -1259,7 +1244,7 @@
       return;
     }
     pkgs.forEach(function (p) {
-      _pkgMap[p.name + "|" + p.trip_group_date] = p;
+      _pkgMap[p.name + "|" + p.travel_date] = p;
       // Cruise: tiada butang pakej dirender (pkgSel null) — _pkgMap sahaja
       // diperlukan untuk lookup state pakej.
       if (!pkgSel) return;
@@ -1267,7 +1252,7 @@
       btn.type = "button";
       btn.className = "rc-pkg-btn";
       btn.setAttribute("data-value", p.name);
-      btn.setAttribute("data-gd-id", p.trip_group_date);
+      btn.setAttribute("data-gd-id", p.travel_date);
       // Tajuk butang = JENIS pakej sahaja ("Cruise + Flight" / "Cruise Only" /
       // "Ground Only" / "Fly Package" / "Customed") — BUKAN nama pakej penuh
       // (package_title/trip_group_name dah mengandungi nama trip + tarikh +
@@ -1298,12 +1283,12 @@
       //            Return             12 Oct 2026
       //            Duration           1D/10N
       btn.innerHTML = '<span><div class="rc-pkg-head"><div class="rc-pkg-title">' + labelHtml + '</div></div>' + pkgMetaHtml(p) + '</span>';
-      btn.addEventListener("click", function () { selectPackage(p.name, p.trip_group_date, p); });
+      btn.addEventListener("click", function () { selectPackage(p.name, p.travel_date, p); });
       pkgSel.appendChild(btn);
     });
     // (auto-select di bawah jalan untuk tour DAN cruise)
     var _wishMatch = _wishPkg
-      ? pkgs.find(function (p) { return p.name === _wishPkg && (!_wishGd || p.trip_group_date === _wishGd); })
+      ? pkgs.find(function (p) { return p.name === _wishPkg && (!_wishGd || p.travel_date === _wishGd); })
       : null;
     if (!_wishMatch && _wishPkg) {
       _wishMatch = pkgs.find(function (p) { return p.name === _wishPkg; });
@@ -1314,18 +1299,18 @@
     // menulis guli pilihan yang baru dibuat).
     var _selMatch = (_selectedPkg && _selectedPkgGd)
       ? pkgs.find(function (p) {
-          return p.name === _selectedPkg && p.trip_group_date === _selectedPkgGd;
+          return p.name === _selectedPkg && p.travel_date === _selectedPkgGd;
         })
       : null;
     var _initPkg = _wishMatch || _selMatch || pkgs[0];
     _wishPkg = "";  // consume wish — only apply once
-    selectPackage(_initPkg.name, _initPkg.trip_group_date, _initPkg);
+    selectPackage(_initPkg.name, _initPkg.travel_date, _initPkg);
   }
 
   // ── Select package — stores package name AND its group_date (varian) ──
   // group_date datang dari API response, bukan dari date radio. Untuk cruise,
-  // beberapa varian (pakej × TGD) boleh berkongsi nama pakej — jadi butang
-  // aktif dipadankan pada KEDUA-DUA name + group_date.
+  // beberapa varian (pakej × Travel Date) boleh berkongsi nama pakej — jadi
+  // butang aktif dipadankan pada KEDUA-DUA name + group_date.
   function selectPackage(name, gd, p) {
     _selectedPkg = name;
     _selectedPkgGd = gd;
@@ -1342,7 +1327,7 @@
     // bukan navigasi — URL kekal bersih).
     if (!_suppressUrlSync) {
       syncUrlParams({
-        date: (_selectedPkgData && _selectedPkgData.trip_group_date) || gd || "",
+        date: (_selectedPkgData && _selectedPkgData.travel_date) || gd || "",
         package: name,
       });
     }
@@ -1373,7 +1358,7 @@
   var _itinSeq = 0;
 
   function refreshItinerary() {
-    if (!_itinHost || !DATA.use_package_offers || !DATA.has_itinerary_override) return;
+    if (!_itinHost || !DATA.has_itinerary_override) return;
     var gd = groupDatesData.find(function (g) { return g.name === _selectedPkgGd; });
     var td = (gd && gd.travel_date) || "";
     var offer = (_selectedPkgData && _selectedPkgData.offer) || "";
@@ -1401,7 +1386,7 @@
   }
 
   // ── Meta pakej per VARIAN — dipapar dalam SETIAP butang pakej ──
-  // Sumber: TGD sebenar setiap varian (pakej × group date).
+  // Sumber: Travel Date sebenar setiap varian (pakej × group date).
   function fmtDuration(days, nights) {
     if (!days) return "";
     return days + "D" + (nights ? "/" + nights + "N" : "");
@@ -1409,8 +1394,8 @@
 
   // Duration varian dikira daripada tarikh yang DIPAPAR pada butang yang sama
   // (Cruise Only: sailing start/end; pakej lain: departure/return flight).
-  // total_days/total_nights TGD hanya fallback — nilai tersimpan boleh basi
-  // (diisi manual, validate TGD hanya kira bila kosong) dan bertentangan
+  // total_days/total_nights TD hanya fallback — nilai tersimpan boleh basi
+  // (diisi manual, validate TD hanya kira bila kosong) dan bertentangan
   // dengan tarikh pada butang yang sama.
   function pkgDuration(p) {
     var cruiseOnly = !!p.is_cruise_only;
@@ -1430,7 +1415,7 @@
   function pkgMetaHtml(p) {
     var cruiseOnly = !!p.is_cruise_only;
     // Cruise Only: guna "Sailing Start" / "Sailing End" (padan reka bentuk rujukan).
-    // Pakej lain (Cruise + Flight dll): tarikh penerbangan sebenar TGD.
+    // Pakej lain (Cruise + Flight dll): tarikh penerbangan sebenar TD.
     // Fallback ke pasangan tarikh bertentangan bila satu medan kosong.
     var dep = cruiseOnly ? (p.sailing_start || p.departure_date) : (p.departure_date || p.sailing_start);
     var ret = cruiseOnly ? (p.sailing_end || p.return_date) : (p.return_date || p.sailing_end);
@@ -1464,14 +1449,13 @@
     cabinsEl.className = "rc-cabins-loading";
     cabinsEl.innerHTML = '<p class="rc-muted">Loading…</p>';
     var url = "/api/method/travel_booking.api.pricing.get_booking_details"
-      + "?trip_group_date=" + encodeURIComponent(gd)
-      + "&trip_package=" + encodeURIComponent(pkg);
+      + "?travel_date=" + encodeURIComponent(gd);
     // F5 struktur baharu: pakej terpilih ialah Package Offer dengan Price
     // Matrix tersendiri — hantar package_offer supaya server baca mod
     // offer (harga matrix + tarikh Travel Date). trip_package legacy
     // mungkin kosong untuk offer identiti-sendiri.
     var _selOffer = (_selectedPkgData && _selectedPkgData.offer) || "";
-    if (DATA.use_package_offers && _selOffer) {
+    if (_selOffer) {
       url += "&package_offer=" + encodeURIComponent(_selOffer);
     }
     fetch(url, { headers: { "X-Requested-With": "XMLHttpRequest" } })
@@ -1842,7 +1826,7 @@
     var gd = _selectedPkgGd, pkg = _selectedPkg;
     if (!gd || !pkg) return;
 
-    // Pautan share: ?date=/?package= (param lama trip_group_date/
+    // Pautan share: ?date=/?package= (param lama travel_date/
     // trip_package dibersihkan). Param LAIN pada URL semasa — utm_*, sp/
     // affiliate, dsb. — KEKAL dengan nilainya supaya atribusi marketing
     // tidak hilang melalui pautan share.
@@ -1854,7 +1838,7 @@
     }
     shareQs.set("date", gd);
     shareQs.set("package", pkg);
-    shareQs.delete("trip_group_date");
+    shareQs.delete("travel_date");
     shareQs.delete("trip_package");
     var shareQsStr = shareQs.toString();
     var longUrl = window.location.origin + window.location.pathname
@@ -1887,7 +1871,7 @@
   }
 
   // ════ STEP 4: Book Now → save package_variant ke session ════
-  // CRUISE: TGD sebenar sudah terpilih secara eksplisit melalui butang
+  // CRUISE: TD sebenar sudah terpilih secara eksplisit melalui butang
   // varian pakej (pakej × tarikh penerbangan dalam senarai butang) —
   // popup pilihan departure date tidak lagi diperlukan.
 

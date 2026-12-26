@@ -9,9 +9,9 @@
 // travel-manager. URL (frappe.get_route() — tanpa shell segment module):
 //   /app/travel-manager/booking-group                     → L1 senarai group/batch
 //   /app/travel-manager/booking-group/batch/<BATCH>       → L2 detail batch
-//   /app/travel-manager/booking-group/group/<TGD>         → L2 detail group
+//   /app/travel-manager/booking-group/group/<TD>          → L2 detail group
 //   /app/travel-manager/booking-group/<BK...>             → L3 booking info
-//   /app/travel-manager/booking-group/group/<TGD>/<BK>    → L3 dalam direktori group
+//   /app/travel-manager/booking-group/group/<TD>/<BK>     → L3 dalam direktori group
 //   /app/travel-manager/booking-group/batch/<BATCH>/<BK>  → L3 dalam direktori batch
 //   /app/travel-manager/booking-group/rooming/<kind>/<id> → Rooming Board penuh
 //   /app/travel-manager/booking-group/new                 → wizard booking baru
@@ -33,8 +33,8 @@
 //    customer, traveller, stateroom) + chip paparan (All/Upcoming/Past)
 //    + panel penapis boleh lipat (status, tahun/bulan, jenis trip,
 //    hide passive) + strip jumlah.
-// 1. L1 SENARAI Trip Group Date — kad menegak pada telefon, jadual 8
-//    kolum pada desktop (≥992px). Klik → L2. Checkbox → Assign Group
+// 1. L1 SENARAI Travel Date — kad menegak pada telefon, jadual 8
+//    kolum pada desktop (≥992px). Klik → L2. Checkbox → Assign Travel
 //    Batch pukal (kekal).
 // 2. L2 DETAIL group/batch — header padat + baris stat + 6 TAB:
 //      Overview / Bookings / Travellers / Rooms / Flights / Addons.
@@ -508,7 +508,7 @@ const cur_sub_line = (a, cur, field) => {
 				route_for: (name) => [...root, kind, id, name],
 				nav: {
 					scope: 'group',
-					trip_groups: () => item_groups_of(key),
+					travel_dates: () => item_groups_of(key),
 					// Tapisan tab Bookings induk — argumen SAMA yang dihantar
 					// komponen senarai ke server (null bila tab belum pernah
 					// dibuka: deep-link → semua booking group itu).
@@ -520,7 +520,7 @@ const cur_sub_line = (a, cur, field) => {
 			dir: 'booking-group',
 			back: { label: 'All Groups', route: root },
 			route_for: (name) => [...root, name],
-			nav: { scope: 'group', trip_groups: () => l1_group_names() },
+			nav: { scope: 'group', travel_dates: () => l1_group_names() },
 		};
 	}
 
@@ -542,7 +542,7 @@ const cur_sub_line = (a, cur, field) => {
 		if (S.items.length) {
 			return S.items.flatMap((it) => it.members.map((m) => m.name));
 		}
-		const data = await api('get_trip_groups', {
+		const data = await api('get_travel_dates', {
 			search: S.filters.search || null, status: S.filters.status || null,
 			view: S.filters.view, archived: S.archived ? 1 : 0,
 		});
@@ -565,7 +565,7 @@ const cur_sub_line = (a, cur, field) => {
 		if (!it) {
 			$('#mba-detail').html(`
 				<div class="mba-empty">
-					<p>${__('Trip Group Date {0} not found.', [esc(id)])}</p>
+					<p>${__('Travel Date {0} not found.', [esc(id)])}</p>
 					<button class="btn btn-default btn-sm mba-back-btn">${__('← All Groups')}</button>
 				</div>`);
 			return;
@@ -603,7 +603,7 @@ const cur_sub_line = (a, cur, field) => {
 			if (!it) {
 				$('#mba-detail').html(`
 					<div class="mba-empty">
-						<p>${__('Trip Group Date {0} not found.', [esc(id)])}</p>
+						<p>${__('Travel Date {0} not found.', [esc(id)])}</p>
 						<button class="btn btn-default btn-sm mba-back-btn">${__('← All Groups')}</button>
 					</div>`);
 				return;
@@ -620,7 +620,7 @@ const cur_sub_line = (a, cur, field) => {
 		if (found) return found;
 
 		// [Dis 2026] batch = docname Travel Batch (BT-…); kompatibiliti
-		// link lama: padanan batch_name (label teks zaman group_batch)
+		// link lama: padanan batch_name (label teks lama batch)
 		// juga diterima (case-insensitive).
 		const pick = (groups) => (kind === 'batch'
 			? groups.filter((g) => (g.batch || '') === id
@@ -629,11 +629,11 @@ const cur_sub_line = (a, cur, field) => {
 		try {
 			// Deep-link — muat TANPA pengecualian arkib supaya group
 			// terarkib lama pun boleh dibuka terus dari URL.
-			const data = await api('get_trip_groups', { search: id, archived: 1 });
+			const data = await api('get_travel_dates', { search: id, archived: 1 });
 			S.currency = data?.currency || S.currency;
 			let groups = pick(data?.groups || []);
 			if (!groups.length) {
-				const all = await api('get_trip_groups', { archived: 1 });
+				const all = await api('get_travel_dates', { archived: 1 });
 				S.currency = all?.currency || S.currency;
 				groups = pick(all?.groups || []);
 			}
@@ -1040,7 +1040,7 @@ const cur_sub_line = (a, cur, field) => {
 		});
 		$d.on('click', '.mba-open-form', function () {
 			const g = $(this).data('group');
-			if (g) frappe.set_route('Form', 'Trip Group Date', g);
+			if (g) frappe.set_route('Form', 'Travel Date', g);
 		});
 		// Pintasan Rooming Board dari tab Rooms L3 (booking) — route
 		// penuh papan susun atur group/batch booking itu.
@@ -1633,7 +1633,7 @@ const cur_sub_line = (a, cur, field) => {
 	async function load(force = false) {
 		if (S.loading) return;
 		S.loading = true;
-		$('#mba-list').html(`<div class="mba-loading">${__('Loading trip groups...')}</div>`);
+		$('#mba-list').html(`<div class="mba-loading">${__('Loading travel dates...')}</div>`);
 
 		if (force) {
 			S.cache = {};
@@ -1641,7 +1641,7 @@ const cur_sub_line = (a, cur, field) => {
 		}
 
 		try {
-			const data = await api('get_trip_groups', {
+			const data = await api('get_travel_dates', {
 				search: S.filters.search || null,
 				status: S.filters.status || null,
 				view: S.filters.view,
@@ -1659,9 +1659,9 @@ const cur_sub_line = (a, cur, field) => {
 		render_items();
 	}
 
-	/* ----- Umpukan batch: group yang share Travel Batch (TGD.batch link)
-	   jadi satu item. [Dis 2026] ganti label teks group_batch — no. batch
-	   (BT-YYYY-####) + batch_name datang daripada get_trip_groups. ----- */
+	/* ----- Umpukan batch: tarikh yang share Travel Batch (Travel Date.batch
+	   link) jadi satu item. [Dis 2026] ganti label teks lama batch — no.
+	   batch (BT-YYYY-####) + batch_name datang daripada get_travel_dates. ----- */
 
 	function build_items(groups) {
 		let list = groups;
@@ -1946,7 +1946,7 @@ function footer_agg(items) {
 		if (!S.items.length) {
 			$list.html(`<div class="mba-empty">${S.archived
 				? __('No archived trips found for this filter.')
-				: __('No Trip Group Date found for this filter.')}</div>`);
+				: __('No Travel Date found for this filter.')}</div>`);
 			$('#mba-summary').empty();
 			return;
 		}
@@ -1966,7 +1966,7 @@ function footer_agg(items) {
 
 		$list.html(`
 			<div class="mba-cards">${S.items.map(render_group_card).join('')}</div>
-			<div class="mba-table-wrap">
+			<div class="mba-table-wrap card">
 				<table class="mba-table mba-groups-table${S.hide_cols.length
 					? ' ' + ['group', 'depart', 'resv', 'revenue', 'collection']
 						.map((k, i) => (S.hide_cols || []).includes(k) ? ` tm-hidec-${i + 2}` : '').join('')
@@ -2053,8 +2053,8 @@ function footer_agg(items) {
 		if (!$b.length) return;
 		$b.prop('disabled', !S.batchSel.size);
 		$b.text(S.batchSel.size
-			? `${__('Assign Group Batch')} (${S.batchSel.size})`
-			: __('Assign Group Batch'));
+			? `${__('Assign Travel Batch')} (${S.batchSel.size})`
+			: __('Assign Travel Batch'));
 	}
 
 	function open_batch_dialog() {
@@ -2063,8 +2063,8 @@ function footer_agg(items) {
 		const finish = (batch) => {
 			frappe.show_alert({
 				message: batch
-					? __('{0} trip group(s) assigned to batch {1}', [S.batchSel.size, batch])
-					: __('{0} trip group(s) removed from their batch', [S.batchSel.size]),
+					? __('{0} travel date(s) assigned to batch {1}', [S.batchSel.size, batch])
+					: __('{0} travel date(s) removed from their batch', [S.batchSel.size]),
 				indicator: 'green',
 			}, 5);
 			d.hide();
@@ -2080,12 +2080,12 @@ function footer_agg(items) {
 					const out = await bapi('create_batch', {
 						batch_name: args.batch_name || '',
 						batch_mode: args.batch_mode || 'Admin Grouping',
-						trip_groups: [...S.batchSel],
+						travel_dates: [...S.batchSel],
 					});
 					finish(out?.name || '');
 				} else {
 					const out = await bapi('assign_batch', {
-						trip_groups: [...S.batchSel],
+						travel_dates: [...S.batchSel],
 						batch: args.batch || '',
 					});
 					finish(out?.batch || '');
@@ -2102,7 +2102,7 @@ function footer_agg(items) {
 					fieldname: 'mode', fieldtype: 'Select', default: 'Existing batch',
 					label: __('Batch'),
 					options: __('Existing batch') + '\n' + __('New batch'),
-					description: __('Group the selected trip group dates into one numbered batch (BT-YYYY-####).'),
+					description: __('Group the selected travel dates into one numbered batch (BT-YYYY-####).'),
 				},
 				{
 					fieldname: 'batch', fieldtype: 'Link', options: 'Travel Batch',
@@ -2493,7 +2493,7 @@ function footer_agg(items) {
 			<div class="mba-detail-head">
 				<div class="mba-detail-actions">
 					<button type="button" class="btn btn-default btn-sm mba-back-btn">${__('← All Groups')}</button>
-					${single ? `<button type="button" class="btn btn-default btn-sm mba-open-form" data-group="${esc(g0.name)}">${__('Open Trip Group Date')}</button>` : ''}
+					${single ? `<button type="button" class="btn btn-default btn-sm mba-open-form" data-group="${esc(g0.name)}">${__('Open Travel Date')}</button>` : ''}
 					${navBtns}
 				</div>
 				<div class="mba-detail-title">
@@ -2585,7 +2585,7 @@ function footer_agg(items) {
 				return;
 			}
 			if ($pane.length) $pane.html(`<div class="mba-loading">${__('Loading dashboard...')}</div>`);
-			const d = await api('get_group_dashboard', { trip_groups: groups });
+			const d = await api('get_group_dashboard', { travel_dates: groups });
 			S.cache[key] = { ...(S.cache[key] || {}), dashboard: d };
 			if (is_active()) render_overview(key);
 			return;
@@ -2602,7 +2602,7 @@ function footer_agg(items) {
 				const st = S.state[key] || (S.state[key] = default_state());
 				comp = window.TravelBookingBookingList.create($pane, {
 					state: st.bk,
-					trip_groups: groups,
+					travel_dates: groups,
 					group_options: it.members.length > 1
 						? it.members.map((m) => ({ name: m.name, trip_name: m.trip_name })) : null,
 					currency: S.currency,
@@ -2635,7 +2635,7 @@ function footer_agg(items) {
 			}
 			if ($pane.length) $pane.html(`<div class="mba-loading">${__('Loading travellers...')}</div>`);
 			const tv = await api('get_group_travellers', {
-				trip_groups: st.tv.group ? [st.tv.group] : groups,
+				travel_dates: st.tv.group ? [st.tv.group] : groups,
 				search: st.tv.search || null,
 				doc_status: st.tv.doc_status || null,
 				custom_filters: tv_cf_active(st.tv.custom),
@@ -2661,7 +2661,7 @@ function footer_agg(items) {
 			}
 			if (force || !S.cache[key]?.rooming) {
 				const rm = await api('get_group_rooming', {
-					trip_groups: groups,
+					travel_dates: groups,
 					search: st.rm.search || null,
 					privacy: st.rm.privacy || null,
 					limit: st.rm.limit,
@@ -2686,7 +2686,7 @@ function footer_agg(items) {
 			if ($pane.length && needFl) $pane.html(`<div class="mba-loading">${__('Loading...')}</div>`);
 			if (needFl) {
 				const fl = await api('get_group_flights', {
-					trip_groups: groups,
+					travel_dates: groups,
 					search: st.fl.search || null,
 					limit: st.fl.limit,
 				});
@@ -2702,7 +2702,7 @@ function footer_agg(items) {
 			if ($pane.length && needAd) $pane.html(`<div class="mba-loading">${__('Loading...')}</div>`);
 			if (needAd) {
 				const ad = await api('get_group_addons', {
-					trip_groups: st.ad.group ? [st.ad.group] : groups,
+					travel_dates: st.ad.group ? [st.ad.group] : groups,
 					status: st.ad.status || null,
 					payment_status: st.ad.payment || null,
 					search: st.ad.search || null,
@@ -2716,7 +2716,7 @@ function footer_agg(items) {
 
 		if (tab === 'crew') {
 			// Tab Crew (item batch sahaja) — slot krew Travel Batch dari
-			// modul resources_management (Crew Slot.batch / trip_group_date
+			// modul resources_management (Crew Slot.batch / travel_date
 			// ahli), dimuatkan lazily.
 			if (!it.batch) return;
 			if (!force && S.cache[key]?.batchdetail) {
@@ -2762,7 +2762,7 @@ function footer_agg(items) {
 				<div class="card-body py-2">
 					<div class="mba-crew-meta text-muted">
 						${esc(__('Crew'))} ${esc(String(s.current_crew))}/${esc(String(s.max_crew))}
-						${s.batch ? ` · ${badge(__('Batch slot'), 'violet')}` : ` · <span title="${esc(__('Anchored to member group'))}">${esc(s.trip_group_date || '')}</span>`}
+						${s.batch ? ` · ${badge(__('Batch slot'), 'violet')}` : ` · <span title="${esc(__('Anchored to member group'))}">${esc(s.travel_date || '')}</span>`}
 					</div>
 					<div class="mba-crew-allocs">
 						${(s.allocations || []).map((a) => `
@@ -3265,7 +3265,7 @@ function footer_agg(items) {
 	function load_dob_breakdown(key) {
 		const it = find_item(key);
 		if (!it || S.cache[key]?.tvAll || S.tvAllJobs[key]) return;
-		S.tvAllJobs[key] = api('get_group_travellers', { trip_groups: item_groups(it), limit: 0 })
+		S.tvAllJobs[key] = api('get_group_travellers', { travel_dates: item_groups(it), limit: 0 })
 			.then((tv) => {
 				S.cache[key] = { ...(S.cache[key] || {}), tvAll: tv || { travellers: [], count: 0 } };
 				update_dob_block(key);
@@ -3467,7 +3467,7 @@ function footer_agg(items) {
 			</div>`).join('');
 
 		const flTable = `
-			<div class="mba-table-wrap">
+			<div class="mba-table-wrap card">
 				<table class="mba-table">
 					<thead><tr>
 						<th>${__('PNR')}</th>
@@ -3543,7 +3543,7 @@ function footer_agg(items) {
 			</div>`).join('');
 
 		const adTable = `
-			<div class="mba-table-wrap">
+			<div class="mba-table-wrap card">
 				<table class="mba-table">
 					<thead><tr>
 						<th>${__('Addon No')}</th>

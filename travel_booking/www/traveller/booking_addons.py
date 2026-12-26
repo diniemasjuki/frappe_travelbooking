@@ -33,19 +33,20 @@ def get_context(context):
             SELECT
                 tm.trip_name,
                 tm.is_a_cruise_trip AS trip_is_cruise,
-                td.trip_group_name, td.departure_date, td.return_date,
+                td.travel_date_name AS trip_group_name,
+                td.departure_date, td.return_date,
                 td.sailing_start, td.sailing_end,
                 td.ship_name, td.total_nights,
-                tp.package_title, tp.package_type,
-                tp.airport_form,
+                po.offer_name AS package_title,
+                po.sale_mode AS package_type,
                 ap.airport_name AS airport_name,
                 ep.destination_name AS embark_port_name,
                 dp.destination_name AS disembark_port_name
             FROM `tabBooking` b
-            LEFT JOIN `tabTrip Group Date`        td ON td.name = b.trip_date
+            LEFT JOIN `tabTravel Date`            td ON td.name = b.travel_date
             LEFT JOIN `tabTrip`                    tm ON tm.name = td.trip
-            LEFT JOIN `tabTrip Package`           tp ON tp.name = b.trip_package
-            LEFT JOIN `tabFlight Airport`         ap ON ap.name = tp.airport_form
+            LEFT JOIN `tabPackage Offer`          po ON po.name = b.package_offer
+            LEFT JOIN `tabFlight`                 fl ON fl.name = po.flight
             LEFT JOIN `tabTrip Destination Point` ep ON ep.name = td.embarkation_port
             LEFT JOIN `tabTrip Destination Point` dp ON dp.name = td.disembarkation_port
             WHERE b.name = %s

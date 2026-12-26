@@ -1,0 +1,82 @@
+{
+ "actions": [],
+ "creation": "2026-12-03 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "mode_of_payment",
+  "display_label",
+  "enabled",
+  "show_bank_details",
+  "require_receipt",
+  "cashback_eligible",
+  "reference_placeholder"
+ ],
+ "fields": [
+  {
+   "fieldname": "mode_of_payment",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Mode of Payment",
+   "options": "Mode of Payment",
+   "reqd": 1
+  },
+  {
+   "description": "Label paparan kepada customer pada halaman bayaran manual (kosong = guna nama Mode of Payment).",
+   "fieldname": "display_label",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Display Label"
+  },
+  {
+   "default": "1",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Enabled"
+  },
+  {
+   "default": "0",
+   "description": "Papar maklumat akaun bank syarikat apabila kaedah ini dipilih (cth Bank Transfer).",
+   "fieldname": "show_bank_details",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Show Bank Details"
+  },
+  {
+   "default": "1",
+   "description": "Wajibkan muat naik gambar/PDF resit bagi kaedah ini.",
+   "fieldname": "require_receipt",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Require Receipt"
+  },
+  {
+   "default": "0",
+   "description": "Layak menerima diskaun Manual Transfer Cashback (jika cashback diaktifkan di Travel Settings).",
+   "fieldname": "cashback_eligible",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Cashback Eligible"
+  },
+  {
+   "description": "Teks contoh untuk medan nombor rujukan (cth FPX1234567, Receipt #001, Approval Code).",
+   "fieldname": "reference_placeholder",
+   "fieldtype": "Data",
+   "label": "Reference Placeholder"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-03 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Module Travel Booking",
+ "name": "Travel Manual Payment Method",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

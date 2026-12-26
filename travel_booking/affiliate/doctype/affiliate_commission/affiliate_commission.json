@@ -1,0 +1,171 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 1,
+ "allow_rename": 1,
+ "autoname": "COM-.YYYY.-.#####",
+ "creation": "2026-07-21 11:48:38.295120",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "affiliate",
+  "sales_order",
+  "sales_invoice",
+  "booking",
+  "column_break_pakj",
+  "status",
+  "currency",
+  "commission_amount",
+  "commission_rate",
+  "commission_base",
+  "reversal_section",
+  "is_reversal",
+  "reverses",
+  "invoices_section",
+  "sales_invoices"
+ ],
+ "fields": [
+  {
+   "fieldname": "affiliate",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Affiliate",
+   "options": "Affiliate Profile"
+  },
+  {
+   "fieldname": "sales_order",
+   "fieldtype": "Link",
+   "label": "Sales Order",
+   "options": "Sales Order"
+  },
+  {
+   "fieldname": "sales_invoice",
+   "fieldtype": "Link",
+   "label": "Sales Invoice (Primary)",
+   "options": "Sales Invoice",
+   "read_only": 1
+  },
+  {
+   "fieldname": "booking",
+   "fieldtype": "Link",
+   "label": "Booking",
+   "options": "Booking",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_pakj",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Currency of the issuing Sales Order's company (via the currency axis). commission_amount is in this currency.",
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Currency",
+   "options": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "commission_amount",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Commission Amount",
+   "options": "currency",
+   "precision": "2"
+  },
+  {
+   "fieldname": "commission_rate",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Commission Rate (%)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "commission_base",
+   "fieldtype": "Select",
+   "label": "Commission Base",
+   "options": "Gross\nNett",
+   "read_only": 1
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Status",
+   "options": "Pending\nInvoiced\nApproved\nPaid\nDenied",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reversal_section",
+   "fieldtype": "Section Break",
+   "label": "Clawback / Reversal"
+  },
+  {
+   "default": "0",
+   "fieldname": "is_reversal",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Is Reversal",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reverses",
+   "fieldtype": "Link",
+   "label": "Reverses Commission",
+   "options": "Affiliate Commission",
+   "read_only": 1
+  },
+  {
+   "fieldname": "invoices_section",
+   "fieldtype": "Section Break",
+   "label": "Invoices"
+  },
+  {
+   "fieldname": "sales_invoices",
+   "fieldtype": "Table",
+   "label": "Sales Invoices",
+   "options": "Affiliate Commission Invoice"
+  }
+ ],
+ "grid_page_length": 50,
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-11-01 16:41:25.086746",
+ "modified_by": "Administrator",
+ "module": "Affiliate",
+ "name": "Affiliate Commission",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [
+  {
+   "color": "Blue",
+   "title": "Pending"
+  },
+  {
+   "color": "Green",
+   "title": "Approved"
+  },
+  {
+   "color": "Red",
+   "title": "Denied"
+  }
+ ]
+}

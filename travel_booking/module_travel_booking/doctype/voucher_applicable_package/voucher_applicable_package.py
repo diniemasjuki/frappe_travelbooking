@@ -17,7 +17,7 @@ class VoucherApplicablePackage(Document):
 		parent: DF.Data
 		parentfield: DF.Data
 		parenttype: DF.Data
-		trip_package: DF.Link | None
+		package_offer: DF.Link | None
 	# end: auto-generated types
 
 	_DOCTYPE_NAME = "Voucher Applicable Package"

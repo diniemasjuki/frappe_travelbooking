@@ -54,9 +54,9 @@ def get_context(context):
     options = get_filter_options()
 
     context.trips = data["trips"]
-    # dict {trip_name: [group_date, ...]} — partial card ambil group date
+    # dict {trip_name: [travel_date, ...]} — partial card ambil tarikh
     # pertama utk duration + seats_left + next departure.
-    context.trip_group_dates = data["trip_group_dates"]
+    context.travel_dates = data["travel_dates"]
     context.trip_packages = data["trip_packages"]
     context.options = options
     # Nilai penapis semasa utk pra-isi bar penapis (highlight pilihan).

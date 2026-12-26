@@ -57,8 +57,7 @@ class TestTravelDateValidate(UnitTestCase):
 		doc = _td_doc()
 		with patch.object(frappe.db, "get_value",
 						side_effect=lambda dt, name, f=None, **k:
-							_sched() if dt == "Trip Cruise Schedule" else
-							("RC-SHADOW-1" if dt == "Trip Group Date" else None)):
+							_sched() if dt == "Trip Cruise Schedule" else None):
 			doc.validate()
 		self.assertEqual(doc.ship_name, "Aroya")
 		self.assertEqual(doc.ship_code, "AC01")
@@ -81,12 +80,9 @@ class TestTravelDateValidate(UnitTestCase):
 		with patch.object(frappe.db, "get_value",
 						side_effect=lambda dt, name, f=None, **k:
 							_sched() if dt == "Trip Cruise Schedule" else
-							(1 if (dt == "Trip" and f == "is_a_cruise_trip") else
-							 ("RC-SHADOW-1" if dt == "Trip Group Date" else None))):
+							(1 if (dt == "Trip" and f == "is_a_cruise_trip") else None)):
 			doc.validate()
 		self.assertEqual(doc.is_a_cruise_trip, 1)
-		# Anchor legacy: TGD shadow sedia ada → legacy_tgd di-set.
-		self.assertEqual(doc.legacy_tgd, "RC-SHADOW-1")
 
 	def test_non_cruise_flag_stays_zero(self):
 		doc = _td_doc(schedule=None)
@@ -203,8 +199,9 @@ class TestSyncToOffers(UnitTestCase):
 class TestCreateOfferTravelDateMode(UnitTestCase):
 
 	def test_travel_date_overrides_caller_dates(self):
-		"""create_offer mod travel_date: tarikh/schedule HANYA daripada
-		Travel Date — nilai bertindih dari pemanggil dibuang."""
+		"""create_offer (mod OFFER — Travel Package dibuang): tarikh/
+		schedule HANYA daripada Travel Date — nilai bertindih dari
+		pemanggil dibuang."""
 		captured = {}
 		td_row = frappe._dict(
 			name="TD-2026-0001", trip="TRIP2622",
@@ -213,9 +210,6 @@ class TestCreateOfferTravelDateMode(UnitTestCase):
 			ship_name="Aroya", ship_code="AC01",
 			embarkation_port="Jeddah", disembarkation_port="Jeddah",
 			cruise_schedule="AC01263", days_before_closure=30)
-		pkg = frappe._dict(
-			name="PKG-1", price_template=[], components=[],
-			variant_axes=[], variant_options=[])
 
 		class _FakeOffer:
 			def __init__(self, data):
@@ -234,16 +228,16 @@ class TestCreateOfferTravelDateMode(UnitTestCase):
 		def _get_doc(dt, name=None):
 			if isinstance(dt, dict):  # offer payload
 				return _FakeOffer(dt)
-			if dt == "Travel Package":
-				return pkg
 			return _FakeOffer({})
 
 		with patch.object(frappe, "get_doc", side_effect=_get_doc), \
 			patch.object(frappe.db, "get_value", return_value=td_row):
 			# Pemanggil cuba hantar tarikh SALAH + schedule SALAH — mesti
 			# diabaikan memihak kepada nilai Travel Date.
-			create_offer("PKG-1", {
+			create_offer({
 				"travel_date": "TD-2026-0001",
+				"offer_name": "Offer Ujian",
+				"currency": "MYR",
 				"departure_date": "1999-01-01",
 				"cruise_schedule": "WRONG",
 			})

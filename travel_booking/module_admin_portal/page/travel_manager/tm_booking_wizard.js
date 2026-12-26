@@ -8,7 +8,7 @@
 	     - staf desk beringin (on_behalf) → OTP email customer dilangkau,
 	       Booking.booking_channel "Staff", booked_by = session user;
 	     - struktur produk OFFER SAHAJA (Package Offer, flag
-	       use_package_offers) — tiada pemilih legacy TGD/pakej;
+	       anchor Travel Date) — tarikh datang daripada offer;
 	     - bayaran: Online (Stripe link) / Manual Transfer / Pay Later.
 	   SEMUA harga/kapasiti/discaun di-re-price server-side oleh
 	   desk_booking.create_desk_booking → booking_engine._confirm_booking_impl
@@ -138,7 +138,7 @@
 			// Dalam tetingkap bayaran akhir (departure − N ≤ hari ini)?
 			const inFinalWindow = () => {
 				const { fd } = wTerms();
-				const dep = wiz.details?.trip_group_date?.departure_date;
+				const dep = wiz.details?.travel_date?.departure_date;
 				if (!dep || !fd) return false;
 				return frappe.datetime.get_diff(dep, frappe.datetime.get_today()) <= fd;
 			};
@@ -147,7 +147,7 @@
 				const { pct, fd } = wTerms();
 				const dep = round2(net * (pct / 100));
 				if (pct <= 0 || dep >= net) return net;
-				if (!wiz.details?.trip_group_date?.departure_date || !fd) return net;
+				if (!wiz.details?.travel_date?.departure_date || !fd) return net;
 				if (inFinalWindow()) return net;
 				return dep;
 			};
@@ -173,8 +173,8 @@
 				return { grand, retail, v, ref, refPct, net };
 			};
 
-			// ── Peraturan kapasiti per slot (mirror pricing._validate_selection_
-			//    capacity + booknow.js roomSlotCaps) ────────────────────────────
+			// ── Peraturan kapasiti per slot (mirror pricing validasi kapasiti
+			//    selection + booknow.js roomSlotCaps) ──────────────────────────
 			// Cruise (model SLOT): main 1..capacity; extra bed HANYA bila main
 			// penuh; infant bila main ≥1; max_capacity==0 = UNLIMITED.
 			// Non-cruise (model UMUR): adult/children kongsi max_capacity.
@@ -244,18 +244,7 @@
 			// ── STEP 1 — Bilik & Tetamu ──────────────────────────────────────
 			const renderStep1 = () => {
 				let html = '';
-				// Gate struktur/on-behalf — sekat awal dengan mesej jelas.
-				if (!wiz.ctx.use_package_offers) {
-					html += card(12, 'Sekatan', `
-						<div class="alert alert-warning mb-0">
-							<strong>Struktur baharu tidak aktif.</strong>
-							Wizard desk ini hanya menyokong <em>Package Offer</em>.
-							Aktifkan <code>Travel Settings → Use Package Offers</code>
-							terlebih dahulu.
-						</div>`);
-					return html + actionRow(null);
-				}
-				if (!wiz.ctx.on_behalf.ok) {
+								if (!wiz.ctx.on_behalf.ok) {
 					html += card(12, 'Sekatan', `
 						<div class="alert alert-warning mb-0">
 							<strong>Role anda belum didaftarkan untuk booking
@@ -276,7 +265,7 @@
 				const offerRows = wiz.offers.length ? wiz.offers.map((o) => `
 					<tr>
 						<td><strong>${esc(o.offer_label)}</strong>
-							${o.legacy_trip_package ? '' : '<span class="es-badge ml-1" data-theme="gray">identiti-sendiri</span>'}
+							<span class="es-badge ml-1" data-theme="gray">identiti-sendiri</span>
 							<div class="text-muted small">${esc(o.trip_name || '')}</div></td>
 						<td class="wbz-nowrap">${frappe.datetime.str_to_user(o.departure_date)}</td>
 						<td>${esc(o.currency || '')}</td>
@@ -309,14 +298,14 @@
 				if (!wiz.details) return html + actionRow(null);
 
 				// ── Maklumat trip terpilih ──
-				const tgd = wiz.details.trip_group_date;
+				const td = wiz.details.travel_date;
 				html += card(12, '2 · Bilik & Tetamu', `
 					<div class="d-flex flex-wrap gap-3 mb-2 text-muted small">
 						<span><strong class="text-body">${esc(wiz.details.trip.trip_name)}</strong></span>
-						<span>${esc(tgd.departure_date || '')}${tgd.return_date
-							? ' → ' + esc(tgd.return_date) : ''}</span>
-						${tgd.ship_name ? `<span>🚢 ${esc(tgd.ship_name)}</span>` : ''}
-						${tgd.total_nights ? `<span>${tgd.total_nights} malam</span>` : ''}
+						<span>${esc(td.departure_date || '')}${td.return_date
+							? ' → ' + esc(td.return_date) : ''}</span>
+						${td.ship_name ? `<span>🚢 ${esc(td.ship_name)}</span>` : ''}
+						${td.total_nights ? `<span>${td.total_nights} malam</span>` : ''}
 						<span class="es-badge" data-theme="gray">${isCruise() ? 'Cruise — model slot' : 'Tour — model umur'}</span>
 					</div>
 					${renderCabinPicker()}
@@ -823,7 +812,7 @@
 					render();
 					try {
 						wiz.details = await pbk('travel_booking.api.pricing.get_booking_details',
-							{ trip_group_date: '', trip_package: '', package_offer: name });
+							{ travel_date: '', package_offer: name });
 					} catch (e) { wiz.details = null; }
 					render();
 				});
@@ -1025,12 +1014,10 @@
 					extra_beds: s.extra_beds, infants: s.infants }));
 				const res = await pbk('travel_booking.api.booking.validate_voucher', {
 					code,
-					trip_group_date: wiz.offer.legacy_tgd || '',
+					travel_date: wiz.offer.travel_date || '',
 					grand_total: t.grand,
 					email: wiz.billing.email || '',
 					selections: JSON.stringify(sels),
-					// Nama warisan untuk scope-match — parity portal offer-mode.
-					trip_package: wiz.offer.legacy_trip_package || '',
 					is_cruise: isCruise(),
 				});
 				wiz.voucher.checked = res || { valid: false, message: 'Sila Cuba Lagi' };
@@ -1044,7 +1031,7 @@
 				wiz.affiliate.code = code;
 				const res = await pbk('travel_booking.api.booking.validate_affiliate_code', {
 					code,
-					trip_group_date: wiz.offer.legacy_tgd || '',
+					travel_date: wiz.offer.travel_date || '',
 				});
 				wiz.affiliate.checked = res || { valid: false, message: 'Sila Cuba Lagi' };
 				wiz.affiliate.applied = res?.valid ? code : '';
@@ -1142,6 +1129,7 @@
 					if (!wiz.addons) {
 						const res = await pbk(
 							'travel_booking.api.addon_manager.get_wizard_addons', {
+								travel_date: wiz.offer.travel_date || '',
 								package_offer: wiz.offer.name,
 								currency: wiz.offer.currency,
 							});
@@ -1215,7 +1203,7 @@
 				frappe.db.get_list('Country', { fields: ['name'],
 					order_by: 'name asc', limit: 500 }).catch(() => []),
 			]).then(([ctx, pay, sp, mySp, lblCruise, lblNon, countries]) => {
-				wiz.ctx = ctx || { use_package_offers: false, max_cabins: 8,
+				wiz.ctx = ctx || { max_cabins: 8,
 					on_behalf: { ok: false, channel: '', full_name: '' },
 					default_deposit_percent: 0, default_final_payment_days: 0,
 					terms: null };

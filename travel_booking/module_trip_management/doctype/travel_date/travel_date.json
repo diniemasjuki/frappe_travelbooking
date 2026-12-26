@@ -7,10 +7,14 @@
  "field_order": [
   "naming_series",
   "trip",
+  "trip_name",
   "is_a_cruise_trip",
-  "travel_date_name",
+  "is_cruise_only",
   "column_break_a",
   "status_editorial",
+  "status",
+  "travel_date_name",
+  "batch",
   "section_dates",
   "departure_date",
   "return_date",
@@ -33,9 +37,7 @@
   "description",
   "section_itinerary",
   "overwrite_itinerary",
-  "itinerary",
-  "legacy_tgd",
-  "batch"
+  "itinerary"
  ],
  "fields": [
   {
@@ -57,6 +59,13 @@
    "search_index": 1
   },
   {
+   "fetch_from": "trip.trip_name",
+   "fieldname": "trip_name",
+   "fieldtype": "Data",
+   "label": "Trip Name",
+   "read_only": 1
+  },
+  {
    "default": "0",
    "description": "Diwarisi daripada Trip (fetch). Trip cruise WAJIB ada Cruise Schedule.",
    "fetch_from": "trip.is_a_cruise_trip",
@@ -66,6 +75,14 @@
    "in_standard_filter": 1,
    "label": "is a Cruise Trip",
    "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "Cruise Only (tanpa penerbangan) — sailing mengikut schedule semata-mata.",
+   "fieldname": "is_cruise_only",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "is Cruise Only"
   },
   {
    "fieldname": "travel_date_name",
@@ -88,6 +105,16 @@
    "label": "Editorial Status",
    "options": "Draft\nActive\nCancelled",
    "reqd": 1
+  },
+  {
+   "default": "Active",
+   "description": "Status operasional auto (job harian): Active → Running → Completed. Cancelled manual.",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Operational Status",
+   "options": "Active\nRunning\nCompleted\nCancelled"
   },
   {
    "fieldname": "section_dates",
@@ -135,7 +162,8 @@
    "fieldtype": "Link",
    "in_list_view": 1,
    "label": "Trip Category",
-   "options": "Trip Category"
+   "options": "Trip Category",
+   "search_index": 1
   },
   {
    "fieldname": "destination",
@@ -231,15 +259,7 @@
    "options": "Trip Itinerary"
   },
   {
-   "fieldname": "legacy_tgd",
-   "fieldtype": "Data",
-   "hidden": 1,
-   "label": "Legacy TGD (migration)",
-   "no_copy": 1,
-   "read_only": 1
-  },
-  {
-   "description": "Disinkron daripada keahlian Travel Batch TGD shadow/legacy (satu sumber kebenaran = senarai ahli batch).",
+   "description": "Disinkron daripada keahlian Travel Batch (satu sumber kebenaran = senarai ahli batch).",
    "fieldname": "batch",
    "fieldtype": "Link",
    "hidden": 1,
@@ -258,7 +278,7 @@
    "link_fieldname": "travel_date"
   }
  ],
- "modified": "2026-11-22 11:32:28.562183",
+ "modified": "2026-12-04 11:41:42.514164",
  "modified_by": "Administrator",
  "module": "Module Trip Management",
  "name": "Travel Date",

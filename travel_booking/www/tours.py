@@ -34,7 +34,7 @@ def get_context(context):
     options = get_filter_options(cruise=0)
 
     context.trips = data["trips"]
-    context.trip_group_dates = data["trip_group_dates"]
+    context.travel_dates = data["travel_dates"]
     context.trip_packages = data["trip_packages"]
     context.options = options
     context.active = filters

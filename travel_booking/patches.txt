@@ -6,6 +6,7 @@ travel_booking.patches.v1_deduplicate_package_codes
 travel_booking.patches.v17_share_slot_link_backfill
 travel_booking.patches.v24_flight_to_reservation_slots_backfill
 travel_booking.patches.v60_addon_offer_recondition
+travel_booking.patches.v73_tgd_cutover_backfill
 
 [post_model_sync]
 # Patches added in this section will be executed after doctypes are migrated
@@ -81,3 +82,12 @@ travel_booking.patches.v66_drop_offer_components
 travel_booking.patches.v67_travel_website_trip_sections
 travel_booking.patches.v68_move_booking_mgmt_into_travel_manager
 travel_booking.patches.v69_travel_batch
+travel_booking.patches.v70_backfill_offer_trip_category
+travel_booking.patches.v71_seed_manual_payment_methods
+travel_booking.patches.v72_proforma_print_format_tc
+travel_booking.patches.v74_tgd_drop_legacy
+travel_booking.patches.v75_trip_package_to_package_offer
+travel_booking.patches.v76_drop_ghost_schema
+travel_booking.patches.v77_purge_travel_package_remnants
+travel_booking.patches.v78_cancellation_request_type_backfill
+travel_booking.patches.v79_affiliate_module_ownership

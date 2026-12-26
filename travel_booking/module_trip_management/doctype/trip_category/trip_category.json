@@ -22,7 +22,7 @@
   },
   {
    "default": "0",
-   "description": "Tanda untuk kategori DEDIKASI trip cruise sahaja — dropdown kategori Travel Manager menapis ikut jenis trip (cruise → kategori bertanda; darat → kategori tidak bertanda).",
+   "description": "Tanda untuk kategori DEDIKASI trip cruise sahaja \u2014 dropdown kategori Travel Manager menapis ikut jenis trip (cruise \u2192 kategori bertanda; darat \u2192 kategori tidak bertanda).",
    "fieldname": "is_cruise_trip",
    "fieldtype": "Check",
    "in_list_view": 1,
@@ -36,8 +36,13 @@
   }
  ],
  "link_display_mode": "Search",
- "links": [],
- "modified": "2026-11-21 11:30:00.000000",
+ "links": [
+  {
+   "link_doctype": "Travel Date",
+   "link_fieldname": "trip_category"
+  }
+ ],
+ "modified": "2026-12-04 11:41:05.324722",
  "modified_by": "Administrator",
  "module": "Module Trip Management",
  "name": "Trip Category",

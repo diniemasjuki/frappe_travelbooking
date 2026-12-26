@@ -11,7 +11,7 @@ from frappe import _
 from frappe.rate_limiter import rate_limit
 
 from travel_booking.api._helpers import get_customer_by_email
-from travel_booking.api.pricing import fmt_currency, _get_pricing_map, _price_selection
+from travel_booking.api.pricing import fmt_currency, _price_selection
 
 
 # ══════════════════════════════════════════════
@@ -22,8 +22,8 @@ from travel_booking.api.pricing import fmt_currency, _get_pricing_map, _price_se
 # SECURITY FIX (P2/W1): rate limit — elak dictionary-scan kod voucher
 # (respons "Invalid voucher code." vs diskaun = oracle kod yang hidup).
 @rate_limit(key="voucher_validate", limit=10, seconds=60)
-def validate_voucher(code: str, trip_group_date: str, grand_total: float, email: str = "",
-                     selections: str = "", trip_package: str = None, is_cruise: bool = True):
+def validate_voucher(code: str, travel_date: str, grand_total: float, email: str = "",
+                     selections: str = "", package_offer: str = None, is_cruise: bool = True):
     """Validate voucher + kira discount ikut scope (Voucher doctype terkini).
 
     PENTING — model diskaun: diskaun HANYA dikira dari subtotal cabin/room
@@ -32,8 +32,12 @@ def validate_voucher(code: str, trip_group_date: str, grand_total: float, email:
     scope kosong (semua 3 field), voucher applicable untuk semua — diskaun
     dikira dari grand_total penuh.
 
+    `travel_date` ialah nama Travel Date — anchor tarikh booking (cutover
+    F5) yang dipakai untuk rule ctx harga promo.
+
     `selections` (JSON list per-cabin, sama struktur dengan confirm_booking)
-    + `trip_package` diperlukan untuk kira subtotal ikut scope dengan tepat.
+    + `trip_package` (warisan; dihantar None dalam aliran offer-mode)
+    dahulunya diperlukan untuk kira subtotal ikut scope dengan tepat.
     Kalau tak dihantar (contoh preview awal sebelum room dipilih), kita
     fallback guna grand_total penuh sebagai anggaran.
     """
@@ -43,9 +47,10 @@ def validate_voucher(code: str, trip_group_date: str, grand_total: float, email:
     # MULTI-CURRENCY: currency package (kalau dihantar) untuk paparan
     # mesej "You save {amount}" ikut currency booking sebenar, bukan
     # "RM" hardcode — rujuk fmt_currency() di pricing.py.
+    # [Cutover F5] currency kini di-resolve daripada Package Offer aliran
+    # offer-mode; param warisan trip_package tiada lookup lagi (doctype
+    # telah dipadam).
     voucher_currency = None
-    if trip_package:
-        voucher_currency = frappe.db.get_value("Trip Package", trip_package, "currency")
 
     if not code:
         return {"valid": False, "message": "Please enter a voucher code."}
@@ -66,8 +71,8 @@ def validate_voucher(code: str, trip_group_date: str, grand_total: float, email:
     # currency booking == currency voucher (cth voucher RM100 hanya
     # untuk booking MYR). Percentage diabaikan (relatif semua currency).
     # voucher_currency (currency pakej booking) ditentukan di atas;
-    # kalau tiada trip_package (preview awal) skip guard — guard penuh
-    # berjalan di confirm_booking yang sentiasa bawa trip_package.
+    # kalau kosong (preview awal / offer-mode), skip guard — guard penuh
+    # berjalan di confirm_booking yang sentiasa bawa currency offer.
     if (
         voucher.discount_type != "Percentage"
         and voucher.currency
@@ -102,7 +107,7 @@ def validate_voucher(code: str, trip_group_date: str, grand_total: float, email:
 
     # Scope: kosong semua 3 = applicable untuk semua trip/package/room.
     scope_trips      = [r.trip          for r in frappe.get_all("Voucher Applicable Trip",          filters={"parent": voucher.name}, fields=["trip"])]
-    scope_packages   = [r.trip_package  for r in frappe.get_all("Voucher Applicable Package",        filters={"parent": voucher.name}, fields=["trip_package"])]
+    scope_packages   = [r.package_offer for r in frappe.get_all("Voucher Applicable Package",        filters={"parent": voucher.name}, fields=["package_offer"])]
     scope_categories = [r.room_category for r in frappe.get_all("Voucher Applicable Room Category",  filters={"parent": voucher.name}, fields=["room_category"])]
     has_scope = bool(scope_trips or scope_packages or scope_categories)
 
@@ -114,14 +119,16 @@ def validate_voucher(code: str, trip_group_date: str, grand_total: float, email:
         # cabin yang match sahaja.
         if isinstance(selections, str) and selections:
             selections = json.loads(selections)
-        if not selections or not trip_package:
+        if not selections or not package_offer:
             # Tiada breakdown cabin dihantar — tak boleh kira scope dengan
             # tepat. Anggap TIDAK eligible (selamat: elak over-discount).
             return {"valid": False, "message": "Please select your rooms before applying this voucher."}
 
-        trip_of_package = frappe.db.get_value("Trip Package", trip_package, "trip_link")
-        package_ok = (not scope_packages) or (trip_package in scope_packages)
-        trip_ok    = (not scope_trips)    or (trip_of_package in scope_trips)
+        # [Cutover F5] doctype warisan Trip Package telah dipadam — nama
+        # warisan tidak boleh di-resolve lagi; scope pakej/trip hanya
+        # padan bila nama warisan itu sendiri dikenali (kosong = lulus).
+        package_ok = (not scope_packages) or (package_offer in scope_packages)
+        trip_ok    = not scope_trips
 
         if not (package_ok and trip_ok):
             return {"valid": False, "message": "This voucher is not valid for this trip or package."}
@@ -130,9 +137,10 @@ def validate_voucher(code: str, trip_group_date: str, grand_total: float, email:
         # jualan berkesan) — sepadan dengan baris SO net & paparan wizard
         # yang juga guna harga promo. Voucher diskaun ATAS harga promo.
         from travel_booking.api.price_rule import apply_price_rules, resolve_ctx
+        from travel_booking.api.pricing import _get_offer_pricing_map
         pricing_map, _rule_info = apply_price_rules(
-            _get_pricing_map(trip_package),
-            resolve_ctx(trip_package, trip_group_date),
+            _get_offer_pricing_map(package_offer),
+            resolve_ctx(package_offer, travel_date),
         )
         eligible_amount = 0.0
         for sel in selections:
@@ -176,7 +184,7 @@ def validate_voucher(code: str, trip_group_date: str, grand_total: float, email:
 # SECURITY FIX (P2/W1): rate limit — elak dictionary-scan kod referral
 # (corak sama dengan validate_voucher di atas).
 @rate_limit(key="affiliate_code", limit=10, seconds=60)
-def validate_affiliate_code(code: str, trip_group_date: str = None):
+def validate_affiliate_code(code: str, travel_date: str = None):
     """Validate referral/affiliate code. Discount % kepada CUSTOMER tetap
     sama untuk semua trip — diambil dari
     Travel Settings.default_referral_discount_percent (bukan dari commission

@@ -1,9 +1,8 @@
 # Copyright (c) 2026, WargaPrihatin and Contributors
 # See license.txt
 
-"""Ujian hermetik katalog dwi-baca baharu (Stage 2 — tarikh/ops dibaca
-DARIPADA Travel Date; bentuk bundle kekal IDENTIK dengan get_ready_bundle
-untuk aliran wizard legacy).
+"""Ujian hermetik katalog (Stage 2 — tarikh/ops dibaca DARIPADA Travel
+Date; anchor tunggal cutover F5 — Trip Group Date dihapuskan).
 
 Corak: monkeypatch frappe.db.sql (offers + inventori) & frappe.get_all
 (Currency) — tiada DB fixture."""
@@ -14,14 +13,14 @@ import frappe
 from frappe.tests import UnitTestCase
 
 
-def _offer(name, legacy_tgd, currency="MYR", package="PKG-1",
+def _offer(name, travel_date, currency="MYR", package="PKG-1",
 		   departure="2027-04-08", return_="2027-04-15",
-		   template="Cruise Only", travel_date=None):
+		   template="Cruise Only"):
 	return frappe._dict(
 		name=name, package=package, travel_date=travel_date,
+		travel_date_name=travel_date,
 		offer_name="{} : {}".format(template, departure),
-		currency=currency, max_pax=0, current_pax=0,
-		legacy_tgd=legacy_tgd, legacy_trip_package="TP-" + name,
+		currency=currency,
 		departure_date=departure, return_date=return_,
 		sailing_start="2027-04-09", sailing_end="2027-04-14",
 		embarkation_port="Jeddah", disembarkation_port="Jeddah",
@@ -65,52 +64,52 @@ class TestGetBundleNew(UnitTestCase):
 
 	def test_bundle_shape_and_travel_date_source(self):
 		trips, tgd, pkgs, cruise = self._run([
-			_offer("OFF-1", "RTRC-1", currency="SGD"),
-			_offer("OFF-2", "RTRC-1", currency="MYR"),
+			_offer("OFF-1", "TD-1", currency="SGD"),
+			_offer("OFF-2", "TD-1", currency="MYR"),
 		])
-		# Bentuk compat: 4 struktur, kunci nama warisan.
+		# Bentuk: 4 struktur; kunci tarikh = nama Travel Date.
 		self.assertEqual([t["name"] for t in trips], ["TRIP-X"])
 		self.assertTrue(cruise["TRIP-X"])
-		self.assertIn("RTRC-1", pkgs)
-		# Satu kumpulan per legacy_tgd walaupun dua offer berkongsi tarikh.
+		self.assertIn("TD-1", pkgs)
+		# Satu kumpulan per Travel Date walaupun dua offer berkongsi tarikh.
 		self.assertEqual(len(tgd["TRIP-X"]), 1)
 		group = tgd["TRIP-X"][0]
-		self.assertEqual(group["name"], "RTRC-1")
-		# total_days/nights DIKIRA (formula TGD), bukan salinan basi.
+		self.assertEqual(group["name"], "TD-1")
+		# total_days/nights DIKIRA (formula tarikh), bukan salinan basi.
 		self.assertEqual(group["total_days"], 8)
 		self.assertEqual(group["total_nights"], 7)
-		# Nama kumpulan daripada offer PERTAMA (order deterministik o.name).
-		self.assertEqual(group["trip_group_name"],
-						 "Cruise Only : 2027-04-08")
+		# Nama kumpulan daripada offer PERTAMA (order deterministik o.name)
+		# — nilai = travel_date_name Travel Date.
+		self.assertEqual(group["trip_group_name"], "TD-1")
 		# Kedua-dua offer hadir sebagai item pakej dengan kunci F5.
-		self.assertEqual(len(pkgs["RTRC-1"]), 2)
-		self.assertEqual({p["offer"] for p in pkgs["RTRC-1"]},
+		self.assertEqual(len(pkgs["TD-1"]), 2)
+		self.assertEqual({p["offer"] for p in pkgs["TD-1"]},
 						 {"OFF-1", "OFF-2"})
 		# Currency: identiti offer dahulu.
-		by_offer = {p["offer"]: p for p in pkgs["RTRC-1"]}
+		by_offer = {p["offer"]: p for p in pkgs["TD-1"]}
 		self.assertEqual(by_offer["OFF-1"]["currency"], "SGD")
 		self.assertEqual(by_offer["OFF-1"]["currency_symbol"], "S$")
 		self.assertEqual(by_offer["OFF-2"]["currency"], "MYR")
 
-	def test_standalone_offer_uses_travel_date_key(self):
-		"""[Nov 2026 anchor-legacy] offer standalone (tiada legacy_tgd)
-		TIDAK lagi di-skip — kunci tarikh = nama Travel Date supaya cart
-		wizard terus sah (shadow TGD dijana controller Travel Date)."""
+	def test_offers_same_date_grouped_per_travel_date(self):
+		"""Anchor tunggal: kunci tarikh sentiasa nama Travel Date — dua
+		offer atas TD berbeza menghasilkan dua kumpulan."""
 		trips, tgd, pkgs, cruise = self._run([
-			_offer("OFF-1", "RTRC-1"),
-			_offer("OFF-9", None, travel_date="TD-999"),
+			_offer("OFF-1", "TD-1"),
+			_offer("OFF-9", "TD-999", departure="2027-05-08",
+				   return_="2027-05-15"),
 		])
 		self.assertIn("TRIP-X", {t["name"] for t in trips})
-		# Dua kunci tarikh: legacy + travel_date offer standalone.
+		# Dua kunci tarikh: satu per Travel Date.
 		self.assertEqual({g["name"] for g in tgd["TRIP-X"]},
-						 {"RTRC-1", "TD-999"})
+						 {"TD-1", "TD-999"})
 		self.assertIn("OFF-9", {p["offer"] for p in pkgs["TD-999"]})
-		self.assertNotIn("OFF-9", {p["offer"] for p in pkgs["RTRC-1"]})
+		self.assertNotIn("OFF-9", {p["offer"] for p in pkgs["TD-1"]})
 
 	def test_seats_left_none_when_allotment_unconfigured(self):
 		# Kolam sailing kosong/belum konfigur → seats_left None.
 		trips, tgd, pkgs, cruise = self._run(
-			[_offer("OFF-1", "RTRC-1")],
+			[_offer("OFF-1", "TD-1")],
 			pool_rows=[frappe._dict(cruise_schedule="AC01263",
 									avail=0, max_allot=0)])
 		self.assertIsNone(tgd["TRIP-X"][0]["seats_left"])
@@ -118,7 +117,7 @@ class TestGetBundleNew(UnitTestCase):
 	def test_seats_left_from_sailing_pool(self):
 		# Kolam sailing ada allotment → seats = avail kolam (dikongsi).
 		trips, tgd, pkgs, cruise = self._run(
-			[_offer("OFF-1", "RTRC-1")],
+			[_offer("OFF-1", "TD-1")],
 			pool_rows=[frappe._dict(cruise_schedule="AC01263",
 									avail=7, max_allot=12)])
 		self.assertEqual(tgd["TRIP-X"][0]["seats_left"], 7)

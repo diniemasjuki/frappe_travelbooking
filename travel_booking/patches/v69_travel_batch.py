@@ -2,6 +2,8 @@ import frappe
 
 
 def execute():
+	if not frappe.db.table_exists("Trip Group Date"):
+		return  # cutover F5 — jadual TGD sudah digugur
 	"""v69 — Group Batch teks bebas → Travel Batch berangka (doctype).
 
 	Setiap nilai group_batch yang berbeza (uppercase) pada Trip Group Date

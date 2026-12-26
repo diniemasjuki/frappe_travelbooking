@@ -15,6 +15,8 @@ import frappe
 
 
 def execute():
+	if not frappe.db.table_exists("Trip Group Date"):
+		return  # cutover F5 — jadual TGD sudah digugur
 	fixed = 0
 
 	# ── 1) Booking offer-mode ──

@@ -16,7 +16,9 @@ class PackageOffer(Document):
 		from travel_booking.module_travel_booking.doctype.trip_itinerary.trip_itinerary import TripItinerary
 		from travel_booking.module_travel_booking.doctype.trip_package_price.trip_package_price import TripPackagePrice
 
+		addon_price_matrix: DF.Table[TripPackagePrice]
 		cruise_schedule: DF.Link | None
+		currency: DF.Link | None
 		days_before_closure: DF.Int
 		departure_date: DF.Date | None
 		deposit_percent: DF.Percent
@@ -26,19 +28,14 @@ class PackageOffer(Document):
 		flight: DF.Link | None
 		group_block_code: DF.Data | None
 		itinerary: DF.Table[TripItinerary]
-		legacy_tgd: DF.Data | None
-		legacy_trip_package: DF.Data | None
 		matrix_flight: DF.Check
 		matrix_hotel: DF.Check
 		matrix_meal: DF.Check
 		matrix_room: DF.Check
 		matrix_transport: DF.Check
 		naming_series: DF.Literal["OFF-.YYYY.-.####"]
-		overwrite_itinerary: DF.Check
-		currency: DF.Link | None
 		offer_name: DF.Data | None
-		addon_price_matrix: DF.Table[TripPackagePrice]
-		package: DF.Link | None
+		overwrite_itinerary: DF.Check
 		price_matrix: DF.Table[TripPackagePrice]
 		public_slug: DF.Data | None
 		return_date: DF.Date | None
@@ -53,6 +50,7 @@ class PackageOffer(Document):
 		total_nights: DF.Int
 		travel_date: DF.Link | None
 		trip: DF.Link | None
+		trip_category: DF.Link | None
 	# end: auto-generated types
 
 	_DOCTYPE_NAME = "Package Offer"
@@ -62,7 +60,7 @@ class PackageOffer(Document):
 	# Travel Date.trip, diselesaikan di sini (server-side) supaya semua
 	# laluan ciptaan (Desk / API / factory) mendapat nilai yang sama.
 	INHERITED_FIELDS = (
-		"trip", "departure_date", "return_date", "sailing_start",
+		"trip", "trip_category", "departure_date", "return_date", "sailing_start",
 		"sailing_end", "ship_name", "ship_code", "embarkation_port",
 		"disembarkation_port", "cruise_schedule", "days_before_closure",
 	)

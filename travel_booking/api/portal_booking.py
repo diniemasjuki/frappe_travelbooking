@@ -419,8 +419,8 @@ def get_booking_data(booking_number: str):
 
     booking = frappe.db.sql("""
         SELECT
-            b.name, b.booking_number, b.customer, b.cust_email, b.trip_date,
-            b.trip_package, b.status,
+            b.name, b.booking_number, b.customer, b.cust_email, b.travel_date,
+            b.package_offer, b.status,
             -- Nota customer semasa checkout ("Message to Us") — dipaparkan
             -- semula di page manage booking & onbehalf-booking.
             b.customer_message,
@@ -433,26 +433,26 @@ def get_booking_data(booking_number: str):
             -- Trip info
             tm.trip_name,
             tm.is_a_cruise_trip AS trip_is_cruise,
-            -- Trip Group Date info (dates, sailing, ports)
-            td.trip_group_name, td.departure_date, td.return_date,
+            -- Travel Date info (dates, sailing, ports)
+            td.travel_date_name, td.departure_date, td.return_date,
             td.embarkation_port, td.disembarkation_port,
             td.sailing_start, td.sailing_end,
             td.ship_name, td.ship_code,
             td.is_cruise_only AS tgd_cruise_only,
-            -- Trip Package info (package type, airport)
-            tp.package_title, tp.package_code, tp.package_type,
-            tp.is_cruise_only AS pkg_cruise_only,
-            tp.airport_form AS depart_airport,
-            -- Flight Airport info
-            fa.airport_name, fa.airport_code, fa.airport_city,
+            -- Package Offer info
+            po.offer_name AS package_title,
+            po.group_block_code AS package_code,
+            po.sale_mode AS package_type,
+            td.is_cruise_only AS pkg_cruise_only,
+            po.flight AS depart_flight,
             -- Port names (resolve Link fields to display names)
             ep.destination_name AS embark_port_name,
             dp.destination_name AS disembark_port_name
         FROM `tabBooking` b
-        LEFT JOIN `tabTrip Group Date`        td  ON td.name  = b.trip_date
+        LEFT JOIN `tabTravel Date`            td  ON td.name  = b.travel_date
         LEFT JOIN `tabTrip`                    tm  ON tm.name  = td.trip
-        LEFT JOIN `tabTrip Package`            tp  ON tp.name  = b.trip_package
-        LEFT JOIN `tabFlight Airport`          fa  ON fa.name  = tp.airport_form
+        LEFT JOIN `tabPackage Offer`           po  ON po.name  = b.package_offer
+        LEFT JOIN `tabFlight`                  fl  ON fl.name  = po.flight
         LEFT JOIN `tabTrip Destination Point`  ep  ON ep.name  = td.embarkation_port
         LEFT JOIN `tabTrip Destination Point`  dp  ON dp.name  = td.disembarkation_port
         WHERE b.booking_number = %s
@@ -1034,7 +1034,7 @@ def get_booking_data(booking_number: str):
             "airport_code":       booking.airport_code       or "",
             "airport_city":       booking.airport_city         or "",
             # Group/Trip code
-            "group_name":         booking.trip_group_name    or "",
+            "group_name":         booking.travel_date_name   or "",
             # Status & counts
             "sales_order":        primary_so or "",
             "total_slots":        total_slots,
@@ -1216,18 +1216,20 @@ def get_bookings_list():
     bookings = frappe.db.sql("""
         SELECT b.name, b.booking_number, b.status,
                b.booking_channel, b.end_customer, b.customer,
-               tm.trip_name, td.trip_group_name,
+               tm.trip_name, td.travel_date_name,
                td.departure_date, td.return_date,
                td.embarkation_port, td.disembarkation_port,
                td.sailing_start, td.sailing_end,
                td.ship_name, td.total_days, td.total_nights,
                td.is_a_cruise_trip, td.is_cruise_only AS tgd_cruise_only,
-               tp.package_title, tp.package_code, tp.package_type,
-               tp.is_cruise_only AS pkg_cruise_only
+               po.offer_name AS package_title,
+               po.group_block_code AS package_code,
+               po.sale_mode AS package_type,
+               td.is_cruise_only AS pkg_cruise_only
         FROM `tabBooking` b
-        LEFT JOIN `tabTrip Group Date` td ON td.name = b.trip_date
+        LEFT JOIN `tabTravel Date` td ON td.name = b.travel_date
         LEFT JOIN `tabTrip` tm ON tm.name = td.trip
-        LEFT JOIN `tabTrip Package` tp ON tp.name = b.trip_package
+        LEFT JOIN `tabPackage Offer` po ON po.name = b.package_offer
         WHERE b.customer = %s OR b.end_customer = %s
         ORDER BY td.departure_date ASC, b.creation ASC
     """, (customer_name, customer_name), as_dict=True)
@@ -1326,7 +1328,7 @@ def get_bookings_list():
             # Package (varian yang ditempah) & kodnya
             "package_title":   bk.package_title   or "",
             "package_code":    bk.package_code    or "",
-            "group_name":      bk.trip_group_name or "",
+            "group_name":      bk.travel_date_name or "",
             "trip_category":   trip_category,
             "departure_date":  str(bk.departure_date) if bk.departure_date else "",
             "return_date":     str(bk.return_date)    if bk.return_date    else "",
@@ -1392,17 +1394,17 @@ def get_on_behalf_bookings_list():
                    b.cust_email, b.customer, b.end_customer,
                    c.customer_name,
                    ec.customer_name AS end_customer_display_name,
-                   tm.trip_name, td.trip_group_name,
-                   tp.package_title,
+                   tm.trip_name, td.travel_date_name,
+                   po.offer_name AS package_title,
                    td.departure_date, td.return_date,
                    td.embarkation_port, td.disembarkation_port,
                    td.sailing_start, td.sailing_end
             FROM `tabBooking` b
             LEFT JOIN `tabCustomer` c ON c.name = b.customer
             LEFT JOIN `tabCustomer` ec ON ec.name = b.end_customer
-            LEFT JOIN `tabTrip Group Date` td ON td.name = b.trip_date
+            LEFT JOIN `tabTravel Date` td ON td.name = b.travel_date
             LEFT JOIN `tabTrip` tm ON tm.name = td.trip
-            LEFT JOIN `tabTrip Package` tp ON tp.name = b.trip_package
+            LEFT JOIN `tabPackage Offer` po ON po.name = b.package_offer
             ORDER BY td.departure_date ASC, b.creation ASC
         """, as_dict=True)
     else:
@@ -1411,17 +1413,17 @@ def get_on_behalf_bookings_list():
                    b.cust_email, b.customer, b.end_customer,
                    c.customer_name,
                    ec.customer_name AS end_customer_display_name,
-                   tm.trip_name, td.trip_group_name,
-                   tp.package_title,
+                   tm.trip_name, td.travel_date_name,
+                   po.offer_name AS package_title,
                    td.departure_date, td.return_date,
                    td.embarkation_port, td.disembarkation_port,
                    td.sailing_start, td.sailing_end
             FROM `tabBooking` b
             LEFT JOIN `tabCustomer` c ON c.name = b.customer
             LEFT JOIN `tabCustomer` ec ON ec.name = b.end_customer
-            LEFT JOIN `tabTrip Group Date` td ON td.name = b.trip_date
+            LEFT JOIN `tabTravel Date` td ON td.name = b.travel_date
             LEFT JOIN `tabTrip` tm ON tm.name = td.trip
-            LEFT JOIN `tabTrip Package` tp ON tp.name = b.trip_package
+            LEFT JOIN `tabPackage Offer` po ON po.name = b.package_offer
             WHERE b.name IN %(names)s
             ORDER BY td.departure_date ASC, b.creation ASC
         """, {"names": tuple(managed)}, as_dict=True)
@@ -1438,7 +1440,7 @@ def _booking_card_row(bk) -> dict:
     (frontend portal & Booking Portal kongsi renderer yang sama).
     `bk` mesti bawa field dari query senarai (booking_number, status,
     booking_channel, cust_email, customer, end_customer, customer_name,
-    end_customer_display_name, trip_name, trip_group_name, package_title,
+    end_customer_display_name, trip_name, travel_date_name, package_title,
     departure_date, return_date, ports, sailing).
     """
     from travel_booking.api.booking import _compute_payment_status
@@ -1492,7 +1494,7 @@ def _booking_card_row(bk) -> dict:
         "end_customer_phone": get_customer_phone(end_cust_link) or "",
         "trip_name":       bk.trip_name       or "-",
         "package_title":   bk.package_title   or "",
-        "group_name":      bk.trip_group_name or "",
+        "group_name":      bk.travel_date_name or "",
         "departure_date":  str(bk.departure_date) if bk.departure_date else "",
         "return_date":     str(bk.return_date)    if bk.return_date    else "",
         "embarkation_port":   bk.embarkation_port    or "",
@@ -1534,7 +1536,7 @@ def get_staff_bookings_list():
                u.full_name AS booked_by_name,
                c.customer_name,
                ec.customer_name AS end_customer_display_name,
-               tm.trip_name, td.trip_group_name,
+               tm.trip_name, td.travel_date_name,
                tp.package_title,
                td.departure_date, td.return_date,
                td.embarkation_port, td.disembarkation_port,
@@ -1542,9 +1544,9 @@ def get_staff_bookings_list():
         FROM `tabBooking` b
         LEFT JOIN `tabCustomer` c ON c.name = b.customer
         LEFT JOIN `tabCustomer` ec ON ec.name = b.end_customer
-        LEFT JOIN `tabTrip Group Date` td ON td.name = b.trip_date
+        LEFT JOIN `tabTravel Date` td ON td.name = b.travel_date
         LEFT JOIN `tabTrip` tm ON tm.name = td.trip
-        LEFT JOIN `tabTrip Package` tp ON tp.name = b.trip_package
+        LEFT JOIN `tabPackage Offer` po ON po.name = b.package_offer
         LEFT JOIN `tabUser` u ON u.name = b.booked_by
         ORDER BY td.departure_date ASC, b.creation ASC
     """, as_dict=True)

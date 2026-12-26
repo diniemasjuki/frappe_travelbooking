@@ -14,6 +14,8 @@ from travel_booking.api._helpers import get_customer_email
 from travel_booking.api.pricing import fmt_currency
 from travel_booking.api.so_helpers import (
     _get_all_booking_sales_orders,
+    _get_or_create_proforma_attachment,
+    _get_primary_so,
     _resolve_booking_from_so,
     _compute_payment_status,
 )
@@ -166,7 +168,7 @@ def _send_set_password_email(email, first_name):
 
 def _booking_email_context(booking_name):
     b = frappe.db.get_value("Booking", booking_name,
-                            ["booking_number", "customer", "trip_date",
+                            ["booking_number", "customer", "travel_date",
                              "booking_channel", "b2b_partner", "end_customer",
                              "cust_email", "terms_reference", "terms_accepted_at"],
                             as_dict=True)
@@ -174,10 +176,12 @@ def _booking_email_context(booking_name):
         return None
     trip_name = ""
     group_name = ""
-    if b.trip_date:
-        td = frappe.db.get_value("Trip Group Date", b.trip_date, ["trip", "trip_group_name"], as_dict=True)
+    # Anchor tunggal Travel Date (cutover F5) — nama paparan daripada
+    # travel_date_name.
+    if b.travel_date:
+        td = frappe.db.get_value("Travel Date", b.travel_date, ["trip", "travel_date_name"], as_dict=True)
         if td:
-            group_name = td.trip_group_name or ""
+            group_name = td.travel_date_name or ""
             trip_name = frappe.db.get_value("Trip", td.trip, "trip_name") or ""
     # NOTA: "Disable Rounded Total" kini global — standardize ke grand_total.
     grand_total   = 0
@@ -386,6 +390,20 @@ def _send_status_email(booking_name, status, email_override=None):
 
         is_b2b = (ctx.get("booking_channel") == "B2B" and ctx.get("end_customer"))
 
+        # Lampir PDF Proforma Invoice pada emel "Booking Pending" (bukan untuk
+        # varian traveller B2B yang tiada harga/billing).
+        pending_attachments = []
+        if status == "Pending":
+            try:
+                _primary_so = _get_primary_so(booking_name)
+                if _primary_so:
+                    pending_attachments = _get_or_create_proforma_attachment(_primary_so)
+            except Exception as _pf_err:
+                frappe.log_error(
+                    "Proforma attachment for Pending email failed (" + str(booking_name) + "): " + str(_pf_err),
+                    "Booking Email Proforma Error",
+                )
+
         if is_b2b and not email_override:
             # (1) PARTNER — penerima bil, template penuh dengan harga.
             partner_email = ctx["email"]
@@ -402,6 +420,7 @@ def _send_status_email(booking_name, status, email_override=None):
                     # Sender TIDAK di-hardcode — rujuk nota di _send_set_password_email().
                     subject=subject,
                     message=message,
+                    attachments=pending_attachments or None,
                     now=True
                 )
 
@@ -459,6 +478,7 @@ def _send_status_email(booking_name, status, email_override=None):
             # Sender TIDAK di-hardcode — rujuk nota di _send_set_password_email().
             subject=subject,
             message=message,
+            attachments=pending_attachments or None,
             now=True
         )
     except Exception as e:
@@ -541,10 +561,12 @@ def _booking_trip_context(booking_name):
     currency = booking.currency or ""
     return {
         "trip_title":      booking.trip_title or booking.trip_name or "",
-        "package_title":   (frappe.db.get_value("Trip Package", booking.trip_package, "package_title") or "")
-                           if booking.trip_package else "",
-        "group_date_name": (frappe.db.get_value("Trip Group Date", booking.trip_date, "trip_group_name") or "")
-                           if booking.trip_date else "",
+        # Identiti pakej = offer (cutover F5 — doctype pakej warisan
+        # dipadam); nama paparan tarikh daripada travel_date_name TD.
+        "package_title":   (frappe.db.get_value("Package Offer", booking.package_offer, "offer_name") or "")
+                           if booking.package_offer else "",
+        "group_date_name": (frappe.db.get_value("Travel Date", booking.travel_date, "travel_date_name") or "")
+                           if booking.travel_date else "",
         "departure_fmt":   frappe.utils.format_date(booking.departure_date) if booking.departure_date else "",
         "return_fmt":      frappe.utils.format_date(booking.return_date) if booking.return_date else "",
         "total_fmt":       fmt_currency(booking.total_amount, currency),

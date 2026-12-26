@@ -506,7 +506,7 @@
 				<tr><td class="text-monospace text-small">${esc(u.user)}</td>
 					<td>${esc(u.access_level || '—')}</td></tr>`).join('');
 			const pkgRows = (b2b.package_discounts || []).map((p) => `
-				<tr><td class="text-monospace text-small">${esc(p.trip_package)}</td>
+				<tr><td class="text-monospace text-small">${esc(p.package_offer)}</td>
 					<td class="text-right">${fmtNum(p.discount_percent)}%</td></tr>`).join('');
 			return card(12,
 				`🤝 B2B PARTNER <span class="text-muted text-small text-monospace">${esc(b2b.name)}</span>
@@ -524,7 +524,7 @@
 				${secTitle('Partner Users', 'log masuk portal & tempah atas nama pelanggan akhir', 'mt-3')}
 				${tmTable(['User', 'Access Level'], userRows, 'Tiada user partner.')}
 				${secTitle('Net Rate per Pakej', '', 'mt-3')}
-				${tmTable(['Trip Package', 'Discount'], pkgRows, 'Tiada diskaun pakej khusus — net rate default digunakan.')}
+				${tmTable(['Package Offer', 'Discount'], pkgRows, 'Tiada diskaun pakej khusus — net rate default digunakan.')}
 				`);
 		};
 

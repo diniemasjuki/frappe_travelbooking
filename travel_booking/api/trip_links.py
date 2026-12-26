@@ -59,22 +59,8 @@ def get_trip_links(trip: str) -> dict:
 				order_by="idx asc",
 			)
 
-	fa = frappe.db.get_value(
-		"Flight Arrangement", {"trip": trip},
-		["name", "flight_mode", "home_airport", "final_destination",
-		 "preferred_airline", "notes"],
-		as_dict=True,
-	)
-	if fa:
-		fa["via_airports"] = [
-			r.airport
-			for r in frappe.get_all(
-				"Flight Arrangement Via",
-				filters={"parent": fa.name, "parenttype": "Flight Arrangement"},
-				fields=["airport"], order_by="sort_order asc",
-			)
-		]
-
+	# [BUANG Dec 2026 — v76] Flight Arrangement dibuang (doctype & table
+	# digugur — audit ghost schema Dec 2026: 0 data, 0 pembaca aktif).
 	# Hierarki ERD (Nov 2026): Default Products & Components di peringkat
 	# TRIP — pra-isi pakej baharu trip ini (Trip.default_components child
 	# table, guna semula Package Component). Dipaparkan pada kad utama trip.
@@ -91,7 +77,6 @@ def get_trip_links(trip: str) -> dict:
 		"trip": trip,
 		"cruise_schedule": cruise,
 		"other_schedules": other_schedules,
-		"flight_arrangement": fa,
 		"default_components": default_components,
 	}
 
@@ -169,61 +154,7 @@ def list_schedules() -> list:
 # schedule kini dipaut pada peringkat TRAVEL DATE (Travel
 # Date.cruise_schedule, diurus pada halaman tarikh Travel Manager).
 
-
-@frappe.whitelist()
-def get_flight_arrangement(trip: str) -> dict:
-	_gate()
-	fa = frappe.db.get_value(
-		"Flight Arrangement", {"trip": trip}, "name", as_dict=True
-	)
-	if not fa:
-		return None
-	doc = frappe.get_doc("Flight Arrangement", fa.name)
-	return {
-		"name": doc.name,
-		"trip": doc.trip,
-		"flight_mode": doc.flight_mode,
-		"home_airport": doc.home_airport,
-		"final_destination": doc.final_destination,
-		"preferred_airline": doc.preferred_airline,
-		"notes": doc.notes,
-		"via_airports": [r.airport for r in (doc.via_airports or [])],
-	}
-
-
-@frappe.whitelist()
-def save_flight_arrangement(values: str) -> dict:
-	"""Cipta/kemas kini Flight Arrangement (1:1 per Trip)."""
-	_gate()
-	import json as _json
-	data = _json.loads(values or "{}")
-	trip = data.get("trip")
-	if not trip or not frappe.db.exists("Trip", trip):
-		frappe.throw(_("Valid Trip is required."))
-
-	allowed = ["flight_mode", "home_airport", "final_destination",
-			   "preferred_airline", "notes"]
-
-	existing = frappe.db.get_value("Flight Arrangement", {"trip": trip}, "name")
-	if existing:
-		doc = frappe.get_doc("Flight Arrangement", existing)
-		for f in allowed:
-			if f in data:
-				doc.set(f, data.get(f))
-		if "via_airports" in data:
-			doc.set("via_airports", [])
-			for i, airport in enumerate(data.get("via_airports") or []):
-				doc.append("via_airports", {"airport": airport, "sort_order": i})
-		doc.save()
-		action = "updated"
-	else:
-		doc = frappe.get_doc({"doctype": "Flight Arrangement", "trip": trip})
-		for f in allowed:
-			if f in data:
-				doc.set(f, data.get(f))
-		for i, airport in enumerate(data.get("via_airports") or []):
-			doc.append("via_airports", {"airport": airport, "sort_order": i})
-		doc.insert()
-		action = "created"
-
-	return {"status": "ok", "name": doc.name, "action": action}
+# [BUANG Dec 2026 — v76] get_flight_arrangement / save_flight_arrangement —
+# doctype Flight Arrangement dah tiada (metadata & data digugur); kod sisa
+# menyebabkan delete_trip & dialog Travel Manager crash (get_doc/get_all
+# pada doctype yang tiada).

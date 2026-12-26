@@ -5,15 +5,15 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
-  "trip_package"
+  "package_offer"
  ],
  "fields": [
   {
-   "fieldname": "trip_package",
+   "fieldname": "package_offer",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Trip Package",
-   "options": "Trip Package"
+   "label": "Package Offer",
+   "options": "Package Offer"
   }
  ],
  "index_web_pages_for_search": 1,

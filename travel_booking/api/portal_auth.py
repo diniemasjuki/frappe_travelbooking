@@ -33,8 +33,8 @@ def get_google_login_url(redirect_to: str = "/traveller/bookings") -> str:
 
 def _fetch_bookings(customer_name):
     """Fetch bookings untuk customer.
-    - trip_name dari Trip (via Trip Group Date)
-    - departure_date, return_date, sailing_no dari Trip Group Date
+    - trip_name dari Trip (via Travel Date)
+    - departure_date, return_date dari Travel Date
     - total_slots dan filled_count dari Reservation
     (Sales Order TIDAK lagi dipaparkan pada kad booking — 1 booking boleh ada
     banyak SO sekarang, jadi paparan dipindah ke tab Transactions/Payment &
@@ -46,11 +46,11 @@ def _fetch_bookings(customer_name):
             b.booking_number,
             b.status AS booking_status,
             tm.trip_name,
-            td.trip_group_name,
+            td.travel_date_name AS travel_date_name,
             td.departure_date,
             td.return_date
         FROM `tabBooking` b
-        LEFT JOIN `tabTrip Group Date`   td ON td.name = b.trip_date
+        LEFT JOIN `tabTravel Date`       td ON td.name = b.travel_date
         LEFT JOIN `tabTrip` tm ON tm.name = td.trip
         WHERE b.customer = %s
         ORDER BY td.departure_date ASC
@@ -75,7 +75,7 @@ def _fetch_bookings(customer_name):
         bk["departure_date"]  = str(bk["departure_date"]) if bk["departure_date"] else ""
         bk["return_date"]     = str(bk["return_date"])    if bk["return_date"]    else ""
         bk["trip_name"]       = bk["trip_name"] or bk["name"]
-        bk["sailing_no"]      = bk["trip_group_name"] or ""
+        bk["sailing_no"]      = bk["travel_date_name"] or ""
 
     return bookings
 

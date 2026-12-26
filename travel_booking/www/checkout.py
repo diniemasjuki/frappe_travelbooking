@@ -91,6 +91,12 @@ def get_context(context):
         context.currency  = pr.currency or "MYR"
         context.company_currency = get_company_currency()
         context.already_paid = (pr.status == "Paid")
+        context.hold_expiry_hours = int(
+            frappe.db.get_single_value("Travel Settings", "hold_expiry_hours") or 0
+        )
+        context.csrf_token = (
+            frappe.sessions.get_csrf_token() if frappe.session.user != "Guest" else ""
+        )
         context.no_cache = 1
         context.title    = "Payment — Rarecruise"
     except Exception:

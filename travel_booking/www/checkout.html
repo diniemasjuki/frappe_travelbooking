@@ -287,6 +287,78 @@
     margin-top: 16px;
   }
 
+  /* Abort → Recommend Held Booking Modal (Item 7) */
+  .co-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(30,28,24,.55);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 9999;
+  }
+  .co-modal-backdrop.is-open { display: flex; }
+  .co-modal {
+    background: var(--co-white);
+    border-radius: var(--co-radius);
+    box-shadow: var(--co-shadow-lg);
+    max-width: 440px;
+    width: 100%;
+    padding: 28px 24px;
+    position: relative;
+  }
+  .co-modal-title {
+    font-family: 'Rubik', sans-serif;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--co-dark);
+    margin-bottom: 10px;
+  }
+  .co-modal-body {
+    font-size: 14px;
+    color: var(--co-text-muted);
+    line-height: 1.6;
+    margin-bottom: 20px;
+  }
+  .co-modal-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .co-modal-btn-primary {
+    width: 100%;
+    padding: 13px 18px;
+    border: none;
+    border-radius: var(--co-radius-sm);
+    background: linear-gradient(135deg, var(--co-gold), var(--co-gold-hover));
+    color: var(--co-dark);
+    font-family: 'Rubik', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .co-modal-btn-secondary {
+    width: 100%;
+    padding: 11px 18px;
+    border: 1px solid var(--co-border);
+    border-radius: var(--co-radius-sm);
+    background: var(--co-white);
+    color: var(--co-text);
+    font-family: 'Jost', sans-serif;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .co-modal-btn-ghost {
+    background: none;
+    border: none;
+    color: var(--co-text-muted);
+    font-size: 13px;
+    cursor: pointer;
+    padding: 6px;
+  }
+
   /* Responsive */
   @media (max-width: 520px) {
     .co-card { padding: 24px 20px; }
@@ -361,6 +433,26 @@ if ('serviceWorker' in navigator) {
 
       <div class="co-secure">Secured by Stripe · Your card details are never stored</div>
     </div>
+
+    {# Abort → Recommend Held Booking Consent Modal (Item 7) #}
+    <div class="co-modal-backdrop" id="coAbortModal" role="dialog" aria-modal="true" aria-labelledby="coAbortModalTitle">
+      <div class="co-modal">
+        <div class="co-modal-title" id="coAbortModalTitle">Hold Your Booking for Later?</div>
+        <div class="co-modal-body" id="coAbortModalBody">
+          Before leaving checkout, we recommend placing this booking on hold so you don't lose your selected rooms and fare.
+          {% if hold_expiry_hours %}
+          Your booking will be held for up to <strong>{{ hold_expiry_hours }} hours</strong> and you can complete payment anytime from your portal.
+          {% else %}
+          You can return anytime via your portal to complete payment.
+          {% endif %}
+        </div>
+        <div class="co-modal-actions">
+          <button type="button" class="co-modal-btn-primary" id="coHoldConfirmBtn">Hold Booking for Later (Recommended)</button>
+          <button type="button" class="co-modal-btn-secondary" id="coReturnWizardBtn">Return to Booking Form</button>
+          <button type="button" class="co-modal-btn-ghost" id="coStayCheckoutBtn">Stay &amp; Complete Payment</button>
+        </div>
+      </div>
+    </div>
     {% endif %}
 
   </div>
@@ -374,7 +466,7 @@ if ('serviceWorker' in navigator) {
 
 <!-- Page data dari Frappe -->
 <script id="pageData" type="application/json">
-{"pr_name": {{ pr_name_json }}, "source": {{ source_json }}, "ref": {{ ref_json }}, "ret": {{ ret_json }}, "checkout_token": {{ token_json }}}
+{"pr_name": {{ pr_name_json }}, "source": {{ source_json }}, "ref": {{ ref_json }}, "ret": {{ ret_json }}, "checkout_token": {{ token_json }}, "hold_expiry_hours": {{ hold_expiry_hours or 0 }}, "csrf_token": {{ csrf_token | tojson }}}
 </script>
 <script src="/assets/travel_booking/js/checkout.js?v={{ asset_v('js/checkout.js') if asset_v is defined else '1' }}"></script>
 {% endif %}

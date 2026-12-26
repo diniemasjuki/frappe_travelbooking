@@ -32,9 +32,7 @@
   {
    "fieldname": "destination_name_view",
    "fieldtype": "Data",
-   "is_virtual": 1,
-   "label": "Destination",
-   "options": "doc.destination_name"
+   "label": "Destination"
   },
   {
    "allow_in_quick_entry": 1,

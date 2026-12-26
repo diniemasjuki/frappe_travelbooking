@@ -23,10 +23,10 @@ def get_context(context):
     # 1. Get ALL non-cruise trips (cruise=0 filter) as "featured"
     tour_data = get_catalog_trips({"cruise": "0", "sort": "date", "currency": currency})
     all_tours = tour_data["trips"]
-    trip_group_dates = tour_data["trip_group_dates"]
+    travel_dates = tour_data["travel_dates"]
 
     # Enrich with tour-specific fields for card display
-    featured_tours = _enrich_tour_cards(all_tours[:6], trip_group_dates)
+    featured_tours = _enrich_tour_cards(all_tours[:6], travel_dates)
 
     # 2. Get popular destinations — only those linked to published, active
     # NON-CRUISE trips, sorted by tour count. options.destinations juga
@@ -36,7 +36,7 @@ def get_context(context):
 
     # 3. Pass to template
     context.featured_tours = featured_tours
-    context.trip_group_dates = trip_group_dates  # untuk trip_card.html (gds)
+    context.travel_dates = travel_dates  # untuk trip_card.html (gds)
     context.popular_destinations = popular_destinations
     context.options = options
     context.active_nav = "tour"
@@ -64,11 +64,11 @@ def get_context(context):
     context.currency_options = tour_data["currency_options"]
 
 
-def _enrich_tour_cards(trips, trip_group_dates):
+def _enrich_tour_cards(trips, travel_dates):
     """Enrich trip dicts with tour-card-specific fields."""
     enriched = []
     for t in trips:
-        gds = trip_group_dates.get(t.name, [])
+        gds = travel_dates.get(t.name, [])
         g = gds[0] if gds else {}
 
         # Duration label
@@ -135,8 +135,9 @@ def _get_popular_destinations():
     disusun ikut jumlah tour menurun. Self-contained — tak bergantung pada
     get_filter_options() (yang pulangkan semua destinasi termasuk cruise).
 
-    Child table Trip.destination_list → Trip Destination Point Select,
-    medan `select_destination_point` → Trip Destination Point master.
+    [pembersihan] sumber lama `tabTrip Destination Point Select` (child
+    orphan — semua parent Trip telah dipadam) diganti model baharu:
+    destinasi daripada Trip Itinerary.destination_point per trip.
     """
     try:
         rows = frappe.db.sql(
@@ -144,11 +145,12 @@ def _get_popular_destinations():
             SELECT dp.name, dp.destination_name, dp.destination_country,
                    dp.destination_image, COUNT(DISTINCT t.name) AS tour_count
             FROM `tabTrip Destination Point` dp
-            JOIN `tabTrip Destination Point Select` sel
-                ON sel.select_destination_point = dp.name
-            JOIN `tabTrip` t
-                ON t.name = sel.parent AND sel.parenttype = 'Trip'
-            WHERE t.status = 'Active'
+            JOIN `tabTrip Itinerary` it ON it.destination_point = dp.name
+            JOIN `tabTrip` t ON t.name = it.parent
+            WHERE it.parenttype = 'Trip'
+              AND it.destination_point IS NOT NULL
+              AND it.destination_point != ''
+              AND t.status = 'Active'
               AND t.is_a_cruise_trip = 0
               AND t.published = 1
             GROUP BY dp.name

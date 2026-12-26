@@ -25,8 +25,8 @@
   "sec_trip",
   "trip",
   "cb_trip",
-  "trip_group_date",
-  "trip_package"
+  "travel_date",
+  "package_offer"
  ],
  "fields": [
   {
@@ -144,18 +144,18 @@
    "fieldtype": "Column Break"
   },
   {
-   "fieldname": "trip_group_date",
+   "fieldname": "travel_date",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Trip Group Date",
-   "options": "Trip Group Date"
+   "label": "Travel Date",
+   "options": "Travel Date"
   },
   {
-   "fieldname": "trip_package",
+   "fieldname": "package_offer",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Trip Package",
-   "options": "Trip Package"
+   "label": "Package Offer",
+   "options": "Package Offer"
   },
   {
    "fieldname": "section_break_asyc",

@@ -5,15 +5,15 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
-  "trip_group_date"
+  "travel_date"
  ],
  "fields": [
   {
-   "fieldname": "trip_group_date",
+   "fieldname": "travel_date",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Trip Group Date",
-   "options": "Trip Group Date"
+   "label": "Travel Date",
+   "options": "Travel Date"
   }
  ],
  "index_web_pages_for_search": 1,

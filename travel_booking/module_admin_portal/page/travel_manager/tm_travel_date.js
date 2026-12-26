@@ -286,7 +286,7 @@
 						<div class="text-muted text-small">${esc(b.booking_number || '')}</div></td>
 					<td>${esc(b.customer_name || b.customer || '—')}
 						<div class="text-muted text-small">${esc(b.booking_channel || '')}${b.checkout_method ? ' · ' + esc(b.checkout_method) : ''}</div></td>
-					<td>${esc(b.package_offer || b.trip_package || '—')}</td>
+					<td>${esc(b.package_offer || '—')}</td>
 					<td class="text-right">${b.booked_pax ?? 0}</td>
 					<td>${badge(b.status || '-', BKG_COLOR[b.status] || C.gray)}</td>
 					<td>${badge(b.payment_status || '-', PAY_COLOR[b.payment_status] || C.gray)}
@@ -301,7 +301,7 @@
 				sortable: [
 					{ key: 'bk', val: (b) => b.name || '' },
 					{ key: 'cust', val: (b) => (b.customer_name || b.customer || '').toLowerCase() },
-					{ key: 'pkg', val: (b) => b.package_offer || b.trip_package || '' },
+					{ key: 'pkg', val: (b) => b.package_offer || '' },
 					{ key: 'pax', val: (b) => b.booked_pax ?? 0 },
 					{ key: 'status', val: (b) => b.status || '' },
 					{ key: 'pay', val: (b) => b.payment_status || '' },
@@ -313,7 +313,7 @@
 				headers: ['Booking', 'Customer', 'Package / Offer', 'Pax',
 					'Status', 'Payment', 'Amount'],
 				searchIn: (b) => [b.name, b.booking_number, b.customer,
-					b.customer_name, b.status, b.payment_status, b.trip_package,
+					b.customer_name, b.status, b.payment_status,
 					b.package_offer, b.booking_channel, b.checkout_method,
 					b.currency].join(' '),
 				filterOf: (b) => b.status || '',

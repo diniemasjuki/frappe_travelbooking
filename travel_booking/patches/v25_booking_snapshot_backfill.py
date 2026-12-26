@@ -105,6 +105,8 @@ def _is_empty(value, numeric=False):
 
 
 def execute():
+    if not frappe.db.table_exists("Trip Group Date"):
+        return  # cutover F5 — jadual TGD sudah digugur
     bookings = frappe.get_all(
         "Booking Reservation", pluck="booking", distinct=True,
     )

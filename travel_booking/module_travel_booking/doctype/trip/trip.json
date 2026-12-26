@@ -106,7 +106,7 @@
    "fieldname": "information",
    "fieldtype": "HTML",
    "label": "Information",
-   "options": "<style>\n    .wizard-ui {\n  font-family: Arial, sans-serif;\n  max-width: 800px;\n  margin: auto;\n  margin-bottom:10px;\n}\n\n.progressbar {\n  display: flex;\n  align-items: center;\n  margin: 20px 0;\n}\n\n.progress-step {\n  width: 30px;\n  height: 30px;\n  border-radius: 50%;\n  background: #ccc;\n  color: #fff;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n}\n\n.progress-step.completed {\n  background: #28a745;\n}\n\n.progress-step.active {\n  background: #007bff;\n}\n\n.progress-line {\n  flex: 1;\n  height: 4px;\n  background: #ccc;\n}\n\n.progress-line.completed {\n  background: #28a745;\n}\n\n.progress-line.active {\n  background: #007bff;\n}\n\n.wizard-steps {\n  display: flex;\n  gap: 20px;\n}\n\n.step-card {\n  flex: 1;\n  padding: 15px;\n  border: 1px solid #ddd;\n  border-radius: 6px;\n  background: #f9f9f9;\n  text-align:center;\n}\n\n.step-card > h3{\n    margin:0;\n}\n\n.step-card.active {\n  border: 2px solid #007bff;\n  background: #e9f2ff;\n}\n\n</style>\n<section id=\"trip-management\" class=\"wizard-ui\">\n  <div class=\"wizard-header\">\n    <h2>Trip Management Section</h2>\n    <p>Anda kini berada di <strong>Trip </strong></p>\n  </div>\n\n  <!-- Progress Bar -->\n  <div class=\"progressbar\">\n    <div class=\"progress-step active\">1</div>\n    <div class=\"progress-line \"></div>\n    <div class=\"progress-step \">2</div>\n    <div class=\"progress-line \"></div>\n    <div class=\"progress-step \">3</div>\n  </div>\n\n  <!-- Step Cards -->\n  <div class=\"wizard-steps \">\n    <div class=\"step-card active\"> \n      <h3><small>Step 1: </small><br/>Trip</h3>\n    </div>\n    <div class=\"step-card \">\n      <h3><a href=\"/desk/trip-group-date/\" style=\"text-decoration:none\" ><small>Step 2: </small><br/>Trip Group</a></h3>\n    </div>\n    <div class=\"step-card \">\n      <h3><a href=\"/desk/trip-package/\" style=\"text-decoration:none\" ><small>Step 3: </small><br/>Trip Package</a></h3>\n    </div>\n  </div>\n</section>\n<br/>"
+   "options": "<style>\n    .wizard-ui {\n  font-family: Arial, sans-serif;\n  max-width: 800px;\n  margin: auto;\n  margin-bottom:10px;\n}\n\n.progressbar {\n  display: flex;\n  align-items: center;\n  margin: 20px 0;\n}\n\n.progress-step {\n  width: 30px;\n  height: 30px;\n  border-radius: 50%;\n  background: #ccc;\n  color: #fff;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n}\n\n.progress-step.completed {\n  background: #28a745;\n}\n\n.progress-step.active {\n  background: #007bff;\n}\n\n.progress-line {\n  flex: 1;\n  height: 4px;\n  background: #ccc;\n}\n\n.progress-line.completed {\n  background: #28a745;\n}\n\n.progress-line.active {\n  background: #007bff;\n}\n\n.wizard-steps {\n  display: flex;\n  gap: 20px;\n}\n\n.step-card {\n  flex: 1;\n  padding: 15px;\n  border: 1px solid #ddd;\n  border-radius: 6px;\n  background: #f9f9f9;\n  text-align:center;\n}\n\n.step-card > h3{\n    margin:0;\n}\n\n.step-card.active {\n  border: 2px solid #007bff;\n  background: #e9f2ff;\n}\n\n</style>\n<section id=\"trip-management\" class=\"wizard-ui\">\n  <div class=\"wizard-header\">\n    <h2>Trip Management Section</h2>\n    <p>Anda kini berada di <strong>Trip </strong></p>\n  </div>\n\n  <!-- Progress Bar -->\n  <div class=\"progressbar\">\n    <div class=\"progress-step active\">1</div>\n    <div class=\"progress-line \"></div>\n    <div class=\"progress-step \">2</div>\n    <div class=\"progress-line \"></div>\n    <div class=\"progress-step \">3</div>\n  </div>\n\n  <!-- Step Cards -->\n  <div class=\"wizard-steps \">\n    <div class=\"step-card active\"> \n      <h3><small>Step 1: </small><br/>Trip</h3>\n    </div>\n    <div class=\"step-card \">\n      <h3><a href=\"/desk/travel-date/\" style=\"text-decoration:none\" ><small>Step 2: </small><br/>Travel Date</a></h3>\n    </div>\n    <div class=\"step-card \">\n      <h3><a href=\"/desk/package-offer/\" style=\"text-decoration:none\" ><small>Step 3: </small><br/>Package Offer</a></h3>\n    </div>\n  </div>\n</section>\n<br/>"
   },
   {
    "allow_in_quick_entry": 1,
@@ -158,7 +158,7 @@
    "label": "Default Products & Components"
   },
   {
-   "description": "Hierarki ERD: kombinasi komponen DEFAULT di peringkat trip — pakej baharu di bawah trip ini pra-isi daripada senarai ini (wizard), kemudian boleh diubah per pakej. Guna semula child table Package Component.",
+   "description": "Hierarki ERD: kombinasi komponen DEFAULT di peringkat trip \u2014 pakej baharu di bawah trip ini pra-isi daripada senarai ini (wizard), kemudian boleh diubah per pakej. Guna semula child table Package Component.",
    "fieldname": "default_components",
    "fieldtype": "Table",
    "label": "Default Components",
@@ -312,18 +312,15 @@
  "has_web_view": 1,
  "image_field": "trip_image",
  "is_published_field": "published",
+ "link_display_mode": "Search",
  "links": [
   {
-   "link_doctype": "Trip Group Date",
+   "link_doctype": "Travel Date",
    "link_fieldname": "trip"
   },
   {
-   "link_doctype": "Trip Cruise Schedule",
-   "link_fieldname": "trip_link"
-  },
-  {
-   "link_doctype": "Trip Package",
-   "link_fieldname": "trip_link"
+   "link_doctype": "Package Offer",
+   "link_fieldname": "trip"
   },
   {
    "link_doctype": "Booking",
@@ -335,7 +332,7 @@
   }
  ],
  "make_attachments_public": 1,
- "modified": "2026-10-17 13:03:54.527563",
+ "modified": "2026-12-04 10:51:54.596340",
  "modified_by": "Administrator",
  "module": "Module Travel Booking",
  "name": "Trip",

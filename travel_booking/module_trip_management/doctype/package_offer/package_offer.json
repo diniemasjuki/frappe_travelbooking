@@ -9,7 +9,7 @@
   "naming_series",
   "travel_date",
   "trip",
-  "package",
+  "trip_category",
   "offer_name",
   "currency",
   "column_break_a",
@@ -54,9 +54,7 @@
   "addon_price_matrix",
   "section_itinerary",
   "overwrite_itinerary",
-  "itinerary",
-  "legacy_tgd",
-  "legacy_trip_package"
+  "itinerary"
  ],
  "fields": [
   {
@@ -68,30 +66,33 @@
    "reqd": 1
   },
   {
-   "description": "Travel Date induk (hierarki ERD: Trip >> Travel Date >> Packages). Medan tarikh/sailing/ship/port pada offer ialah SALINAN yang disinkronkan oleh Travel Date — jangan edit terus.",
+   "description": "Travel Date induk (hierarki ERD: Trip >> Travel Date >> Packages). Medan tarikh/sailing/ship/port pada offer ialah SALINAN yang disinkronkan oleh Travel Date \u2014 jangan edit terus.",
    "fieldname": "travel_date",
    "fieldtype": "Link",
    "in_standard_filter": 1,
    "label": "Travel Date",
-   "options": "Travel Date"
+   "options": "Travel Date",
+   "search_index": 1
   },
   {
-   "description": "Diwarisi DARIPADA Travel Date (Travel Date.trip) oleh controller validate — bukan diambil terus dari mana-mana field lain. Readonly.",
+   "description": "Diwarisi DARIPADA Travel Date (Travel Date.trip) oleh controller validate \u2014 bukan diambil terus dari mana-mana field lain. Readonly.",
    "fieldname": "trip",
    "fieldtype": "Link",
    "in_standard_filter": 1,
    "label": "Trip",
    "options": "Trip",
-   "read_only": 1
+   "read_only": 1,
+   "search_index": 1
   },
   {
-   "description": "LEGACY (Travel Package deprecated Nov 2026): pautan templat warisan v40. Offer baharu (identiti sendiri) tiada nilai. Dikekalkan sehingga pembersihan rujukan terakhir (Stage 3).",
-   "fieldname": "package",
+   "description": "Diwarisi DARIPADA Travel Date (Travel Date.trip_category) oleh controller validate & sync_to_offers. Readonly.",
+   "fetch_from": "travel_date.trip_category",
+   "fieldname": "trip_category",
    "fieldtype": "Link",
-   "hidden": 1,
-   "label": "Travel Package (legacy)",
-   "no_copy": 1,
-   "options": "Travel Package",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Trip Category",
+   "options": "Trip Category",
    "read_only": 1
   },
   {
@@ -116,7 +117,7 @@
   },
   {
    "default": "Scheduled",
-   "description": "Di-set oleh auto-job sahaja (tarikh-derivasi). Keadaan 'penuh' dilihat pada kolam Sailing (cabin_rates schedule) — bukan per offer.",
+   "description": "Di-set oleh auto-job sahaja (tarikh-derivasi). Keadaan 'penuh' dilihat pada kolam Sailing (cabin_rates schedule) \u2014 bukan per offer.",
    "fieldname": "status_operational",
    "fieldtype": "Select",
    "in_list_view": 1,
@@ -130,6 +131,7 @@
    "label": "Dates"
   },
   {
+   "fetch_from": "travel_date.departure_date",
    "fieldname": "departure_date",
    "fieldtype": "Date",
    "in_list_view": 1,
@@ -137,6 +139,7 @@
    "read_only": 1
   },
   {
+   "fetch_from": "travel_date.return_date",
    "fieldname": "return_date",
    "fieldtype": "Date",
    "label": "Return Date",
@@ -147,16 +150,16 @@
    "fieldtype": "Column Break"
   },
   {
+   "fetch_from": "travel_date.total_days",
    "fieldname": "total_days",
    "fieldtype": "Int",
-   "hidden": 1,
    "label": "Total Days",
    "read_only": 1
   },
   {
+   "fetch_from": "travel_date.total_nights",
    "fieldname": "total_nights",
    "fieldtype": "Int",
-   "hidden": 1,
    "label": "Total Nights",
    "read_only": 1
   },
@@ -184,7 +187,7 @@
    "fieldtype": "Column Break"
   },
   {
-   "description": "Satu-satunya link ops rujukan offer — diwarisi daripada Travel Date (satu sailing per tarikh; dikongsi semua offer tarikh itu).",
+   "description": "Satu-satunya link ops rujukan offer \u2014 diwarisi daripada Travel Date (satu sailing per tarikh; dikongsi semua offer tarikh itu).",
    "fieldname": "cruise_schedule",
    "fieldtype": "Link",
    "label": "Cruise Schedule (ops source)",
@@ -266,7 +269,7 @@
   },
   {
    "default": "0",
-   "description": "Deposit % untuk offer ini — override Travel Settings (global). Kosong/0 = guna default global. Direfleksikan pada jadual bayaran Sales Order (baris Deposit + Balance) semasa booking.",
+   "description": "Deposit % untuk offer ini \u2014 override Travel Settings (global). Kosong/0 = guna default global. Direfleksikan pada jadual bayaran Sales Order (baris Deposit + Balance) semasa booking.",
    "fieldname": "deposit_percent",
    "fieldtype": "Percent",
    "label": "Deposit Percent (0 = Global Default)",
@@ -297,7 +300,7 @@
   },
   {
    "depends_on": "eval:doc.sale_mode==='Group Block'",
-   "description": "Fasa C: kod blok kontrak kumpulan dengan cruise line (rujukan allotment/reduction dates) — untuk pelaporan & padanan manifest.",
+   "description": "Fasa C: kod blok kontrak kumpulan dengan cruise line (rujukan allotment/reduction dates) \u2014 untuk pelaporan & padanan manifest.",
    "fieldname": "group_block_code",
    "fieldtype": "Data",
    "label": "Group Block Code"
@@ -308,27 +311,11 @@
    "label": "Components"
   },
   {
-   "description": "SUMBER HARGA UTAMA (Nov 2026): 1 baris per room category — lajur slot penuh (adult/single/upper/child/toddler/infant). Kolum allotment/availability pada baris DIABAIKI untuk offer cruise (kapasiti = Sailing Inventory kongsi). Enjin checkout baca matrix ini dahulu; Offer Price hanya fallback legacy.",
+   "description": "SUMBER HARGA UTAMA (Nov 2026): 1 baris per room category \u2014 lajur slot penuh (adult/single/upper/child/toddler/infant). Kolum allotment/availability pada baris DIABAIKI untuk offer cruise (kapasiti = Sailing Inventory kongsi). Enjin checkout baca matrix ini dahulu; Offer Price hanya fallback legacy.",
    "fieldname": "price_matrix",
    "fieldtype": "Table",
-   "label": "Price Matrix (Room Category × Slot)",
+   "label": "Price Matrix (Room Category \u00d7 Slot)",
    "options": "Trip Package Price"
-  },
-  {
-   "fieldname": "legacy_tgd",
-   "fieldtype": "Data",
-   "hidden": 1,
-   "label": "Legacy TGD (migration)",
-   "no_copy": 1,
-   "read_only": 1
-  },
-  {
-   "fieldname": "legacy_trip_package",
-   "fieldtype": "Data",
-   "hidden": 1,
-   "label": "Legacy Trip Package (migration)",
-   "no_copy": 1,
-   "read_only": 1
   },
   {
    "description": "Currency jualan offer ini (universal: digunakan enjin pricing, import Price Matrix & penukaran kurs). Dahulu dari Travel Package.default_currency.",
@@ -344,47 +331,47 @@
    "label": "Matrix Components (seksi harga aktif)"
   },
   {
+   "default": "1",
+   "description": "Harga asas \u2014 sentiasa aktif (terkunci).",
    "fieldname": "matrix_room",
    "fieldtype": "Check",
-   "default": "1",
    "label": "Room Category",
-   "read_only": 1,
-   "description": "Harga asas — sentiasa aktif (terkunci)."
+   "read_only": 1
   },
   {
+   "default": "0",
+   "description": "Aktifkan seksi PRICE MATRIX Flight utk offer ini.",
    "fieldname": "matrix_flight",
    "fieldtype": "Check",
-   "default": "0",
-   "label": "Flight",
-   "description": "Aktifkan seksi PRICE MATRIX Flight utk offer ini."
+   "label": "Flight"
   },
   {
+   "default": "0",
+   "description": "Aktifkan seksi PRICE MATRIX Hotel utk offer ini.",
    "fieldname": "matrix_hotel",
    "fieldtype": "Check",
-   "default": "0",
-   "label": "Hotel",
-   "description": "Aktifkan seksi PRICE MATRIX Hotel utk offer ini."
+   "label": "Hotel"
   },
   {
+   "default": "0",
+   "description": "Aktifkan seksi PRICE MATRIX Transport utk offer ini.",
    "fieldname": "matrix_transport",
    "fieldtype": "Check",
-   "default": "0",
-   "label": "Transport",
-   "description": "Aktifkan seksi PRICE MATRIX Transport utk offer ini."
+   "label": "Transport"
   },
   {
+   "default": "0",
+   "description": "Aktifkan seksi PRICE MATRIX Meal utk offer ini.",
    "fieldname": "matrix_meal",
    "fieldtype": "Check",
-   "default": "0",
-   "label": "Meal",
-   "description": "Aktifkan seksi PRICE MATRIX Meal utk offer ini."
+   "label": "Meal"
   },
   {
+   "description": "KOMPONEN TAMBAHAN (Nov 2026) \u2014 dikumpulkan dalam child table berasingan daripada base. Total pakej = base (Room Category dipilih \u00d7 slot) + \u03a3 addon. Room Category KEKAL sebagai base price.",
    "fieldname": "addon_price_matrix",
    "fieldtype": "Table",
-   "label": "Addon Price Matrix (Flight · Hotel · Transport · Meal)",
-   "options": "Trip Package Price",
-   "description": "KOMPONEN TAMBAHAN (Nov 2026) — dikumpulkan dalam child table berasingan daripada base. Total pakej = base (Room Category dipilih × slot) + Σ addon. Room Category KEKAL sebagai base price."
+   "label": "Addon Price Matrix (Flight \u00b7 Hotel \u00b7 Transport \u00b7 Meal)",
+   "options": "Trip Package Price"
   },
   {
    "fieldname": "section_itinerary",
@@ -409,7 +396,7 @@
  ],
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-11-13 08:00:00.000000",
+ "modified": "2026-12-04 17:55:42.345997",
  "modified_by": "Administrator",
  "module": "Module Trip Management",
  "name": "Package Offer",

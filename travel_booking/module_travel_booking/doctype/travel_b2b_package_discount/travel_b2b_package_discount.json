@@ -10,11 +10,11 @@
  ],
  "fields": [
   {
-   "fieldname": "trip_package",
+   "fieldname": "package_offer",
    "fieldtype": "Link",
    "in_list_view": 1,
-   "label": "Trip Package",
-   "options": "Trip Package",
+   "label": "Package Offer",
+   "options": "Package Offer",
    "reqd": 1
   },
   {

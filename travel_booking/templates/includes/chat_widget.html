@@ -234,18 +234,18 @@
     // dalam wizard), fallback kepada add-to-cart dari page trip.
     // Kekal dalam session tab sahaja — reset bila tab ditutup.
     function booknowSelection() {
-      var out = { trip: '', trip_group_date: '', trip_package: '' };
+      var out = { trip: '', travel_date: '', trip_package: '' };
       try {
         var snap = JSON.parse(sessionStorage.getItem('bnw_booking_wizard') || 'null');
         if (snap && snap.trip_master) {
           out.trip = snap.trip_master || '';
-          out.trip_group_date = snap.trip_group_date || '';
+          out.travel_date = snap.travel_date || '';
           out.trip_package = snap.trip_package || '';
         } else {
           var cart = JSON.parse(sessionStorage.getItem('bnw_cart') || 'null');
           if (cart && cart.trip_master) {
             out.trip = cart.trip_master || '';
-            out.trip_group_date = cart.group_date || '';
+            out.travel_date = cart.group_date || '';
             out.trip_package = cart.package_name || '';
           }
         }
@@ -303,7 +303,7 @@
       // Pilihan trip semasa dari session booknow (jika ada).
       var sel = booknowSelection();
       body.set('trip', sel.trip);
-      body.set('trip_group_date', sel.trip_group_date);
+      body.set('travel_date', sel.travel_date);
       body.set('trip_package', sel.trip_package);
       body.set('company_website', els.company_website.value || '');
 

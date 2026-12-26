@@ -9,10 +9,10 @@ Booking No.: #{{ doc.booking_number }}
 Trip: {{ doc.trip_name }}{% if doc.trip_title %}
 {{ doc.trip_title }}{% endif %}
 
-Date Group: {{ doc.trip_date }}{% if doc.trip_date_group_name %}
+Travel Date: {{ doc.travel_date }}{% if doc.trip_date_group_name %}
 {{ doc.trip_date_group_name }}{% endif %}
 
-Package: {{ doc.trip_package }}{% if doc.trip_package_name %}
+Package Offer: {{ doc.package_offer }}{% if doc.trip_package_name %}
 {{ doc.trip_package_name }}{% endif %}
 
 Order Summary:

@@ -17,7 +17,7 @@ class TravelPriceRuleGroupDate(Document):
 		parent: DF.Data
 		parentfield: DF.Data
 		parenttype: DF.Data
-		trip_group_date: DF.Link | None
+		travel_date: DF.Link | None
 	# end: auto-generated types
 
 	_DOCTYPE_NAME = "Travel Price Rule Group Date"

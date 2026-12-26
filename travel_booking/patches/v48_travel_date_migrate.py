@@ -2,6 +2,8 @@ import frappe
 
 
 def execute():
+	if not frappe.db.table_exists("Trip Group Date"):
+		return  # cutover F5 — jadual TGD sudah digugur
 	"""RESTRUKTUR HIERARKI (Nov 2026): Trip >> Travel Date >> Packages.
 
 	MASALAH: offer melatakan tarikh (1 offer per TGD×pakej) tanpa entiti

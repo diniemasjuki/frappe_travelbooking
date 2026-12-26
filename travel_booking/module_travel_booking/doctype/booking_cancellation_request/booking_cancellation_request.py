@@ -14,7 +14,9 @@ class BookingCancellationRequest(Document):
 	if TYPE_CHECKING:
 		from frappe.types import DF
 
-		booking: DF.Link
+		addon_status: DF.ReadOnly | None
+		booking: DF.Link | None
+		booking_addon: DF.Link | None
 		booking_number: DF.Data | None
 		customer: DF.Link | None
 		decision_date: DF.Datetime | None
@@ -22,6 +24,7 @@ class BookingCancellationRequest(Document):
 		decided_by: DF.Data | None
 		naming_series: DF.Literal["BCR.YY.MM.###"]
 		reason: DF.SmallText
+		request_type: DF.Literal["Booking", "Addon"]
 		requested_at: DF.Datetime | None
 		requested_by: DF.Data | None
 		status: DF.Literal["Requested", "Approved", "Rejected", "Withdrawn", "Closed"]
@@ -30,18 +33,44 @@ class BookingCancellationRequest(Document):
 	_DOCTYPE_NAME = "Booking Cancellation Request"
 
 	def validate(self):
+		# [v78] Jenis permohonan: Booking (asal) ATAU Addon (order Booking
+		# Addon) — menu Travel Manager "Cancellation Request: Booking | Addon".
+		# Derive daripada medan yang terisi supaya kedua-dua laluan (portal
+		# set booking; desk set booking_addon) kekal konsisten.
+		if self.booking_addon and not self.get("request_type"):
+			self.request_type = "Addon"
+		if not self.request_type:
+			self.request_type = "Booking"
+
+		if self.request_type == "Addon":
+			if not self.booking_addon:
+				frappe.throw(
+					"Addon cancellation request requires a Booking Addon order.",
+					title="Booking Addon Required",
+				)
+			if not self.booking:
+				# Booking induk di-derive — order addon sentiasa berpaut
+				# kepada satu booking (mudahkan penapis & audit).
+				self.booking = frappe.db.get_value(
+					"Booking Addon", self.booking_addon, "booking")
+		elif not self.booking:
+			frappe.throw("Booking is required.", title="Booking Required")
+
 		# Satu permohonan TERBUKA (Requested) sahaja setiap booking —
 		# elak pendua bila customer klik berkali-kali / dua laluan.
+		# Permohonan addon dibenarkan walaupun booking lain ada permohonan
+		# terbuka — skopnya order addon, bukan keseluruhan booking.
 		if self.status == "Requested":
-			open_req = frappe.db.exists(
-				"Booking Cancellation Request",
-				{"booking": self.booking, "status": "Requested",
-				 "name": ["!=", self.name or ""]},
-			)
+			dup_conds = {"status": "Requested", "name": ["!=", self.name or ""]}
+			if self.request_type == "Addon":
+				dup_conds["booking_addon"] = self.booking_addon
+			else:
+				dup_conds["booking"] = self.booking
+				dup_conds["request_type"] = "Booking"
+			open_req = frappe.db.exists("Booking Cancellation Request", dup_conds)
 			if open_req:
 				frappe.throw(
-					"An open cancellation request already exists for this booking "
-					"({0}).".format(open_req),
+					"An open cancellation request already exists ({0}).".format(open_req),
 					title="Duplicate Cancellation Request",
 				)
 
@@ -53,6 +82,15 @@ class BookingCancellationRequest(Document):
 				frappe.throw(
 					"This booking is already cancelled — no request is needed.",
 					title="Booking Already Cancelled",
+				)
+
+		# Order addon tak boleh sudah Cancelled — tiada apa untuk dibatalkan.
+		if self.status == "Requested" and self.booking_addon:
+			ao_status = frappe.db.get_value("Booking Addon", self.booking_addon, "status")
+			if ao_status == "Cancelled":
+				frappe.throw(
+					"This add-on order is already cancelled — no request is needed.",
+					title="Addon Already Cancelled",
 				)
 
 	def before_insert(self):

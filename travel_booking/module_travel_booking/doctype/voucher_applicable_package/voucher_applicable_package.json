@@ -7,14 +7,14 @@
  "editable_grid": 1,
  "engine": "InnoDB",
  "field_order": [
-  "trip_package"
+  "package_offer"
  ],
  "fields": [
   {
-   "fieldname": "trip_package",
+   "fieldname": "package_offer",
    "fieldtype": "Link",
-   "label": "Trip Package",
-   "options": "Trip Package"
+   "label": "Package Offer",
+   "options": "Package Offer"
   }
  ],
  "grid_page_length": 50,

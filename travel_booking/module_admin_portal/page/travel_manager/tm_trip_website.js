@@ -772,43 +772,8 @@
 		// peringkat TRAVEL DATE (halaman tarikh → dialog Edit Date,
 		// Selected Cruise Schedule).
 
-		function fa_dialog(fa, trip, onDone) {
-			const d = new frappe.ui.Dialog({
-				title: 'Flight Arrangement — ' + trip,
-				fields: [
-					{ fieldname: 'flight_mode', fieldtype: 'Select', label: 'Mode',
-						options: 'Return\nMulti-City', default: fa?.flight_mode || 'Return', reqd: 1 },
-					{ fieldname: 'home_airport', fieldtype: 'Link', label: 'Home Airport (Departure)',
-						options: 'Flight Airport', reqd: 1, default: fa?.home_airport },
-					{ fieldname: 'final_destination', fieldtype: 'Link', label: 'Final Destination (Return)',
-						options: 'Flight Airport', default: fa?.final_destination },
-					{ fieldname: 'via_airports', fieldtype: 'Data',
-						label: 'Via (Multi-City, comma separated)', default: (fa?.via_airports || []).join(', ') },
-					{ fieldname: 'preferred_airline', fieldtype: 'Link', label: 'Preferred Airline',
-						options: 'Flight Airline', default: fa?.preferred_airline },
-					{ fieldname: 'notes', fieldtype: 'Small Text', label: 'Notes', default: fa?.notes },
-				],
-			});
-			d.set_primary_action(__('Save'), async () => {
-				const v = d.get_values();
-				if (!v) return;
-				try {
-					await tlinks('save_flight_arrangement', { values: JSON.stringify({
-						trip,
-						flight_mode: v.flight_mode,
-						home_airport: v.home_airport,
-						final_destination: v.flight_mode === 'Return' ? v.final_destination : '',
-						preferred_airline: v.preferred_airline || '',
-						notes: v.notes || '',
-						via_airports: (v.via_airports || '').split(',').map((s) => s.trim()).filter(Boolean),
-					}) });
-					frappe.show_alert({ message: 'Flight arrangement saved', indicator: 'green' });
-					d.hide();
-					onDone && onDone();
-				} catch (e) { /* frappe already shows it */ }
-			});
-			d.show();
-		}
+		// [BUANG Dec 2026 — v76] fa_dialog (Flight Arrangement) — doctype
+		// & table digugur (audit ghost schema); kod sisa crash bila save.
 
 		// [BUANG Nov 2026 — PURGE Travel Package] package_dialog (editor
 		// Travel Package: get_package_detail/save_package) — dead code
@@ -816,7 +781,6 @@
 		// + currency) pada halaman tarikh.
 
 
-		// [BUANG Stage 2 Nov 2026] offer_dialog (package + departure_date
-		// terus) — dead code & penjanakan offer stray tanpa Travel Date;
-		// generate_offer_from_template kini wajib travel_date. Laluan
-		// sah: add_offer_to_date pada halaman tarikh.
+		// [BUANG] offer_dialog (package + departure_date terus) &
+		// generate_offer_from_template — dibuang bersama doctype Travel
+		// Package. Laluan sah: add_offer_to_date pada halaman tarikh.

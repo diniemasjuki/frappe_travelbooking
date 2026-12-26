@@ -4,7 +4,7 @@
 # booking wizard dan penciptaan booking (SO net rate).
 #
 # Konsep:
-#   - Rule disimpan dalam doctype Travel Price Rule (scope: trip, group
+#   - Rule disimpan dalam doctype Travel Price Rule (scope: trip, travel
 #     date, package, room category, guest type; diskaun: Percentage atau
 #     Fixed Amount per currency; validity: tetingkap tarikh BOOKING +
 #     optional min hari sebelum departure).
@@ -83,8 +83,10 @@ def get_active_price_rules():
 		return out
 
 	trips = _scope("Travel Price Rule Trip", "trip")
-	gds = _scope("Travel Price Rule Group Date", "trip_group_date")
-	pkgs = _scope("Travel Price Rule Package", "trip_package")
+	# Cutover F5: child scope kini memegang nama Travel Date (anchor
+	# tunggal tarikh) — field telah direname kepada `travel_date`.
+	gds = _scope("Travel Price Rule Group Date", "travel_date")
+	pkgs = _scope("Travel Price Rule Package", "package_offer")
 	rooms = _scope("Travel Price Rule Room Category", "room_category")
 	guest_types = _scope("Travel Price Rule Guest Type", "price_key")
 
@@ -108,7 +110,7 @@ def get_active_price_rules():
 			"discount_percent": flt(r.discount_percent),
 			"amounts": amounts.get(r.name, {}),
 			"trips": trips.get(r.name, set()),
-			"group_dates": gds.get(r.name, set()),
+			"travel_dates": gds.get(r.name, set()),
 			"packages": pkgs.get(r.name, set()),
 			"room_categories": rooms.get(r.name, set()),
 			"guest_types": guest_types.get(r.name, set()),
@@ -120,22 +122,17 @@ def get_active_price_rules():
 	return bundles
 
 
-def resolve_ctx(trip_package, trip_group_date=None):
-	"""Bina context rule daripada package + group date:
-	    {trip, trip_group_date, trip_package, currency, departure_date}
-	2-3 query kecil — caller biasanya dah ada sebahagian data ni, tapi
-	helper ni jaga supaya semua caller konsisten."""
-	ctx = {"trip_package": trip_package, "trip_group_date": trip_group_date}
-	if trip_package:
-		tp = frappe.db.get_value(
-			"Trip Package", trip_package, ["trip_link", "currency"], as_dict=True
-		)
-		if tp:
-			ctx["trip"] = tp.trip_link
-			ctx["currency"] = tp.currency
-	if trip_group_date:
+def resolve_ctx(package_offer, travel_date=None):
+	"""Bina context rule daripada Package Offer + Travel Date:
+	    {trip, travel_date, package_offer, currency, departure_date}
+	Cutover F5: Travel Date ialah anchor tunggal — trip & departure_date
+	dibaca daripadanya. `package_offer` ialah nilai ctx untuk scoping
+	rule per-offer (Travel Price Rule Package).
+	"""
+	ctx = {"package_offer": package_offer, "travel_date": travel_date}
+	if travel_date:
 		td = frappe.db.get_value(
-			"Trip Group Date", trip_group_date,
+			"Travel Date", travel_date,
 			["trip", "departure_date"], as_dict=True,
 		)
 		if td:
@@ -154,9 +151,9 @@ def rule_matches(bundle, ctx, room_category=None, price_key=None):
 	mengskopkannya."""
 	if not _scope_ok(bundle["trips"], ctx.get("trip")):
 		return False
-	if not _scope_ok(bundle["group_dates"], ctx.get("trip_group_date")):
+	if not _scope_ok(bundle["travel_dates"], ctx.get("travel_date")):
 		return False
-	if not _scope_ok(bundle["packages"], ctx.get("trip_package")):
+	if not _scope_ok(bundle["packages"], ctx.get("package_offer")):
 		return False
 	if room_category is not None and not _scope_ok(
 		bundle["room_categories"], room_category
@@ -165,7 +162,7 @@ def rule_matches(bundle, ctx, room_category=None, price_key=None):
 	if price_key is not None and bundle["guest_types"] and price_key not in bundle["guest_types"]:
 		return False
 
-	# Early-bird: min hari sebelum departure date group date.
+	# Early-bird: min hari sebelum departure Travel Date.
 	if bundle["min_days"] > 0:
 		dep = ctx.get("departure_date")
 		if not dep:
