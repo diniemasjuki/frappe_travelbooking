@@ -3,7 +3,11 @@
 
 import frappe
 
-from travel_booking.api._helpers import has_on_behalf_role
+from travel_booking.api._helpers import (
+    get_customer_by_email,
+    get_session_email,
+    has_on_behalf_role,
+)
 
 
 def get_context(context):
@@ -33,14 +37,24 @@ def get_context(context):
     user = frappe.session.user
     if user and user != "Guest":
         # Customer role ATAU manager on-behalf (role dalam Travel Settings
-        # > On-Behalf Booking Roles) = akses portal. Tiada keduanya =
-        # "under review" — selari dengan guard_context()/_guard.py.
+        # > On-Behalf Booking Roles) ATAU rekod Customer dipautkan pada
+        # emel akaun ini = akses portal. Tiada ketiga-tiganya = "under
+        # review" — selari dengan guard_context()/_guard.py. Rekod Customer
+        # dikira supaya akaun customer sebenar yang tercipta tanpa role
+        # (cth dicipta manual di Desk) tidak terkunci di skrin ni.
         try:
-            if "Customer" in frappe.get_roles(user) or has_on_behalf_role(user):
+            has_customer_record = bool(
+                get_customer_by_email(get_session_email(user) or user)
+            )
+            if (
+                "Customer" in frappe.get_roles(user)
+                or has_on_behalf_role(user)
+                or has_customer_record
+            ):
                 frappe.local.flags.redirect_location = "/traveller/bookings"
                 raise frappe.Redirect
             else:
-                # Logged in but no Traveller role → under review
+                # Logged in but no Traveller role / Customer → under review
                 context.account_issue = True
                 context.page_data = {
                     "csrf_token": frappe.sessions.get_csrf_token()

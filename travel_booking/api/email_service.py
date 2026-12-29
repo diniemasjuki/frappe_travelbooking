@@ -8,6 +8,10 @@
 # yang bergantung pada stripe_checkout — elak import membulat/circular import).
 
 import frappe
+# Import eksplisit: frappe.utils.pdf BUKAN modul yang dimuat semasa boot —
+# tanpa import ni, worker yang baru restart gagal jana resit PDF
+# (AttributeError: module 'frappe.utils' has no attribute 'pdf').
+from frappe.utils.pdf import get_pdf
 
 from travel_booking.api.constants import PRINT_FORMAT_RECEIPT
 from travel_booking.api._helpers import get_customer_email, get_user_name_by_email
@@ -485,7 +489,7 @@ def _receipt_pdf(pe_name):
     full_html = ('<!DOCTYPE html><html><head><meta charset="utf-8">'
                  '<style>@page{margin:0}body{margin:0;padding:0}</style></head><body>'
                  + html + '</body></html>')
-    return frappe.utils.pdf.get_pdf(full_html)
+    return get_pdf(full_html)
 
 
 def _booking_trip_context(booking_name):

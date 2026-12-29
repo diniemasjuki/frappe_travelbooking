@@ -146,14 +146,27 @@ def check_session():
     # Profile photo (User.user_image) — dipakai oleh nav avatar dropdown.
     user_image = frappe.db.get_value("User", user_name, "user_image") or ""
 
+    # Rekod Customer dipautkan pada emel akaun ni — dibaca SEBELUM
+    # gatekeeper kerana ia turut menentukan kelayakan (lihat bawah).
+    customer_name = get_customer_by_email(user_email)
+
     # Gatekeeper: role "Customer" ATAU manager on-behalf (role yang
     # dikonfigurasi dalam Travel Settings > On-Behalf Booking Roles —
-    # mereka perlu akses portal untuk urus booking 3rd party).
-    # Tiada kedua-duanya = akaun "under review" (signup tanpa booking).
-    # Customer record bukan syarat utama lagi — role adalah satu-satunya pintu
-    # masuk. Sebelum ni, Customer jadi gatekeeper; sekarang role.
+    # mereka perlu akses portal untuk urus booking 3rd party) ATAU ada
+    # rekod Customer dipautkan pada emel akaun ini. Tiada ketiga-tiganya
+    # sahaja = akaun "under review" (signup tanpa booking).
+    #
+    # Rekod Customer sebagai kelayakan (selari _guard.guard_context):
+    # akaun customer sebenar boleh wujud tanpa role "Customer" (dicipta
+    # manual di Desk tanpa role) — sebelum ni check_session pulang
+    # "under_review" untuk customer yang ada booking & baki tertunggak,
+    # padahal magic link sudah mengenalinya sebagai customer.
     is_on_behalf_manager = has_on_behalf_role(user_name)
-    if "Customer" not in frappe.get_roles(user_name) and not is_on_behalf_manager:
+    if (
+        "Customer" not in frappe.get_roles(user_name)
+        and not is_on_behalf_manager
+        and not customer_name
+    ):
         return {
             "status":     "under_review",
             "logged_in":  True,
@@ -164,8 +177,6 @@ def check_session():
                 "Portal access is granted after your first booking."
             ),
         }
-
-    customer_name = get_customer_by_email(user_email)
 
     if not customer_name:
         # Ada role Customer (atau manager on-behalf) tapi tiada Customer
@@ -273,13 +284,34 @@ def send_magic_link_by_email(email: str):
 
     generic_msg = "If this email is registered, you will receive a login link."
 
-    user = frappe.db.get_value("User", {"email": email, "enabled": 1}, "name")
-    if not user:
+    # v17: resolvi docname User MELALUI FIELD email (autoname "hash").
+    user = get_user_name_by_email(email)
+    customer_name = get_customer_by_email(email)
+    is_customer = bool(customer_name)
+
+    # SELF-HEAL akaun portal: email milik Customer sebenar (ada rekod
+    # Customer) tapi tiada User — biasanya akaun yang gagal/terhapus selepas
+    # booking (kes sebenar 2026-12-29: 2 customer berbaki tidak dapat login
+    # langsung kerana User tidak wujud). Cipta akaun seperti dalam
+    # confirm_booking() (_ensure_portal_user: Website User + role Customer)
+    # supaya pautan login di bawah dapat dihantar. Selamat: pautan pergi ke
+    # emel itu sendiri — hanya pemilik emel boleh guna akaunnya.
+    if not user and is_customer:
+        try:
+            from travel_booking.api.booking_engine import _ensure_portal_user
+
+            _ensure_portal_user(email, customer_name)
+        except Exception:
+            frappe.log_error(frappe.get_traceback(), "Portal Magic-Link Account Self-Heal Failed")
+        user = get_user_name_by_email(email)
+
+    # Akaun dilumpuhkan (disabled) — tidak dihantar pautan dan tidak
+    # dicipta semula (elak akaun dilumpuhkan admin dipulihkan semula).
+    if not user or not frappe.db.get_value("User", user, "enabled"):
         return {"status": "ok", "message": generic_msg}
 
     # Sama macam forgot_password(): benarkan magic link kalau ada Customer
     # link ATAU ada role "Traveller" — jangan kunci staff/testing user.
-    is_customer  = bool(get_customer_by_email(email))
     is_customer_role = "Customer" in frappe.get_roles(user)
     if not is_customer and not is_customer_role:
         return {"status": "ok", "message": generic_msg}

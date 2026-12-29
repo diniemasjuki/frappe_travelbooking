@@ -2748,6 +2748,11 @@ def _delete_booking_linked_docs(booking: str) -> list:
 	for dt, lf in _BOOKING_DELETE_LINKED:
 		for dn in frappe.get_all(dt, filters={lf: booking}, pluck="name"):
 			d = frappe.get_doc(dt, dn)
+			# cancel() semak permission ATAS pengguna log masuk (tidak seperti
+			# delete_doc ignore_permissions di bawah) — Tour Operator (read
+			# sahaja pada Sales Order) akan dapat "No permission to cancel"
+			# dan padam booking gagal. Selari dengan delete: flag ignore.
+			d.flags.ignore_permissions = True
 			if d.docstatus == 1:
 				d.cancel()
 			frappe.delete_doc(dt, dn, ignore_permissions=True)
@@ -4979,6 +4984,9 @@ def create_booking_payment_link(booking: str = None,
 				"currency": currency,
 				"email_to": email,
 				"mute_email": 1,
+				# Wajib semasa submit (validate_payment_destination ERPNext
+				# dev 2026-12) — rujuk nota panjang create_payment_intent().
+				"payment_gateway": gateway_account.payment_gateway,
 			})
 			pr.insert(ignore_permissions=True)
 			pr.submit()

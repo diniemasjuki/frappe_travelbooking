@@ -170,6 +170,25 @@ def _get_all_stripe_settings():
     return out
 
 
+def _on_behalf_can_pay(sales_order: str) -> bool:
+    """Manager on-behalf (scope "All Bookings" / booking yang diurus, Access
+    Level "Full" — cth. Tour Manager) dibenarkan bayar SO booking yang
+    diurusnya — SELARI gate luar portal_payment.create_payment_request()
+    (rujuk _so_action_allowed). Tanpa ni semakan pemilikan ketat di
+    create_payment_intent() menolak manager yang dah lulus gate itu
+    (kes sebenar 2026-12-29: Tour Manager bayar SO addon customer dari
+    portal billing — "You do not have permission to make payments").
+    Dipanggil hanya bila customer session != customer SO. Kegagalan
+    resolusi konteks portal (Guest, tiada role) → False (kekal ditolak)."""
+    try:
+        from travel_booking.api.portal_booking import _portal_access, _so_action_allowed
+
+        _user, customer_name, managed = _portal_access(require_customer=False)
+    except Exception:
+        return False
+    return bool(_so_action_allowed(sales_order, customer_name, managed, "Full"))
+
+
 @frappe.whitelist()
 def create_payment_intent(sales_order: str, amount: float, source: str = "portal", booking_number: str = None, pr_amount: float = None, return_to: str = None):
     """Cipta Payment Request (rekod) + Stripe Payment Intent (bayaran sebenar).
@@ -213,7 +232,14 @@ def create_payment_intent(sales_order: str, amount: float, source: str = "portal
         # v17: session.user = docname User (hash) — resolvi email sebenar
         # sebelum cari Customer melalui Contact Email.
         session_customer = get_customer_by_email(get_session_email())
-        if session_customer and session_customer != so.customer:
+        # Pemilik SO → dibenarkan. Bukan pemilik → hanya manager on-behalf
+        # ber-tahap "Full" (selari gate create_payment_request) yang lalus;
+        # selain itu ditolak seperti sebelum ini.
+        if (
+            session_customer
+            and session_customer != so.customer
+            and not _on_behalf_can_pay(sales_order)
+        ):
             frappe.throw(
                 _("You do not have permission to make payments for this order."),
                 title="Permission Denied"
@@ -333,6 +359,17 @@ def create_payment_intent(sales_order: str, amount: float, source: str = "portal
     # grand_total guna pr_amount (dicap ke baki SO ni), BUKAN amount penuh —
     # kalau tidak validate_payment_request_amount() akan throw untuk booking
     # gabungan di mana amount penuh > baki SO tunggal ni.
+    #
+    # payment_gateway diisi SEMASA submit (ERPNext dev 2026-12 menambah
+    # PaymentRequest.validate_payment_destination(): Payment Request Inward
+    # yang disubmit WAJIB ada bank_account ATAU payment_gateway — tanpa itu
+    # setiap bayaran online gagal "Select the company Bank Account the
+    # customer pays into, or the Payment Gateway they pay through", seperti
+    # yang berlaku sejak update bench 2026-12-23). payment_account kekal
+    # KOSONG sehingga selepas submit (db_set di bawah): before_submit()
+    # ERPNext hanya jana URL gateway apabila KEDUA-DUANYA diisi — laluan
+    # rapuh yang sengaja kita elak (rujuk nota atas) — jadi nilai ni cukup
+    # untuk lulus pengesah tanpa mencetuskan apa-apa di Stripe.
     pr = frappe.get_doc({
         "doctype":                 "Payment Request",
         "payment_request_type":    "Inward",
@@ -353,6 +390,7 @@ def create_payment_intent(sales_order: str, amount: float, source: str = "portal
         "currency":                currency,
         "email_to":                email or "",
         "mute_email":              1,
+        "payment_gateway":         gateway_account.payment_gateway,
     })
     # PENTING: flag ni melangkau ref_doc.check_permission("read") dalam
     # PaymentRequest.validate() — ERPNext semak read atas Sales Order

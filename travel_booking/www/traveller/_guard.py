@@ -82,12 +82,30 @@ def guard_context(require_customer=True):
     # email sebenar untuk lookup berdasarkan emel di bawah.
     ctx["email"] = get_session_email(user) or user
 
+    # Rekod Customer milik email ni — dibaca SEBELUM gatekeeper kerana ia
+    # turut menentukan kelayakan (lihat bawah).
+    customer = get_customer_by_email(get_session_email(user) or user)
+
     # Gatekeeper: role "Customer" ATAU manager on-behalf (role yang
-    # dikonfigurasi dalam Travel Settings). Tiada kedua-duanya =
-    # "under review" (signup tanpa booking) → redirect ke login page,
-    # di mana index.py papar skrin "Account Under Review".
+    # dikonfigurasi dalam Travel Settings) ATAU ada rekod Customer yang
+    # dipautkan pada emel akaun ini. Tiada ketiga-tiganya = "under review"
+    # (signup tanpa booking) → redirect ke login page, di mana index.py
+    # papar skrin "Account Under Review".
+    #
+    # Rekod Customer sebagai kelayakan: akaun boleh wujud TANPA role
+    # "Customer" walaupun pemiliknya customer sebenar yang ada booking &
+    # baki tertunggak (cth akaun dicipta manual di Desk tanpa role) —
+    # sebelum ni portal mengunci mereka keluar sedangkan magic link
+    # (send_magic_link_by_email) sudah mengenalinya sebagai customer
+    # (kes sebenar 2026-12-29: customer berbaki RM 20,300 "Account Under
+    # Review"). Emel yang dipautkan ke Customer hanya dimiliki oleh
+    # customer itu sendiri — kepercayaan setara dengan magic link.
     is_on_behalf_manager = has_on_behalf_role(user)
-    if "Customer" not in frappe.get_roles(user) and not is_on_behalf_manager:
+    if (
+        "Customer" not in frappe.get_roles(user)
+        and not is_on_behalf_manager
+        and not customer
+    ):
         frappe.local.flags.redirect_location = "/traveller"
         raise frappe.Redirect
 
@@ -108,7 +126,6 @@ def guard_context(require_customer=True):
         ))
     )
 
-    customer = get_customer_by_email(get_session_email(user) or user)
     ctx["account_issue"] = False
     if customer:
         ctx["customer_name"] = customer

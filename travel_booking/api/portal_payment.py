@@ -3,6 +3,12 @@
 # ─────────────────────────────────────────────────────────────────────────
 
 import frappe
+# Import eksplisit: frappe.utils.pdf BUKAN modul yang dimuat semasa boot —
+# dalam worker yang baru restart, frappe.utils.pdf.get_pdf tanpa import ni
+# melempar AttributeError ("no attribute 'pdf'") dan muat turun resit/invois/
+# proforma portal gagal ("PDF generation failed") untuk permintaan pertama.
+from frappe.utils.pdf import get_pdf
+
 from travel_booking.api.portal_booking import (
     _booking_accessible,
     _get_customer,
@@ -889,7 +895,7 @@ def get_document_pdf(doctype: str, docname: str):
 <style>@page{margin:0}body{margin:0;padding:0}</style>
 </head><body>""" + html + """</body></html>""")
 
-            pdf_data = frappe.utils.pdf.get_pdf(full_html)
+            pdf_data = get_pdf(full_html)
 
             # Success - return PDF
             frappe.response.update({
