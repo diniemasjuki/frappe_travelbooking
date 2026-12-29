@@ -170,6 +170,36 @@ class VoucherAdminTestCase(IntegrationTestCase):
 				for r in out["rows"]), f"search '{term}' missed the row")
 			self.assertGreaterEqual(out["total"], 1)
 
+	def test_voucher_dashboard(self):
+		# Dengan satu baris penggunaan — KPI/TOP/recent membawanya.
+		frappe.get_doc({
+			"doctype": "Voucher Usage",
+			"voucher": self.voucher_name,
+			"customer": None,
+			"discount_amount": 8,
+		}).insert(ignore_permissions=True)
+		out = voucher_admin.get_voucher_dashboard()
+		self.assertIn("total", out)
+		self.assertIn("by_status", out)
+		self.assertGreaterEqual(out["total"], 1)
+		self.assertGreaterEqual(out["usage"]["uses"], 1)
+		self.assertGreaterEqual(out["usage"]["total_discount"], 8)
+		top = next((r for r in out["top_vouchers"]
+			if r["name"] == self.voucher_name), None)
+		self.assertIsNotNone(top)
+		self.assertGreaterEqual(top["uses"], 1)
+		self.assertTrue(any(r["voucher"] == self.voucher_name
+			for r in out["recent_usage"]))
+		# Struktur expiring — medan lengkap walaupun kosong/berisi.
+		for row in out["expiring"]:
+			self.assertIn("voucher_code", row)
+			self.assertIn("valid_until", row)
+
+	def test_voucher_dashboard_guest_rejected(self):
+		frappe.set_user("Guest")
+		with self.assertRaises(frappe.PermissionError):
+			voucher_admin.get_voucher_dashboard()
+
 	def test_manager_only_mutations(self):
 		# Tour Operator boleh BACA tapi bukan mutasi (cipta/status/padam) —
 		# corak gate medan struktur test_customer_admin.

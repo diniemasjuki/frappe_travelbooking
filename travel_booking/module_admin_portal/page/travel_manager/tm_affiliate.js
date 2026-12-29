@@ -26,6 +26,9 @@
 // — kongsi closure dengan fail seksyen lain. Backend: affiliate_admin
 // (gateway `aff` kongsi tm_shared) — get_affiliates / affiliate_info /
 // list_commissions / list_payouts / create_affiliate / payout_set_paid.
+// [Dis 2026] Doctype feature affiliate dimiliki modul 'Affiliate' app
+// ini sejak v79; app lama 'affiliate' telah dibuang. Laman tetap
+// feature-detect doctype Affiliate Profile untuk tapak tanpa feature.
 //
 // Susun atur = SENARAI RUJUKAN (tm_addon_booking.js).
 

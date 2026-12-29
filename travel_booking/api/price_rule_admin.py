@@ -368,3 +368,116 @@ def get_price_rule_usage(rule: str = "", search: str = "",
 			"customers": totals.customers,
 		},
 	}
+
+
+# ══════════════════════════════════════════════
+# DASHBOARD RINGKASAN — halaman Promotions Dashboard
+# ══════════════════════════════════════════════
+
+@frappe.whitelist()
+def get_price_rule_dashboard() -> dict:
+	"""Ringkasan price rule untuk Promotions Dashboard (Travel Manager >
+	Sales) — KPI (jumlah/status/booking ber-snapshot/pelanggan), TOP rule
+	ikut bilangan booking yang membawanya, rule aktif hampir tamat
+	(30 hari) dan aktiviti terkini. Sumber penggunaan = snapshot
+	Booking.applied_price_rules (di-parse di Python — JSON, tiada FK).
+	Bacaan sahaja — gate sama dengan direktori."""
+	_require_read()
+
+	agg = frappe.db.sql(
+		"SELECT is_active, COUNT(*) AS c FROM `tabTravel Price Rule` "
+		"GROUP BY is_active",
+		as_dict=True,
+	)
+	by_active = {1: 0, 0: 0}
+	for r in agg:
+		by_active[cint(r.is_active)] = r.c
+
+	# Snapshot promosi booking terkini (had 2000) — kira penggunaan per
+	# rule + pelanggan berbeza di Python.
+	snap_rows = frappe.db.sql(
+		"""
+		SELECT name, creation, customer, status, applied_price_rules
+		FROM `tabBooking`
+		WHERE applied_price_rules IS NOT NULL
+			AND applied_price_rules != ''
+		ORDER BY creation DESC
+		LIMIT 2000
+		""",
+		as_dict=True,
+	)
+	per_rule: dict = {}
+	customers: set = set()
+	recent = []
+	for row in snap_rows:
+		entries = _parse_rule_snapshot(row.applied_price_rules)
+		if row.customer:
+			customers.add(row.customer)
+		recent.append({
+			"booking": row.name,
+			"creation": row.creation,
+			"customer": row.customer,
+			"status": row.status,
+			"rules": entries[:3],
+			"rules_count": len(entries),
+		})
+		for e in entries:
+			agg_rule = per_rule.setdefault(e["rule"], {
+				"bookings": 0, "labels": set()})
+			agg_rule["bookings"] += 1
+			if e.get("label"):
+				agg_rule["labels"].add(e["label"])
+
+	# Lengkapkan TOP rule dengan maklumat doctype semasa (status dsb.).
+	top = []
+	rule_usage = sorted(per_rule.items(),
+		key=lambda kv: kv[1]["bookings"], reverse=True)[:5]
+	if rule_usage:
+		names = [kv[0] for kv in rule_usage]
+		docs = {d.name: d for d in frappe.db.get_all(
+			"Travel Price Rule",
+			filters={"name": ["in", names]},
+			fields=["name", "rule_name", "is_active", "discount_type",
+				"discount_percent", "valid_until"],
+		)}
+		for name, u in rule_usage:
+			d = docs.get(name) or {}
+			top.append({
+				"name": name,
+				"rule_name": d.get("rule_name"),
+				"is_active": d.get("is_active"),
+				"discount_type": d.get("discount_type"),
+				"discount_percent": d.get("discount_percent"),
+				"valid_until": d.get("valid_until"),
+				"bookings": u["bookings"],
+				"label": sorted(u["labels"])[0] if u["labels"] else None,
+			})
+
+	# Hampir tamat — Active & valid_until dalam 30 hari akan datang.
+	expiring = frappe.db.get_all(
+		"Travel Price Rule",
+		filters={
+			"is_active": 1,
+			"valid_until": [">=", frappe.utils.nowdate()],
+		},
+		fields=["name", "rule_name", "discount_type", "discount_percent",
+			"valid_until"],
+		order_by="valid_until asc",
+		limit=8,
+	)
+	expiring = [r for r in expiring if r.valid_until
+		and frappe.utils.getdate(r.valid_until)
+			<= frappe.utils.getdate(
+				frappe.utils.add_days(frappe.utils.nowdate(), 30))]
+
+	return {
+		"total": by_active[1] + by_active[0],
+		"by_active": {"active": by_active[1], "inactive": by_active[0]},
+		"usage": {
+			"bookings": len(snap_rows),
+			"customers": len(customers),
+		},
+		"top_rules": top,
+		"expiring": expiring,
+		"recent_usage": recent[:8],
+	}

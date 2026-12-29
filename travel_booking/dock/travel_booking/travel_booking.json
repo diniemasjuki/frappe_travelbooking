@@ -13,16 +13,24 @@
    "link_type": "Sidebar",
    "title": "Travel Booking"
   },
-  {
-   "added": 0,
-   "hidden": 0,
-   "icon": "luggage",
-   "link_type": "URL",
-   "title": "Resources",
-   "url": "/app/travel-resources"
-  }
+ {
+  "added": 0,
+  "hidden": 0,
+  "icon": "luggage",
+  "link_type": "URL",
+  "title": "Resources",
+  "url": "/app/travel-resources"
+ },
+ {
+  "added": 0,
+  "hidden": 0,
+  "icon": "biceps-flexed",
+  "link_to": "Affiliate Manager",
+  "link_type": "Sidebar",
+  "title": "Affiliate"
+ }
  ],
- "modified": "2026-12-19 06:03:18.002467",
+ "modified": "2026-12-29 08:40:00.000000",
  "modified_by": "Administrator",
  "mount_on": "",
  "name": "travel_booking",

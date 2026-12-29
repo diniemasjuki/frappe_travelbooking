@@ -221,6 +221,93 @@ def get_voucher_usage(voucher: str = "", search: str = "",
 
 
 # ══════════════════════════════════════════════
+# DASHBOARD RINGKASAN — halaman Promotions Dashboard
+# ══════════════════════════════════════════════
+
+@frappe.whitelist()
+def get_voucher_dashboard() -> dict:
+	"""Ringkasan voucher untuk Promotions Dashboard (Travel Manager >
+	Sales) — KPI (jumlah/status/penggunaan), TOP voucher ikut penggunaan
+	sebenar, voucher aktif hampir tamat (30 hari) dan aktiviti terkini.
+	Bacaan sahaja — gate sama dengan direktori."""
+	_require_read()
+
+	by_status = {
+		r.status: r.c
+		for r in frappe.db.sql(
+			"SELECT status, COUNT(*) AS c FROM `tabVoucher` GROUP BY status",
+			as_dict=True,
+		)
+	}
+	usage_agg = frappe.db.sql(
+		"""
+		SELECT COUNT(*) AS uses,
+			COALESCE(SUM(discount_amount), 0) AS total_discount,
+			COUNT(DISTINCT customer) AS customers
+		FROM `tabVoucher Usage`
+		""",
+		as_dict=True,
+	)[0]
+
+	# TOP voucher — penggunaan sebenar tertinggi (Voucher Usage).
+	top = frappe.db.sql(
+		"""
+		SELECT v.name, v.voucher_code, v.status, v.discount_type,
+			v.discount_value, v.currency, v.valid_until,
+			COUNT(u.name) AS uses
+		FROM `tabVoucher` v
+		LEFT JOIN `tabVoucher Usage` u ON u.voucher = v.name
+		GROUP BY v.name
+		ORDER BY uses DESC, v.modified DESC
+		LIMIT 5
+		""",
+		as_dict=True,
+	)
+
+	# Hampir tamat — Active & valid_until dalam 30 hari akan datang.
+	expiring = frappe.db.sql(
+		"""
+		SELECT name, voucher_code, discount_type, discount_value, currency,
+			valid_until
+		FROM `tabVoucher`
+		WHERE status = 'Active'
+			AND valid_until >= %(today)s
+			AND valid_until <= %(until)s
+		ORDER BY valid_until ASC
+		LIMIT 8
+		""",
+		{"today": frappe.utils.nowdate(),
+			"until": frappe.utils.add_days(frappe.utils.nowdate(), 30)},
+		as_dict=True,
+	)
+
+	recent = frappe.db.sql(
+		"""
+		SELECT u.name, u.creation, u.voucher, u.customer, u.booking,
+			u.discount_amount, c.customer_name AS customer_name
+		FROM `tabVoucher Usage` u
+		LEFT JOIN `tabCustomer` c ON c.name = u.customer
+		ORDER BY u.creation DESC
+		LIMIT 8
+		""",
+		as_dict=True,
+	)
+
+	return {
+		"total": sum(by_status.values()),
+		"by_status": {s: by_status.get(s, 0) for s in VOUCHER_STATUSES},
+		"usage": {
+			"uses": usage_agg.uses,
+			"customers": usage_agg.customers,
+			"total_discount": flt(usage_agg.total_discount),
+		},
+		"top_vouchers": top,
+		"expiring": expiring,
+		"recent_usage": recent,
+	}
+
+
+# ══════════════════════════════════════════════
 # TOGGLE STATUS
 # ══════════════════════════════════════════════
 

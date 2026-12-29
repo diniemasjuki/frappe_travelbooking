@@ -199,6 +199,9 @@
 //   tm_voucher.js         — [v14] Voucher: vouchers/list (senarai urus
 //                          + modal detail: usage history / toggle /
 //                          edit / delete) & vouchers/history[/<vch>]
+//   tm_promotions.js      — [v15] Promotions Dashboard (route
+//                          'promotions'): KPI + TOP promo + expiring +
+//                          aktiviti terkini utk voucher & price rule
 //   tm_price_rule.js      — [v15] Price Rule (konsep voucher):
 //                          price-rules/list (senarai urus + modal
 //                          detail: usage history / toggle / edit /
@@ -374,12 +377,35 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 					desc: 'Crew directory — slots stay in Travel Resources' },
 			] },
 			{ title: 'Sales', items: [
-			{ key: 'vouchers', route: 'vouchers/list', icon: '🏷️',
-				label: 'Voucher',
-				desc: 'Promo vouchers — create, usage history, validity, status toggle' },
-			{ key: 'price-rules', route: 'price-rules/list', icon: '💹',
-				label: 'Price Rules',
-				desc: 'Discount rules — create, usage history, priority, active toggle' },
+				// [v15] Promotions Dashboard — ringkasan voucher + price
+				// rule (KPI, TOP promo, hampir tamat, aktiviti terkini).
+				{ key: 'promotions', route: 'promotions', icon: '📊',
+					label: 'Promotions Dashboard',
+					desc: 'Voucher & price rule performance — usage, top promo, expiring soon' },
+				// [v15] Voucher & Price Rules — sub-menu (corak affiliates):
+				// senarai urus + sejarah penggunaan.
+				{ key: 'vouchers', icon: '🏷️',
+					label: 'Voucher',
+					desc: 'Promo vouchers — list, usage history',
+					children: [
+						{ key: 'vouchers-list', route: 'vouchers/list',
+							icon: '🏷️', label: 'Voucher List',
+							desc: 'Promo vouchers — create, modal detail, toggle, delete' },
+						{ key: 'vouchers-history', route: 'vouchers/history',
+							icon: '🧾', label: 'Voucher Usage History',
+							desc: 'Semua penggunaan voucher — carian & ringkasan' },
+					] },
+				{ key: 'price-rules', icon: '💹',
+					label: 'Price Rules',
+					desc: 'Discount rules — list, usage history',
+					children: [
+						{ key: 'price-rules-list', route: 'price-rules/list',
+							icon: '💹', label: 'Price Rule List',
+							desc: 'Price rules — create, modal detail, toggle, delete' },
+						{ key: 'price-rules-history', route: 'price-rules/history',
+							icon: '🧾', label: 'Price Rule Usage History',
+							desc: 'Booking yang membawa rule dalam snapshot promosi' },
+					] },
 				// [v80] SALES TEAM — jentera jualan sales person: kumpulan
 				// (Head of Sales, tier komisen), profil & prestasi sales person,
 				// dan ledger komisen mengikut Sales Order. Atribusi kekal
@@ -1044,35 +1070,58 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 					label: 'Crew',
 					load: () => load_crew_directory() },
 				// Sales
-				// [v14] Voucher dipecah: 'vouchers/list' (senarai urus,
-				// lalai) & 'vouchers/history[/<VOUCHER>]' (sejarah
-				// penggunaan — tapis satu voucher dari footer modal).
+				// [v15] Dashboard ringkasan voucher + price rule.
+				{ kw: 'promotions', group: 'Sales',
+					label: 'Promotions Dashboard',
+					load: () => load_promotions_dashboard() },
+				// [v14/v15] Voucher dipecah (sub-view + highlight sidebar
+				// tepat — corak AFF_SUB_VIEWS affiliates): 'vouchers/list'
+				// (lalai) & 'vouchers/history[/<VOUCHER>]'.
 				{ kw: 'vouchers', group: 'Sales',
 					label: 'Voucher',
 					load: () => {
 						const r = frappe.get_route() || [];
 						const iV = r.indexOf('vouchers');
-						const sub = r[iV + 1] || 'list';
-						if (sub === 'history') {
-							load_voucher_history(r[iV + 2] || null);
-						} else {
-							load_vouchers();
+						const sub = (r[iV + 1] || 'list').toLowerCase();
+						const seg = r[iV + 2] || null;
+						const SUB_VIEWS = {
+							list: { view: 'vouchers-list', load: load_vouchers },
+							history: { view: 'vouchers-history',
+								load: load_voucher_history },
+						};
+						const v = SUB_VIEWS[sub];
+						if (!v) {
+							frappe.set_route('travel-manager', 'vouchers', 'list');
+							return;
 						}
+						state.view = v.view;
+						render_nav();
+						if (v === SUB_VIEWS.history) v.load(seg);
+						else v.load();
 					} },
 				// [v15] Price Rule dipecah (konsep voucher): 'price-rules/list'
-				// (senarai urus, lalai) & 'price-rules/history[/<RULE>]'
-				// (sejarah penggunaan — tapis satu rule dari footer modal).
+				// (lalai) & 'price-rules/history[/<RULE>]'.
 				{ kw: 'price-rules', group: 'Sales',
 					label: 'Price Rules',
 					load: () => {
 						const r = frappe.get_route() || [];
 						const iP = r.indexOf('price-rules');
-						const sub = r[iP + 1] || 'list';
-						if (sub === 'history') {
-							load_price_rule_history(r[iP + 2] || null);
-						} else {
-							load_price_rules();
+						const sub = (r[iP + 1] || 'list').toLowerCase();
+						const seg = r[iP + 2] || null;
+						const SUB_VIEWS = {
+							list: { view: 'price-rules-list', load: load_price_rules },
+							history: { view: 'price-rules-history',
+								load: load_price_rule_history },
+						};
+						const v = SUB_VIEWS[sub];
+						if (!v) {
+							frappe.set_route('travel-manager', 'price-rules', 'list');
+							return;
 						}
+						state.view = v.view;
+						render_nav();
+						if (v === SUB_VIEWS.history) v.load(seg);
+						else v.load();
 					} },
 				// [Dec 2026] Affiliate dipecah 3 direktori (corak vouchers):
 				// 'affiliates/list' (lalai — senarai + tambah),
@@ -1234,6 +1283,7 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_crew.js" %}
 		// Sales
 		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_voucher.js" %}
+		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_promotions.js" %}
 		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_price_rule.js" %}
 		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_affiliate.js" %}
 		// [v80] Sales Team — Sales Groups / Sales Persons / Commission Ledger

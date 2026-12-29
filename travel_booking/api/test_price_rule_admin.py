@@ -186,6 +186,30 @@ class PriceRuleAdminTestCase(IntegrationTestCase):
 		self.assertGreaterEqual(out["total"], 1)
 		self.assertTrue(all("rules_applied" in r for r in out["rows"]))
 
+	def test_price_rule_dashboard(self):
+		# Dengan satu booking ber-snapshot — usage/top/recent membawanya.
+		self._make_booking_with_snapshot(self.rule_name, value=5)
+		out = price_rule_admin.get_price_rule_dashboard()
+		self.assertIn("total", out)
+		self.assertIn("by_active", out)
+		self.assertGreaterEqual(out["total"], 1)
+		self.assertGreaterEqual(out["usage"]["bookings"], 1)
+		top = next((r for r in out["top_rules"]
+			if r["name"] == self.rule_name), None)
+		self.assertIsNotNone(top)
+		self.assertGreaterEqual(top["bookings"], 1)
+		self.assertEqual(top["discount_percent"], 5)
+		self.assertTrue(any(
+			self.rule_name in [e.get("rule") for e in (r.get("rules") or [])]
+			for r in out["recent_usage"]))
+		for row in out["expiring"]:
+			self.assertIn("valid_until", row)
+
+	def test_price_rule_dashboard_guest_rejected(self):
+		frappe.set_user("Guest")
+		with self.assertRaises(frappe.PermissionError):
+			price_rule_admin.get_price_rule_dashboard()
+
 	def test_manager_only_mutations(self):
 		# Tour Operator boleh BACA tapi bukan mutasi (cipta/toggle/padam).
 		if not frappe.db.exists("Role", "Tour Operator"):

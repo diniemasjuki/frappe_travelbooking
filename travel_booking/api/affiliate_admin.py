@@ -16,9 +16,9 @@
 #     Manager) — cipta affiliate & tanda payout paid dalam halaman;
 #     status komisen kekal auto-sync doc_events SO/SI/PE (tiada suntingan
 #     manual dari halaman).
-#   • Feature-detect app 'affiliate' (corak addon_manager membaca
-#     Affiliate Settings): bila app tiada, direktori tetap berfungsi
-#     atas Sales Partner sahaja (kolom profil kosong).
+#   • Feature-detect doctype ( Affiliate Profile wujud?) — app lama
+#     'affiliate' telah dibuang (persaraan Dis 2026) selepas pemilikan
+#     modul alih ke app ini pada v79; direktori tetap berfungsi penuh.
 #   • Agregat komisen SEKALI panggilan (GROUP BY) — bukan N+1.
 
 import frappe
@@ -44,7 +44,12 @@ def _require_write():
 
 
 def _affiliate_app_installed() -> bool:
-	return "affiliate" in frappe.get_installed_apps()
+	"""Feature-detect kehadiran doctype feature affiliate — BUKAN kehadiran
+	app lama 'affiliate'. Doctype telah dimiliki modul 'Affiliate' app ini
+	sejak v79; app lama telah dibuang (persaraan Dis 2026), jadi
+	get_installed_apps() tidak lagi petunjuk yang sah. Kehadiran doctype
+	juga kekal betul walau pemilikan modul berubah pada masa hadapan."""
+	return bool(frappe.db.exists("DocType", "Affiliate Profile"))
 
 
 # ══════════════════════════════════════════════
@@ -58,9 +63,8 @@ def get_affiliates(search: str = "", status: str = "", limit: int = 500) -> dict
 	tmDataTable).
 
 	Asas = Sales Partner (ERPNext — sumber attribution Booking.affiliate
-	dan kod referral); profil Affiliate Profile disertakan bila wujud
-	(app 'affiliate' terpasang). Agregat komisen per affiliate SEKALI
-	panggilan (GROUP BY).
+	dan kod referral); profil Affiliate Profile disertakan bila doctype
+	wujud. Agregat komisen per affiliate SEKALI panggilan (GROUP BY).
 	"""
 	_require_read()
 	limit = max(1, min(cint(limit) or 500, 1000))
