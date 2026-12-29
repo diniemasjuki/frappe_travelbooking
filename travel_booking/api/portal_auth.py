@@ -3,7 +3,12 @@
 # ─────────────────────────────────────────────
 
 import frappe
-from travel_booking.api._helpers import get_customer_by_email, has_on_behalf_role
+from travel_booking.api._helpers import (
+    get_customer_by_email,
+    get_session_email,
+    get_user_name_by_email,
+    has_on_behalf_role,
+)
 
 
 @frappe.whitelist(allow_guest=True)
@@ -130,12 +135,16 @@ def check_session():
     """
     frappe.flags.ignore_permissions = True
 
-    user_email = frappe.session.user
-    if not user_email or user_email == "Guest":
+    user_name = frappe.session.user
+    if not user_name or user_name == "Guest":
         return {"status": "guest", "logged_in": False}
 
+    # v17: session.user ialah docname User (autoname hash) — resolvi
+    # alamat email sebenar untuk semua lookup berdasarkan emel di bawah.
+    user_email = get_session_email(user_name) or user_name
+
     # Profile photo (User.user_image) — dipakai oleh nav avatar dropdown.
-    user_image = frappe.db.get_value("User", user_email, "user_image") or ""
+    user_image = frappe.db.get_value("User", user_name, "user_image") or ""
 
     # Gatekeeper: role "Customer" ATAU manager on-behalf (role yang
     # dikonfigurasi dalam Travel Settings > On-Behalf Booking Roles —
@@ -143,8 +152,8 @@ def check_session():
     # Tiada kedua-duanya = akaun "under review" (signup tanpa booking).
     # Customer record bukan syarat utama lagi — role adalah satu-satunya pintu
     # masuk. Sebelum ni, Customer jadi gatekeeper; sekarang role.
-    is_on_behalf_manager = has_on_behalf_role(user_email)
-    if "Customer" not in frappe.get_roles(user_email) and not is_on_behalf_manager:
+    is_on_behalf_manager = has_on_behalf_role(user_name)
+    if "Customer" not in frappe.get_roles(user_name) and not is_on_behalf_manager:
         return {
             "status":     "under_review",
             "logged_in":  True,
@@ -164,7 +173,7 @@ def check_session():
         # diri sendiri). Dashboard kosong — bukan redirect ke login, sebab
         # session mereka sah. Manager on-behalf tetap nampak menu "Bookings
         # on Behalf" (data dihidangkan oleh endpoint berasingan).
-        full_name = frappe.db.get_value("User", user_email, "full_name") or user_email
+        full_name = frappe.db.get_value("User", user_name, "full_name") or user_email
         return {
             "status":        "ok",
             "logged_in":     True,
@@ -382,7 +391,15 @@ def login_via_portal_key(key: str):
 
     # Sahkan User masih enabled SEBELUM login — elak login_as() silently
     # cipta session untuk User yang baru dilumpuhkan admin di Desk.
-    if not frappe.db.get_value("User", email, "enabled", cache=True):
+    #
+    # FRAPPE v17 FIX (isu customer imazni@gmail.com, 2026-12-28): resolvi
+    # docname User MELALUI FIELD email — autoname User kini "hash", jadi
+    # lookup lama get_value("User", email) (by docname) MISS untuk akaun
+    # baru dan menyalakan halaman 403 "Account Disabled" PALSU walaupun
+    # akaun sebenarnya enabled=1. login_as() juga mesti terima docname,
+    # bukan email (session.user = docname).
+    user_name = get_user_name_by_email(email)
+    if not user_name or not frappe.db.get_value("User", user_name, "enabled", cache=True):
         frappe.respond_as_web_page(
             "Account Disabled",
             "Your account has been disabled. Please contact support.",
@@ -391,23 +408,28 @@ def login_via_portal_key(key: str):
         )
         return
 
-    frappe.local.login_manager.login_as(email)
+    frappe.local.login_manager.login_as(user_name)
 
     # Rekod audit trail — login_as() polos TIDAK rekod last_login/IP,
     # jadi admin tidak nampak bila/how customer masuk. Kita lengkapkan
     # secara manual (pattern sama dengan frappe.login_manager.post_login,
     # tanpa percubaan brute-force tracking yang tak relevan untuk magic
-    # link yang sudah verified via email ownership).
-    _record_login_audit(email)
+    # link yang sudah verified via email ownership). Terima docname
+    # (user_name) — get_doc("User", email) lama pecah untuk akaun v17.
+    _record_login_audit(user_name)
 
     frappe.local.response["type"]     = "redirect"
     # Multi-page portal: magic link login terus ke My Bookings (/traveller/bookings).
     frappe.local.response["location"] = "/traveller/bookings"
 
 
-def _record_login_audit(email: str):
+def _record_login_audit(user_name: str):
     """Rekod info login standard supaya magic-link login nampak dalam
     User history dan Active Sessions (login_as() polos skip semua ni).
+
+    Terima DOCNAME User (bukan email) — pada akaun v17 docname = hash,
+    jadi get_doc("User", email) akan DoesNotExist. Caller resolvi dulu
+    melalui get_user_name_by_email().
 
     Kita TIDAK boleh pakai login_manager.post_login() penuh sebab ia
     expect full credential flow (termasuk check_consecutive_failed).
@@ -415,7 +437,7 @@ def _record_login_audit(email: str):
     Frappe rekod untuk login normal.
     """
     try:
-        user_doc = frappe.get_doc("User", email)
+        user_doc = frappe.get_doc("User", user_name)
         login_time = frappe.utils.now()
 
         # last_login + last_active — sama field yang Frappe update untuk
@@ -430,7 +452,7 @@ def _record_login_audit(email: str):
     except Exception as e:
         # Audit recording tak boleh gagalkan login — log sahaja.
         frappe.log_error(
-            "Magic-link audit record failed for {0}: {1}".format(email, str(e)),
+            "Magic-link audit record failed for {0}: {1}".format(user_name, str(e)),
             "Portal Login Audit"
         )
 

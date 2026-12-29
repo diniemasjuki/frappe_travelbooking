@@ -10,7 +10,7 @@
 import frappe
 
 from travel_booking.api.constants import PRINT_FORMAT_RECEIPT
-from travel_booking.api._helpers import get_customer_email
+from travel_booking.api._helpers import get_customer_email, get_user_name_by_email
 from travel_booking.api.pricing import fmt_currency
 from travel_booking.api.so_helpers import (
     _get_all_booking_sales_orders,
@@ -73,7 +73,11 @@ def _generate_set_password_url(email):
     Tiada mode= dalam URL supaya set-password.html papar mod "first" (default).
     """
     reset_key = frappe.generate_hash(length=32)
-    frappe.db.set_value("User", email, "reset_password_key", reset_key)
+    # v17: set_value mesti guna DOCNAME User — resolvi melalui field email
+    # (docname kini hash; set_value pada docname=email lama senyap TIDAK
+    # menulis apa-apa → pautan set-password mati untuk akaun baru).
+    user_name = get_user_name_by_email(email)
+    frappe.db.set_value("User", user_name or email, "reset_password_key", reset_key)
     site_url = get_site_url()
     return site_url + "/set-password?key=" + reset_key + "&email=" + email
 

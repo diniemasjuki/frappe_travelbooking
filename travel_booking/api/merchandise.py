@@ -537,8 +537,14 @@ def create_merch_order(lines, billing=None, payment_method="Online Payment",
 def _customer_for_session_user():
 	"""Customer ERPNext untuk portal user semasa — melalui Contact link
 	(coration _ensure_contact_customer_link app)."""
+	# v17: session.user = docname User (hash, bukan email) — resolvi
+	# alamat email sebenar sebelum cari Contact.email_id.
+	from travel_booking.api._helpers import get_session_email
+	session_email = get_session_email()
+	if not session_email:
+		return None
 	contact = frappe.db.get_value(
-		"Contact", {"email_id": frappe.session.user}, "name")
+		"Contact", {"email_id": session_email}, "name")
 	if not contact:
 		return None
 	dl = frappe.db.get_value(

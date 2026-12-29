@@ -14,7 +14,12 @@
 
 import frappe
 
-from travel_booking.api._helpers import get_company_currency, get_customer_by_email, get_customer_phone
+from travel_booking.api._helpers import (
+    get_company_currency,
+    get_customer_by_email,
+    get_customer_phone,
+    get_session_email,
+)
 from travel_booking.api.portal_booking import _get_customer
 
 
@@ -40,7 +45,9 @@ def get_profile():
     frappe.flags.ignore_permissions = True
     customer_name = _get_customer()
 
-    email = frappe.session.user
+    # v17: session.user = docname User (hash) — resolvi alamat email
+    # sebenar untuk paparan profil.
+    email = get_session_email() or frappe.session.user
     customer_label = frappe.db.get_value("Customer", customer_name, "customer_name") or customer_name
 
     return {
@@ -127,8 +134,8 @@ def change_password(old_password: str, new_password: str):
     new_password secara automatik). Bukan reset-key flow (tu untuk
     forgot_password — rujuk portal_auth.set_password).
     """
-    user_email = frappe.session.user
-    if not user_email or user_email == "Guest":
+    user_name = frappe.session.user
+    if not user_name or user_name == "Guest":
         frappe.throw("Please log in to continue.", frappe.AuthenticationError)
 
     new_password = new_password or ""
@@ -140,13 +147,17 @@ def change_password(old_password: str, new_password: str):
 
     # Verify password semasa — GAGAL = tolak terus (elak orang yang jumpa
     # session terbuka tukar password tanpa milik akaun).
+    # v17: check_password() core resolvi kelayakan MELALUI FIELD email
+    # (User.find_by_credentials) — hantar alamat email sebenar, bukan
+    # docname hash; get_doc pula guna docname.
+    user_email = get_session_email(user_name) or user_name
     from frappe.auth import check_password
     try:
         check_password(user_email, old_password)
     except Exception:
         frappe.throw("Your current password is incorrect. Please try again.")
 
-    user = frappe.get_doc("User", user_email)
+    user = frappe.get_doc("User", user_name)
     user.new_password = new_password
     user.flags.ignore_permissions = True
     user.flags.ignore_password_policy = False  # policy standard Frappe DIENFORCE
@@ -175,7 +186,7 @@ def request_data_action(action: str, details: str = ""):
     if action not in ("correction", "deletion"):
         frappe.throw("Invalid request type.")
 
-    email = frappe.session.user
+    email = get_session_email() or frappe.session.user
     label = "Data CORRECTION" if action == "correction" else "Data DELETION"
 
     todo = frappe.get_doc({

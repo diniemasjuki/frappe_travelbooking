@@ -13,6 +13,7 @@ from travel_booking.api._helpers import (
     get_customer_by_email,
     get_customer_phone,
     get_own_affiliate_code,
+    get_session_email,
     resolve_booking_actor,
 )
 from travel_booking.api.constants import get_max_cabins
@@ -93,7 +94,7 @@ def _get_session_profile():
     full_name = (user_vals.full_name or "").strip() if user_vals else ""
 
     phone = ""
-    customer = get_customer_by_email(user)
+    customer = get_customer_by_email(get_session_email(user) or user)
     if customer:
         phone = get_customer_phone(customer) or ""
     if not phone:
@@ -158,8 +159,11 @@ def get_context(context):
     # Email user semasa (untuk auto-verified email di wizard) — dikira
     # server-side supaya client TIDAK perlu panggil frappe.auth.get_logged_user
     # (endpoint tu tidak allow_guest — Guest dapat 403 di console).
+    # v17: session.user = docname User (hash) — resolvi alamat email
+    # sebenar, kalau tidak wizard prefill "up5mao5r5m" sebagai email.
     context.current_user = (
-        frappe.session.user if frappe.session.user != "Guest" else ""
+        (get_session_email() or frappe.session.user)
+        if frappe.session.user != "Guest" else ""
     )
 
     # Prefill Step 2 (nama penuh + telefon) untuk session user yang sudah

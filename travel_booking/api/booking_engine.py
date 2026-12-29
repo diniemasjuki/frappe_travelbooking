@@ -22,6 +22,7 @@ from travel_booking.api._helpers import (
     get_customer_by_email,
     get_company_currency,
     get_own_affiliate_code,
+    get_user_name_by_email,
     resolve_booking_actor,
     standardize_phone_to_hyphen,
     _as_bool,
@@ -238,7 +239,11 @@ def confirm_booking(trip_group_date: str, selections: str, billing: str,
     # (bukan "email belum disahkan" yang mengelirukan — seolah-olah
     # customer tak pernah verify langsung, padahal verify, cuma tamat).
     is_verified       = frappe.cache().get_value("booking_email_verified_" + email)
-    has_portal_user   = bool(frappe.db.exists("User", email))
+    # v17: resolvi User MELALUI FIELD email (docname kini hash — bukan
+    # email). exists("User", email) lama miss untuk akaun baru → customer
+    # return dipaksa OTP semula & _ensure_portal_user cuba insert
+    # duplikat (unique email → confirm_booking gagal).
+    has_portal_user   = bool(get_user_name_by_email(email))
     existing_customer = get_customer_by_email(email)
 
     # ── BOOKING ON BEHALF (fasa 1 — modul booking-channel) ──────────────
@@ -1808,10 +1813,16 @@ def _ensure_portal_user(email, customer_name):
     email = (email or "").strip().lower()
     if not email:
         return False
-    if frappe.db.exists("User", email):
+    # v17: cari User MELALUI FIELD email — docname kini hash (autoname
+    # "hash"), jadi exists("User", email) lama miss walaupun akaun wujud
+    # → insert kedua langgar unique constraint email → confirm_booking
+    # 500 untuk customer repeat. Resolvi docname dahulu, get_doc guna
+    # docname tersebut.
+    user_name = get_user_name_by_email(email)
+    if user_name:
         # User dah wujud (cth signup via portal tanpa booking). Pastikan
         # role Customer ada sekarang sebab user sedang buat booking.
-        user_doc = frappe.get_doc("User", email)
+        user_doc = frappe.get_doc("User", user_name)
         current_roles = [r.role for r in user_doc.roles]
         if "Customer" not in current_roles:
             user_doc.append("roles", {"role": "Customer"})

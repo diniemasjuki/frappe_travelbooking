@@ -14,6 +14,7 @@ import frappe.sessions
 
 from travel_booking.api._helpers import (
     get_customer_by_email,
+    get_session_email,
     has_all_bookings_scope,
     has_on_behalf_role,
 )
@@ -77,7 +78,9 @@ def guard_context(require_customer=True):
         frappe.local.flags.redirect_location = "/traveller"
         raise frappe.Redirect
 
-    ctx["email"] = user
+    # v17: session.user = docname User (hash) — papar & resolvi alamat
+    # email sebenar untuk lookup berdasarkan emel di bawah.
+    ctx["email"] = get_session_email(user) or user
 
     # Gatekeeper: role "Customer" ATAU manager on-behalf (role yang
     # dikonfigurasi dalam Travel Settings). Tiada kedua-duanya =
@@ -105,7 +108,7 @@ def guard_context(require_customer=True):
         ))
     )
 
-    customer = get_customer_by_email(user)
+    customer = get_customer_by_email(get_session_email(user) or user)
     ctx["account_issue"] = False
     if customer:
         ctx["customer_name"] = customer

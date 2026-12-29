@@ -209,8 +209,10 @@ def create_payment_intent(sales_order: str, amount: float, source: str = "portal
     # sedia ada).
     # ══════════════════════════════════════════════
     if source != "wizard":
-        from travel_booking.api._helpers import get_customer_by_email
-        session_customer = get_customer_by_email(frappe.session.user)
+        from travel_booking.api._helpers import get_customer_by_email, get_session_email
+        # v17: session.user = docname User (hash) — resolvi email sebenar
+        # sebelum cari Customer melalui Contact Email.
+        session_customer = get_customer_by_email(get_session_email())
         if session_customer and session_customer != so.customer:
             frappe.throw(
                 _("You do not have permission to make payments for this order."),
@@ -1016,9 +1018,11 @@ def get_payment_result(payment_intent: str):
     # kita verify pemilikan via SO.custom_booking -> Booking.customer.
     # Ini elak pengguna yang authenticated "menyiasat" pembayaran customer
     # lain walaupun mereka tak patut nampak.
-    user_email = frappe.session.user
-    if user_email and user_email != "Guest" and so_name:
-        from travel_booking.api._helpers import get_customer_by_email
+    user_name = frappe.session.user
+    if user_name and user_name != "Guest" and so_name:
+        from travel_booking.api._helpers import get_customer_by_email, get_session_email
+        # v17: resolvi email sebenar (session.user = docname hash).
+        user_email = get_session_email(user_name) or user_name
         owner_customer = get_customer_by_email(user_email)
         so_customer = frappe.db.get_value("Sales Order", so_name, "customer") if frappe.db.exists("Sales Order", so_name) else None
         if owner_customer and so_customer and so_customer != owner_customer:

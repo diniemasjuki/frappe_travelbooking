@@ -6,6 +6,7 @@ import re
 import frappe
 from travel_booking.api._helpers import (
     get_customer_by_email,
+    get_session_email,
     get_user_b2b_partner,
     has_all_bookings_scope,
     has_on_behalf_role,
@@ -56,7 +57,9 @@ def _get_customer():
     if not user_email or user_email == "Guest":
         frappe.throw("Please log in to continue.", frappe.AuthenticationError)
 
-    customer_name = get_customer_by_email(user_email)
+    # v17: session.user = docname User (hash) — resolvi alamat email
+    # sebenar sebelum cari Customer melalui Contact Email.
+    customer_name = get_customer_by_email(get_session_email(user_email) or user_email)
     if not customer_name:
         # Boleh jadi: (a) staff Traveller (sah, tiada Customer), atau
         # (b) customer sebenar yang Contact-nya putus (bug data). Mesej
@@ -132,7 +135,9 @@ def _portal_access(require_customer=True):
     if not user or user == "Guest":
         frappe.throw("Please log in to continue.", frappe.AuthenticationError)
 
-    customer_name = get_customer_by_email(user)
+    # v17: resolvi email sebenar untuk lookup Customer (session.user
+    # kini docname hash). `user` kekal docname untuk booked_by/roles.
+    customer_name = get_customer_by_email(get_session_email(user) or user)
 
     # Scope "All Bookings" (dari Travel Settings — bukan lagi role
     # hardcoded) — diletakkan SEBELUM semakan require_customer: pengurus

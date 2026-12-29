@@ -33,6 +33,42 @@ def standardize_phone_to_hyphen(phone):
     return p
 
 
+def get_user_name_by_email(email):
+    """Resolve docname User (field `name`) dari alamat email — MELALUI
+    field `email`, bukan docname. FRAPPE v17: autoname doctype User kini
+    "hash" (merge 2266304, 2026-12-22) — User.name TIDAK lagi = email
+    untuk akaun baru (cth name="up5mao5r5m", email="imazni@gmail.com"),
+    jadi lookup lama `get_value("User", email)` yang rasa docname=email
+    akan MISS dan menyalakan false positive (403 "Account Disabled" pada
+    magic link, duplikat insert pada confirm_booking, dsb.). Berfungsi
+    juga untuk akaun lama (docname=email) kerana field email tetap
+    berisi alamat yang sama. Satu sumber kebenaran resolusi User.
+    """
+    if not email:
+        return None
+    return frappe.db.get_value(
+        "User", {"email": (email or "").strip().lower()}, "name")
+
+
+def get_session_email(user=None):
+    """Alamat email SEBENAR untuk session user semasa (atau user diberi).
+
+    frappe.session.user ialah DOCNAME User — pada akaun v17 (autoname
+    hash) ia BUKAN email. Semua kod portal yang guna session.user
+    sebagai ALAMAT EMAIL (get_customer_by_email, Contact.email_id,
+    prefill wizard, dsb.) mesti resolvi melalui helper ni dulu, kalau
+    tidak customer baru nampak data kosong / error selepas login.
+    Akaun lama (docname = email) dipulangkan terus tanpa query tambahan;
+    Guest / kosong pulangkan None.
+    """
+    u = user or frappe.session.user
+    if not u or u == "Guest":
+        return None
+    if "@" in u:
+        return u
+    return frappe.db.get_value("User", u, "email")
+
+
 def get_customer_by_email(email):
     """Cari nama Customer (docname) dari alamat email, melalui
     Contact Email -> Contact -> Dynamic Link (link_doctype='Customer').

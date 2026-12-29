@@ -9,7 +9,11 @@ import secrets  # SECURITY: guna secrets, bukan random (CSPRNG)
 import string
 import hmac
 
-from travel_booking.api._helpers import get_customer_by_email, get_customer_phone
+from travel_booking.api._helpers import (
+    get_customer_by_email,
+    get_customer_phone,
+    get_user_name_by_email,
+)
 
 
 # ══════════════════════════════════════════════
@@ -57,16 +61,19 @@ def send_otp(email: str):
     frappe.cache().set_value(ip_rate_key, str(int(ip_count or 0) + 1), expires_in_sec=60)
 
     # PENTING: check kewujudan "User" (akaun portal login), BUKAN
-    # "Customer" (rekod pelanggan ERPNext). Docname User = alamat email
-    # (rujuk _ensure_portal_user() di booking_engine.py, yang cipta User
-    # dengan docname = email semasa booking pertama). User wujud = signal
+    # "Customer" (rekod pelanggan ERPNext). User wujud = signal
     # yang LEBIH TEPAT untuk "orang ni dah pernah verify emel & ada akses
     # portal" berbanding sekadar Customer wujud — sebab Customer BOLEH
     # dicipta tanpa emel pernah disahkan langsung (cth admin cipta
     # Customer terus di Desk, atau import data pukal) — kes tu Customer
     # wujud tapi orang tu tak pernah verify email ni sendiri, jadi tak
     # patut skip OTP.
-    if frappe.db.exists("User", email):
+    #
+    # v17 FIX: resolvi MELALUI FIELD email (get_user_name_by_email) —
+    # docname User kini hash (autoname "hash"), jadi exists("User", email)
+    # lama miss untuk akaun baru → OTP dipaksa atas customer sedia ada dan
+    # confirm_booking kemudian cuba insert User duplikat (unique email).
+    if get_user_name_by_email(email):
         # SECURITY FIX (v2): Jangan bocorkan PII (nama, telefon)
         # Return generic message — elak user enumeration
         return {
