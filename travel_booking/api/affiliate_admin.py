@@ -602,20 +602,20 @@ def create_affiliate(values: dict) -> dict:
 	if frappe.db.exists("Affiliate Profile", {"email_id": email}):
 		frappe.throw(_("An Affiliate Profile with this email already exists."))
 
+	# Role 'Affiliate' dihantar SEJAK INSERT — insert User tanpa role
+	# mencetus msgprint "user has no roles enabled" pada respons HTTP
+	# (kelihatan seperti ralat pada dialog walaupun penciptaan berjaya).
 	user = frappe.get_doc({
 		"doctype": "User",
 		"email": email,
 		"first_name": first_name or last_name,
 		"last_name": last_name,
 		"send_welcome_email": 0,
+		"roles": [{"role": "Affiliate"}],
 	})
 	user.insert(ignore_permissions=True)
 
 	try:
-		if "Affiliate" not in {r.role for r in user.roles}:
-			user.append("roles", {"role": "Affiliate"})
-			user.save(ignore_permissions=True)
-
 		profile = frappe.get_doc({
 			"doctype": "Affiliate Profile",
 			"user": user.name,
