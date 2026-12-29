@@ -48,7 +48,7 @@
 				webFmtLoad(),
 			]);
 			if (!data) {
-				$body.html('<p class="text-muted small p-4">Travel date/trip tidak dijumpai.</p>');
+				$body.html('<p class="text-muted small p-4">Travel date/trip not found.</p>');
 				return;
 			}
 			const info = (core?.trips || []).find((t) => t.name === trip);
@@ -153,7 +153,7 @@
 							tripInfoCardHtml(info || { is_a_cruise_trip: 0 }, trip));
 					}
 					frappe.show_alert({
-						message: `${WS_CARD_LABEL[key] || 'Kandungan'} website disimpan`,
+						message: `${WS_CARD_LABEL[key] || 'Content'} website saved`,
 						indicator: 'green',
 					});
 				} catch (e) { /* frappe already shows it */ }
@@ -176,12 +176,12 @@
 					<div class="tm-faq-item${open ? ' tm-faq-item-open' : ''}" data-faq-i="${i}">
 						<div class="d-flex align-items-start gap-2">
 							<a class="tm-faq-q pointer flex-fill" role="button"
-								title="Klik untuk papar/sorok jawapan"><span
-								class="tm-faq-caret">${open ? '▾' : '▸'}</span>${esc(r.question || '(kosong)')}</a>
+								title="Click to show/hide answer"><span
+								class="tm-faq-caret">${open ? '▾' : '▸'}</span>${esc(r.question || '(empty)')}</a>
 							<button class="btn btn-xs btn-default tm-faq-edit" data-faq-i="${i}"
-								title="Sunting FAQ ini (modal)">✏️</button>
+								title="Edit this FAQ (modal)">✏️</button>
 							<button class="btn btn-xs btn-danger tm-ws-row-del" data-tbl="faqs"
-								data-i="${i}" title="Buang FAQ ini">✕</button>
+								data-i="${i}" title="Remove this FAQ">✕</button>
 						</div>
 						<div class="tm-faq-ans-body" style="display:${open ? 'block' : 'none'}">${r.answer || ''}</div>
 					</div>`;
@@ -194,11 +194,11 @@
 				$mount.html(list.length
 					? list.map(faqItemHtml).join('')
 					: `<p class="text-muted small my-2">${ql
-						? 'Tiada padanan carian.'
-						: 'Tiada FAQ — klik "＋ FAQ Baharu" atau "📋 Dari Template".'}</p>`);
+						? 'No matching results.'
+						: 'No FAQ — click "＋ New FAQ" or "📋 From Template".'}</p>`);
 				$body.find('#tm-ws-faq-count').text(list.length === web.faqs.length
-					? `${web.faqs.length} soalan`
-					: `${list.length} / ${web.faqs.length} soalan`);
+					? `${web.faqs.length} questions`
+					: `${list.length} / ${web.faqs.length} questions`);
 				// Binding TERUS pada item baharu (idiom halaman — semua butang
 				// lain juga binding terus selepas render; delegasi $body tak
 				// sempoi untuk kad ni). faqOpen kekalkan status terbuka
@@ -224,15 +224,15 @@
 			};
 			const faqDialog = (row, onSave) => {
 				const d = new frappe.ui.Dialog({
-					title: row._is_new ? '＋ FAQ Baharu' : '✏️ Sunting FAQ',
+					title: row._is_new ? '＋ New FAQ' : '✏️ Edit FAQ',
 					fields: [
-						{ fieldname: 'question', fieldtype: 'Data', label: 'Soalan (FAQ Question)',
+						{ fieldname: 'question', fieldtype: 'Data', label: 'Question (FAQ Question)',
 							reqd: 1, default: row.question || '',
-							description: 'Soalan dipapar di seksyen FAQ laman web.' },
-						{ fieldname: 'answer', fieldtype: 'Text Editor', label: 'Jawapan (FAQ Answer)',
+							description: 'Question displayed in the website FAQ section.' },
+						{ fieldname: 'answer', fieldtype: 'Text Editor', label: 'Answer (FAQ Answer)',
 							default: row.answer || '' },
 					],
-					primary_action_label: row._is_new ? 'Tambah' : 'Simpan',
+					primary_action_label: row._is_new ? 'Add' : 'Save',
 					primary_action: (values) => {
 						Object.assign(row, values);
 						delete row._is_new;
@@ -246,23 +246,23 @@
 			const openFaqTemplateDialog = async () => {
 				const tpls = await tmg('get_faq_templates').catch(() => null) || [];
 				if (!tpls.length) {
-					frappe.msgprint('Tiada FAQ Template didaftarkan lagi — urus senarai '
-						+ 'template di Desk (Module Travel Booking → Trip FAQ Template).');
+					frappe.msgprint('No FAQ Template registered yet — manage the '
+						+ 'template list in Desk (Travel Booking Module → Trip FAQ Template).');
 					return;
 				}
 				// 200+ template — kumpul ikut TOPIC + carian semasa menaip.
 				const groups = {};
 				tpls.forEach((t) => {
-					const k = t.topic || 'Lain-lain';
+					const k = t.topic || 'Other';
 					(groups[k] = groups[k] || []).push(t);
 				});
 				const d = new frappe.ui.Dialog({
-					title: '📋 Tambah FAQ dari Template',
+					title: '📋 Add FAQ from Template',
 					fields: [{
 						fieldname: 'tpl_list', fieldtype: 'HTML',
 						options: `
 							<input class="form-control form-control-sm mb-2" id="tm-faq-tpl-q"
-								placeholder="Cari soalan template…" aria-label="Cari template">
+								placeholder="Search template questions…" aria-label="Search templates">
 							<div style="max-height:50vh;overflow:auto">
 							${Object.keys(groups).sort().map((k) => `
 								<h6 class="mt-2 mb-1 text-muted text-uppercase" style="font-size:.75rem">${esc(k)}</h6>
@@ -278,21 +278,21 @@
 							`).join('')}
 							</div>`,
 					}],
-					primary_action_label: 'Tambah Dipilih',
+					primary_action_label: 'Add Selected',
 					primary_action: () => {
 						const picks = [];
 						d.$wrapper.find('.tm-faq-tpl-chk:checked').each(function () {
 							picks.push(tpls[$(this).data('tpl-i')]);
 						});
 						if (!picks.length) {
-							frappe.msgprint('Tandakan sekurang-kurangnya satu template.');
+							frappe.msgprint('Check at least one template.');
 							return;
 						}
 						picks.forEach((t) => web.faqs.push({
 							question: t.question || '', answer: t.answer || '' }));
 						d.hide();
 						render();
-						frappe.show_alert({ message: `${picks.length} FAQ ditambah dari template`,
+						frappe.show_alert({ message: `${picks.length} FAQ added from template`,
 							indicator: 'green' });
 					},
 				});
@@ -332,7 +332,7 @@
 				</div>`;
 			const wsSaveFooter = (key, label) => `
 				<button class="btn btn-primary btn-sm" data-ws-save="${key}"
-					title="Simpan bahagian ${label} sahaja">💾 Save ${label}</button>`;
+					title="Save only the ${label} section">💾 Save ${label}</button>`;
 
 			// ── Kad CONTENT — grid 4 baris (Nov 2026): Title 12/12 ·
 			// Route + Status + Published + Featured 3/3/3/3 (status trip
@@ -344,9 +344,9 @@
 			const contentCard = wsCard('content', `📝 CONTENT`, `
 				<div class="row">
 					${field('Title (H1 web)', `<input class="form-control form-control-sm" data-f="title"
-						value="${esc(web.scalar.title)}" placeholder="Lalai = Trip Name">`, 'col-12', true)}
+						value="${esc(web.scalar.title)}" placeholder="Default = Trip Name">`, 'col-12', true)}
 					${field('Route (slug)', `<input class="form-control form-control-sm text-monospace" data-f="route"
-						value="${esc(web.scalar.route)}" placeholder="trips/… (kosong = auto-jana)">`, 'col-12 col-md-3', true)}
+						value="${esc(web.scalar.route)}" placeholder="trips/… (empty = auto-generated)">`, 'col-12 col-md-3', true)}
 					${field('Status', `<select class="form-control form-control-sm" data-f="status">
 						${['Pending Review', 'Active', 'Completed', 'Cancelled'].map((s) => `
 						<option value="${s}" ${web.scalar.status === s ? 'selected' : ''}>${s}</option>`).join('')}
@@ -364,23 +364,23 @@
 					${field('Video URL (YouTube)', `<input class="form-control form-control-sm" data-f="video_url"
 						value="${esc(web.scalar.video_url)}" placeholder="https://youtube.com/watch?v=…">
 						<img id="tm-ws-yt-preview" class="tm-ws-yt-preview" alt="video thumbnail"
-							title="Klik untuk buka video">`, 'col-12 col-md-6', true)}
+							title="Click to open video">`, 'col-12 col-md-6', true)}
 					${field('Trip Description', '<div id="tm-ws-description"></div>', 'col-12', true)}
 				</div>`, wsSaveFooter('content', 'Content'));
 
 			// ── Kad GALLERY — klik thumbnail → lightbox papar besar + slide ──
-			const galleryCard = wsCard('gallery', `🖼️ GALLERY (${web.gallery.length} imej)`, `
+			const galleryCard = wsCard('gallery', `🖼️ GALLERY (${web.gallery.length} images)`, `
 				<div class="d-flex flex-wrap gap-2 mb-2">
-					<button class="btn btn-default btn-sm" id="tm-ws-upload">⬆ Upload Imej</button>
-					<span class="text-muted small align-self-center">Fail dilampir pada trip ini (public sahaja dipapar web). Klik imej untuk papar besar.</span>
+					<button class="btn btn-default btn-sm" id="tm-ws-upload">⬆ Upload Image</button>
+					<span class="text-muted small align-self-center">Files attached to this trip (only public files are shown on the web). Click an image to enlarge.</span>
 				</div>
 				<div class="d-flex flex-wrap gap-2" id="tm-ws-gallery">
 					${web.gallery.map((g, gi) => `
-					<div class="tm-ws-thumb" data-gi="${gi}" title="Klik untuk papar besar">
+					<div class="tm-ws-thumb" data-gi="${gi}" title="Click to view large">
 						<img src="${esc(g.file_url)}" alt="gallery">
 						<button class="btn btn-xs btn-danger tm-ws-img-del" data-file="${esc(g.file_name)}"
-							title="Buang imej ini">✕</button>
-					</div>`).join('') || '<span class="text-muted small">Tiada imej lagi.</span>'}
+							title="Remove this image">✕</button>
+					</div>`).join('') || '<span class="text-muted small">No images yet.</span>'}
 				</div>`);
 
 			// ── Kad ITINERARY ── senarai ringkas (Day + Day Title sahaja);
@@ -388,27 +388,27 @@
 			// helper kongsi dengan kad override Travel Date / Package Offer).
 			const itRow = (r, i) => `
 				<tr data-tbl="itinerary" data-i="${i}">
-					<td class="tm-itin-drag" title="Seret untuk susun semula">⠿</td>
+					<td class="tm-itin-drag" title="Drag to reorder">⠿</td>
 					<td style="width:70px" class="text-muted">${esc(r.day ?? '')}</td>
 					<td>${esc(r.day_title || '')}${r.day_image
-						? ' <span title="Ada imej hari">🖼️</span>' : ''}</td>
+						? ' <span title="Has day image">🖼️</span>' : ''}</td>
 					<td class="text-nowrap" style="width:90px">
 						<button class="btn btn-xs btn-default tm-ws-it-edit" data-tbl="itinerary"
-							data-i="${i}" title="Sunting hari">✏️</button>
+							data-i="${i}" title="Edit day">✏️</button>
 						<button class="btn btn-xs btn-danger tm-ws-row-del"
-							data-tbl="itinerary" data-i="${i}" title="Buang baris">✕</button>
+							data-tbl="itinerary" data-i="${i}" title="Remove row">✕</button>
 					</td>
 				</tr>`;
 			// [BUANG Nov 2026] itinerary_title/caption dari doctype — header
 			// kad papar jumlah hari sahaja.
-			const itineraryCard = wsCard('itinerary', `🗓️ ITINERARY (${web.itinerary.length} hari)`, `
+			const itineraryCard = wsCard('itinerary', `🗓️ ITINERARY (${web.itinerary.length} days)`, `
 				<div class="table-responsive">
 				<table class="table table-sm mb-0" data-tbl="itinerary">
 					<thead><tr><th style="width:30px"></th><th style="width:70px">Day</th><th>Day Title</th><th></th></tr></thead>
 					<tbody>${web.itinerary.map(itRow).join('')
-						|| '<tr><td colspan="4" class="text-muted small">Tiada hari — klik "+ Hari".</td></tr>'}</tbody>
+						|| '<tr><td colspan="4" class="text-muted small">No days — click "+ Day".</td></tr>'}</tbody>
 				</table></div>
-				<button class="btn btn-default btn-sm mt-2" id="tm-ws-it-add">+ Hari</button>`,
+				<button class="btn btn-default btn-sm mt-2" id="tm-ws-it-add">+ Day</button>`,
 				wsSaveFooter('itinerary', 'Itinerary'));
 
 			// ── Kad HIGHLIGHTS & FACILITIES — kad BERASINGAN (Nov 2026,
@@ -418,7 +418,7 @@
 				${web.highlights.map((r, i) => `
 					<div class="d-flex gap-1 mb-1" data-tbl="highlights">
 						<input class="form-control form-control-sm" data-i="${i}" data-c="highlight"
-							value="${esc(r.highlight || '')}" placeholder="Highlight teks">
+							value="${esc(r.highlight || '')}" placeholder="Highlight text">
 						<button class="btn btn-xs btn-danger tm-ws-row-del" data-tbl="highlights"
 							data-i="${i}">✕</button>
 					</div>`).join('')}
@@ -432,7 +432,7 @@
 						<input class="form-control form-control-sm" style="flex:0 0 64px" data-i="${i}" data-c="icon"
 							value="${esc(r.icon || '')}" placeholder="🛎️">
 						<input class="form-control form-control-sm" data-i="${i}" data-c="facility"
-							value="${esc(r.facility || '')}" placeholder="Nama facility">
+							value="${esc(r.facility || '')}" placeholder="Facility name">
 						<button class="btn btn-xs btn-danger tm-ws-row-del" data-tbl="facilities"
 							data-i="${i}">✕</button>
 					</div>`).join('')}
@@ -450,7 +450,7 @@
 							<label class="custom-control-label" for="tm-ws-ft-${i}">Included</label>
 						</div>
 						<input class="form-control form-control-sm" data-i="${i}" data-c="feature"
-							value="${esc(r.feature || '')}" placeholder="Feature teks">
+							value="${esc(r.feature || '')}" placeholder="Feature text">
 						<button class="btn btn-xs btn-danger tm-ws-row-del" data-tbl="features"
 							data-i="${i}">✕</button>
 					</div>`).join('')}
@@ -462,12 +462,12 @@
 			const faqCard = wsCard('faqs', `❓ FAQ (${web.faqs.length})`, `
 				<div class="d-flex flex-wrap gap-2 align-items-center mb-2">
 					<button class="btn btn-default btn-sm" id="tm-ws-faq-add"
-						title="Daftar FAQ baharu melalui borang modal">＋ FAQ Baharu</button>
+						title="Create a new FAQ via the modal form">＋ New FAQ</button>
 					<button class="btn btn-default btn-sm" id="tm-ws-faq-tpl"
-						title="Tambah FAQ daripada senarai template">📋 Dari Template</button>
+						title="Add FAQs from the template list">📋 From Template</button>
 					<input id="tm-ws-faq-search" class="form-control form-control-sm ml-auto"
-						style="max-width:220px" placeholder="Cari soalan…"
-						value="${esc(faqQuery)}" aria-label="Cari soalan FAQ">
+						style="max-width:220px" placeholder="Search questions…"
+						value="${esc(faqQuery)}" aria-label="Search FAQ questions">
 				</div>
 				<div id="tm-ws-faq-count" class="text-muted text-small mb-1"></div>
 				<div id="tm-ws-faq-dt"></div>`, wsSaveFooter('faqs', 'FAQ'));
@@ -482,13 +482,13 @@
 			// Caption (dibuang daripada doctype). ──
 			const seoCard = wsCard('seo', `🔎 SEO & LISTING
 				<button class="btn btn-xs btn-default ml-auto" id="tm-ws-seo-auto"
-					title="Isi automatik ikut cadangan SEO: meta title ≤ 60 aksara, meta description ≤ 160 aksara, meta image = Cover Photo / imej galeri pertama">✨ Auto Fill SEO</button>`, `
+					title="Auto-fill per SEO recommendations: meta title ≤ 60 characters, meta description ≤ 160 characters, meta image = Cover Photo / first gallery image">✨ Auto Fill SEO</button>`, `
 				<div class="row">
 					${field('Meta Title', `<input class="form-control form-control-sm" data-f="meta_title"
-						value="${esc(web.scalar.meta_title)}" placeholder="< 60 aksara">
+						value="${esc(web.scalar.meta_title)}" placeholder="< 60 characters">
 						<span class="tm-seo-count" data-count-for="meta_title"></span>`, 'col-12', true)}
 					${field('Meta Description', `<textarea class="form-control form-control-sm" rows="3"
-						data-f="meta_description" placeholder="< 160 aksara">${esc(web.scalar.meta_description)}</textarea>
+						data-f="meta_description" placeholder="< 160 characters">${esc(web.scalar.meta_description)}</textarea>
 						<span class="tm-seo-count" data-count-for="meta_description"></span>`, 'col-12', true)}
 					${field('Meta Image (OG)', '<div id="tm-ws-meta-image"></div>', 'col-12', true)}
 					${field('Hide from Search (noindex)', `<div class="custom-control custom-switch">
@@ -504,9 +504,9 @@
 				<div id="tm-ws-lightbox" class="tm-ws-lightbox" style="display:none">
 					<div class="tm-ws-lb-backdrop"></div>
 					<div class="tm-ws-lb-stage"><img id="tm-ws-lb-img" alt="gallery image"></div>
-					<button class="tm-ws-lb-btn tm-ws-lb-close" title="Tutup (Esc)">✕</button>
-					<button class="tm-ws-lb-btn tm-ws-lb-prev" title="Sebelum (←)">‹</button>
-					<button class="tm-ws-lb-btn tm-ws-lb-next" title="Seterusnya (→)">›</button>
+					<button class="tm-ws-lb-btn tm-ws-lb-close" title="Close (Esc)">✕</button>
+					<button class="tm-ws-lb-btn tm-ws-lb-prev" title="Previous (←)">‹</button>
+					<button class="tm-ws-lb-btn tm-ws-lb-next" title="Next (→)">›</button>
 					<div class="tm-ws-lb-caption"><span id="tm-ws-lb-count"></span></div>
 				</div>`;
 
@@ -602,7 +602,7 @@
 				[['meta_title', 60], ['meta_description', 160]].forEach(([f, max]) => {
 					const v = String($body.find(`[data-f="${f}"]`).val() || '');
 					$body.find(`.tm-seo-count[data-count-for="${f}"]`)
-						.text(`${v.length} / ${max} aksara`)
+						.text(`${v.length} / ${max} characters`)
 						.toggleClass('tm-seo-over', v.length > max);
 				});
 			};
@@ -743,14 +743,14 @@
 					allow_toggle_private: false,
 					restrictions: { allowed_file_types: ['image/*'] },
 					on_success: () => {
-						frappe.show_alert({ message: 'Imej dimuat naik', indicator: 'green' });
+						frappe.show_alert({ message: 'Image uploaded', indicator: 'green' });
 						load_trip_website(trip);
 					},
 				});
 			});
 			$body.find('.tm-ws-img-del').on('click', function () {
 				const file = $(this).data('file');
-				frappe.confirm('Buang imej ini daripada galeri trip?', () => {
+				frappe.confirm('Remove this image from the trip gallery?', () => {
 					tmg('remove_trip_gallery_file', { trip, file_name: file })
 						.then(() => load_trip_website(trip))
 						.catch(() => {});

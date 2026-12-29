@@ -1,0 +1,137 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 0,
+ "allow_rename": 0,
+ "creation": "2026-12-27 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "evaluation_setup",
+  "evaluation_currency",
+  "hq_company",
+  "column_break_eval",
+  "default_base_rate",
+  "calculation_section",
+  "commission_on_addons",
+  "approve_commission_on_si_status",
+  "column_break_calc",
+  "clawback_on_cancel",
+  "fx_section",
+  "fx_max_age_days",
+  "company_accounts_section",
+  "company_accounts"
+ ],
+ "fields": [
+  {
+   "fieldname": "evaluation_setup",
+   "fieldtype": "Section Break",
+   "label": "Evaluation Currency (HQ)"
+  },
+  {
+   "default": "MYR",
+   "description": "Mata wang HQ (lalai MYR). Semua ambang tier dan paparan prestasi group dinilai dalam mata wang ini. Amaun komisen ahli kekal dikira dalam mata wang Sales Order — penukaran hanya untuk penilaian dan pemantauan.",
+   "fieldname": "evaluation_currency",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Evaluation Currency",
+   "options": "Currency",
+   "reqd": 1
+  },
+  {
+   "description": "Syarikat ibu pejabat (Malaysia). Pusat kawalan: tetapan, tutup bulan dan kelulusan payout dibuat di HQ.",
+   "fieldname": "hq_company",
+   "fieldtype": "Link",
+   "label": "HQ Company",
+   "options": "Company"
+  },
+  {
+   "fieldname": "column_break_eval",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "2",
+   "description": "Kadar base komisen ahli apabila Sales Group tidak menetapkan base rate sendiri.",
+   "fieldname": "default_base_rate",
+   "fieldtype": "Percent",
+   "label": "Default Base Rate (%)"
+  },
+  {
+   "fieldname": "calculation_section",
+   "fieldtype": "Section Break",
+   "label": "Commission Calculation"
+  },
+  {
+   "default": 0,
+   "description": "Jika ditanda, Sales Order addon ( Booking Sales Order purpose = Addon ) yang membawa sales_team turut menjana komisen sales person. Selari tetapan modul Affiliate (lalai: tidak).",
+   "fieldname": "commission_on_addons",
+   "fieldtype": "Check",
+   "label": "Commission on Addons"
+  },
+  {
+   "default": "Paid",
+   "description": "Baris komisen menjadi Approved apabila SEMUA Sales Invoice bagi Sales Order mencapai status ini DAN invois meliputi jumlah penuh order. Tempoh (period) komisen = bulan ia diluluskan.",
+   "fieldname": "approve_commission_on_si_status",
+   "fieldtype": "Select",
+   "label": "Approve Commission When Sales Invoice Status Is",
+   "options": "Draft\nSubmitted\nUnpaid\nPartly Paid\nOverdue\nUnpaid and Discounted\nOverdue and Discounted\nPaid",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_calc",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": 1,
+   "description": "Apabila Booking dibatalkan, komisen aktif (Provisional / Approved) bagi booking itu ditolak (Denied) secara automatik. Komisen yang sudah masuk payout / dibayar menghasilkan baris Clawback negatif untuk diselesaikan pada payout berikutnya.",
+   "fieldname": "clawback_on_cancel",
+   "fieldtype": "Check",
+   "label": "Auto Deny / Clawback on Booking Cancel"
+  },
+  {
+   "fieldname": "fx_section",
+   "fieldtype": "Section Break",
+   "label": "Exchange Rate"
+  },
+  {
+   "default": 45,
+   "description": "Amaran jika rekod Currency Exchange → mata wang HQ lebih lapuk daripada bilangan hari ini semasa komisen diluluskan.",
+   "fieldname": "fx_max_age_days",
+   "fieldtype": "Int",
+   "label": "Max Exchange Rate Age (days)"
+  },
+  {
+   "description": "Akaun GL payout komisen bagi setiap syarikat pembayar (Commission Payout). Kosong = lalai automatik (akaun party standard ERPNext / Company.default_expense_account / akaun \"Commission on Sales\").",
+   "fieldname": "company_accounts_section",
+   "fieldtype": "Section Break",
+   "label": "Payout Accounts by Company"
+  },
+  {
+   "fieldname": "company_accounts",
+   "fieldtype": "Table",
+   "label": "Company Accounts",
+   "options": "Sales Team Company Account"
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-27 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Sales Team",
+ "name": "Sales Team Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

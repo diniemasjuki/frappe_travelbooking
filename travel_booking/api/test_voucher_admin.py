@@ -6,8 +6,12 @@
 Corak IntegrationTestCase (rollback automatik antara test):
 - Bentuk respons direktori (rows/by_status) + kiraan penggunaan.
 - Toggle status Active <-> Inactive.
-- Gate: Guest ditolak; status luar (Expired) ditolak; toggle hanya Tour
-  Manager / System Manager.
+- Cipta voucher (medan teras) + duplikasi kod ditolak.
+- Padam voucher — berjaya bila bersih; SEKAT bila ada Voucher Usage.
+- Sejarah penggunaan (get_voucher_usage): bentuk, tapis voucher,
+  carian, ringkasan agregat.
+- Gate: Guest ditolak; status luar (Expired) ditolak; mutasi (cipta /
+  tukar status / padam) hanya Tour Manager / System Manager.
 """
 
 import frappe
@@ -29,8 +33,8 @@ class VoucherAdminTestCase(IntegrationTestCase):
 			"discount_type": "Percentage",
 			"discount_value": 5,
 			"status": "Active",
-			"valid_from": frappe.utils.add_days(None, -1),
-			"valid_until": frappe.utils.add_days(None, 30),
+			"valid_from": frappe.utils.add_days(frappe.utils.nowdate(), -1),
+			"valid_until": frappe.utils.add_days(frappe.utils.nowdate(), 30),
 		})
 		voucher.insert(ignore_permissions=True)
 		self.voucher_name = voucher.name
@@ -63,10 +67,159 @@ class VoucherAdminTestCase(IntegrationTestCase):
 			voucher_admin.set_voucher_status(
 				voucher=self.voucher_name, new_status="Expired")
 
+	def test_create_voucher(self):
+		code = "TVCHNEW" + frappe.utils.random_string(6).upper()
+		out = voucher_admin.create_voucher(
+			voucher_code=code.lower(),  # validate menaikkan ke HURUF BESAR
+			discount_type="Percentage",
+			discount_value="10",
+			valid_from=frappe.utils.add_days(frappe.utils.nowdate(), -1),
+			valid_until=frappe.utils.add_days(frappe.utils.nowdate(), 30),
+			status="Active",
+			max_usage="100",
+		)
+		self.assertEqual(out["name"], code)
+		self.assertTrue(frappe.db.exists("Voucher", out["name"]))
+		doc = frappe.get_doc("Voucher", out["name"])
+		self.assertEqual(doc.voucher_code, code)
+		self.assertEqual(doc.discount_type, "Percentage")
+		self.assertEqual(doc.discount_value, 10)
+		self.assertEqual(doc.max_usage, 100)
+
+	def test_create_duplicate_rejected(self):
+		with self.assertRaises(frappe.ValidationError):
+			voucher_admin.create_voucher(
+				voucher_code=self.voucher_code,
+				discount_type="Percentage",
+				discount_value=5,
+				valid_from=frappe.utils.add_days(frappe.utils.nowdate(), -1),
+				valid_until=frappe.utils.add_days(frappe.utils.nowdate(), 30),
+			)
+
+	def test_create_fixed_amount_requires_currency(self):
+		# validate doctype: Fixed Amount WAJIB currency paksi axis.
+		with self.assertRaises(frappe.ValidationError):
+			voucher_admin.create_voucher(
+				voucher_code="TVCHFIX" + frappe.utils.random_string(6).upper(),
+				discount_type="Fixed Amount",
+				discount_value=50,
+				valid_from=frappe.utils.add_days(frappe.utils.nowdate(), -1),
+				valid_until=frappe.utils.add_days(frappe.utils.nowdate(), 30),
+			)
+
+	def test_delete_voucher(self):
+		code = "TVCHDEL" + frappe.utils.random_string(6).upper()
+		out = voucher_admin.create_voucher(
+			voucher_code=code,
+			discount_type="Percentage",
+			discount_value=5,
+			valid_from=frappe.utils.add_days(frappe.utils.nowdate(), -1),
+			valid_until=frappe.utils.add_days(frappe.utils.nowdate(), 30),
+		)
+		name = out["name"]
+		out = voucher_admin.delete_voucher(voucher=name)
+		self.assertEqual(out["deleted"], name)
+		self.assertFalse(frappe.db.exists("Voucher", name))
+
+	def test_delete_blocked_when_used(self):
+		# Voucher Usage = sejarah penggunaan — pemadaman SEKAT; cadangan:
+		# deactivate. Rollback IntegrationTestCase membuang usage ini.
+		frappe.get_doc({
+			"doctype": "Voucher Usage",
+			"voucher": self.voucher_name,
+			"discount_amount": 10,
+		}).insert(ignore_permissions=True)
+		with self.assertRaises(frappe.ValidationError):
+			voucher_admin.delete_voucher(voucher=self.voucher_name)
+		self.assertTrue(frappe.db.exists("Voucher", self.voucher_name))
+		# Laluan alternatif kekal berfungsi: deactivate, bukan padam.
+		out = voucher_admin.set_voucher_status(
+			voucher=self.voucher_name, new_status="Inactive")
+		self.assertEqual(out["status"], "Inactive")
+
+	def test_get_voucher_usage(self):
+		# Site dev boleh ada usage sedia ada — ujian sentiasa tapis SATU
+		# voucher (corak halaman vouchers/history/<VOUCHER>).
+		frappe.get_doc({
+			"doctype": "Voucher Usage",
+			"voucher": self.voucher_name,
+			"discount_amount": 12.5,
+		}).insert(ignore_permissions=True)
+		out = voucher_admin.get_voucher_usage(voucher=self.voucher_name)
+		self.assertEqual(out["total"], 1)
+		self.assertEqual(len(out["rows"]), 1)
+		row = out["rows"][0]
+		self.assertEqual(row["voucher"], self.voucher_name)
+		self.assertIn("customer_name", row)
+		self.assertIn("booking", row)
+		self.assertIn("creation", row)
+		# Ringkasan agregat — jumlah diskaun + kiraan pelanggan.
+		self.assertEqual(out["summary"]["total_discount"], 12.5)
+		self.assertEqual(out["summary"]["customers"], 0)
+
+	def test_get_voucher_usage_search(self):
+		frappe.get_doc({
+			"doctype": "Voucher Usage",
+			"voucher": self.voucher_name,
+			"discount_amount": 5,
+		}).insert(ignore_permissions=True)
+		# Carian kod voucher / nama usage menemui baris usage.
+		for term in (self.voucher_code, self.voucher_name):
+			out = voucher_admin.get_voucher_usage(search=term)
+			self.assertTrue(any(r["voucher"] == self.voucher_name
+				for r in out["rows"]), f"search '{term}' missed the row")
+			self.assertGreaterEqual(out["total"], 1)
+
+	def test_manager_only_mutations(self):
+		# Tour Operator boleh BACA tapi bukan mutasi (cipta/status/padam) —
+		# corak gate medan struktur test_customer_admin.
+		if not frappe.db.exists("Role", "Tour Operator"):
+			frappe.get_doc({"doctype": "Role",
+				"role_name": "Tour Operator"}).insert()
+		operator = "test-vch-operator@example.test"
+		if not frappe.db.exists("User", operator):
+			frappe.get_doc({
+				"doctype": "User",
+				"email": operator,
+				"first_name": "Test",
+				"last_name": "Operator",
+				"send_welcome_email": 0,
+				"roles": [{"role": "Tour Operator"}],
+			}).insert(ignore_permissions=True)
+		frappe.set_user(operator)
+		with self.assertRaises(frappe.PermissionError):
+			voucher_admin.create_voucher(
+				voucher_code="TVCHOP" + frappe.utils.random_string(6).upper(),
+				discount_type="Percentage",
+				discount_value=5,
+				valid_from=frappe.utils.add_days(frappe.utils.nowdate(), -1),
+				valid_until=frappe.utils.add_days(frappe.utils.nowdate(), 30),
+			)
+		with self.assertRaises(frappe.PermissionError):
+			voucher_admin.set_voucher_status(
+				voucher=self.voucher_name, new_status="Inactive")
+		with self.assertRaises(frappe.PermissionError):
+			voucher_admin.delete_voucher(voucher=self.voucher_name)
+		# Bacaan kekal dibenarkan untuk role desk.
+		out = voucher_admin.get_vouchers()
+		self.assertIn("rows", out)
+
 	def test_guest_rejected(self):
 		frappe.set_user("Guest")
 		with self.assertRaises(frappe.PermissionError):
 			voucher_admin.get_vouchers()
 		with self.assertRaises(frappe.PermissionError):
+			voucher_admin.get_voucher_usage()
+		with self.assertRaises(frappe.PermissionError):
 			voucher_admin.set_voucher_status(
 				voucher=self.voucher_name, new_status="Inactive")
+		with self.assertRaises(frappe.PermissionError):
+			voucher_admin.create_voucher(
+				voucher_code="TVCHG" + frappe.utils.random_string(6).upper(),
+				discount_type="Percentage",
+				discount_value=5,
+				valid_from=frappe.utils.add_days(frappe.utils.nowdate(), -1),
+				valid_until=frappe.utils.add_days(frappe.utils.nowdate(), 30),
+			)
+		with self.assertRaises(frappe.PermissionError):
+			voucher_admin.delete_voucher(voucher=self.voucher_name)

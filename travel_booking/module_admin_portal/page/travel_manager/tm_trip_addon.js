@@ -55,7 +55,7 @@
 				options: TA_TYPES },
 			{ key: 'addon_organizer', label: 'Organizer', fieldtype: 'Link',
 				options: 'Trip Organizer' },
-			{ key: 'disable', label: 'Disable (sorok dari katalog)',
+			{ key: 'disable', label: 'Disable (hide from catalog)',
 				fieldtype: 'Check' },
 		];
 
@@ -102,10 +102,10 @@
 		// checkbox pilih bulk (Dec 2026, corak senarai Trip) ──
 		const taRowHtml = (a) => `
 			<tr class="tm-ta-row pointer" data-name="${esc(a.name)}"
-				title="Buka detail addon">
+				title="Open addon detail">
 				<td class="text-center"><input type="checkbox" class="tm-ta-sel"
 					data-name="${esc(a.name)}" ${taSel.has(a.name) ? 'checked' : ''}
-					title="Pilih addon utk bulk edit/padam"/></td>
+					title="Select addon for bulk edit/delete"/></td>
 				<td>
 					<div class="font-weight-bold">${esc(a.addon_title || a.name)}</div>
 					<div class="text-muted text-small text-monospace">${esc(a.name)}</div>
@@ -121,9 +121,9 @@
 				<td>${badge(a.disable ? 'Disabled' : 'Live', a.disable ? C.gray : C.green)}</td>
 				<td class="text-nowrap text-right">
 					${taCanWrite ? `<button type="button" class="btn btn-xs btn-default tm-ta-edit"
-						data-name="${esc(a.name)}" title="Sunting addon">✏️</button>` : ''}
+						data-name="${esc(a.name)}" title="Edit addon">✏️</button>` : ''}
 					${taCanDelete ? `<button type="button" class="btn btn-xs btn-danger tm-ta-del"
-						data-name="${esc(a.name)}" title="Padam addon">🗑</button>` : ''}
+						data-name="${esc(a.name)}" title="Delete addon">🗑</button>` : ''}
 				</td>
 			</tr>`;
 
@@ -213,7 +213,7 @@
 							disabled>✏️ Bulk Edit</button>` : ''}
 						${taCanDelete ? `<button type="button"
 							class="btn btn-default btn-xs" id="tm-ta-bulk-del" disabled
-							title="Padam addon dipilih">🗑</button>` : ''}
+							title="Delete selected addons">🗑</button>` : ''}
 					</div>` : '',
 				summary: () => summaryStrip([
 					{ label: 'Addon', value: rows.length },
@@ -224,7 +224,7 @@
 				headers: [
 					// EXT {raw} — HTML mentah (checkbox select-all header).
 					{ raw: `<input type="checkbox" id="tm-ta-selall"
-						title="Pilih semua addon dipaparkan"/>` },
+						title="Select all displayed addons"/>` },
 					'Addon', 'Type', 'Organizer', 'Packages', 'Sold',
 					'From', 'Status', '',
 				],
@@ -283,7 +283,7 @@
 			} catch (e) { /* frappe already shows it */ }
 			const a = detail?.addon;
 			if (!a) {
-				frappe.show_alert({ message: `Addon ${addon} tidak dijumpai`,
+				frappe.show_alert({ message: `Addon ${addon} not found`,
 					indicator: 'red' });
 				frappe.set_route('travel-manager', 'trip-addon');
 				return;
@@ -309,11 +309,11 @@
 					<div class="d-flex align-items-center gap-2">
 						<button type="button" class="btn btn-default btn-sm" id="tm-ta-prev"
 							${prev ? '' : 'disabled'}
-							title="${prev ? esc(prev.addon_title || prev.name) : 'Addon pertama'}">‹ Prev</button>
+							title="${prev ? esc(prev.addon_title || prev.name) : 'First addon'}">‹ Prev</button>
 						<span class="text-muted text-nowrap text-small">Addon ${idx + 1} / ${list.length}</span>
 						<button type="button" class="btn btn-default btn-sm" id="tm-ta-next"
 							${next ? '' : 'disabled'}
-							title="${next ? esc(next.addon_title || next.name) : 'Addon terakhir'}">Next ›</button>
+							title="${next ? esc(next.addon_title || next.name) : 'Last addon'}">Next ›</button>
 					</div>
 					<div class="d-flex flex-wrap gap-2 flex-fill min-w-0 justify-content-md-end">
 						${taCanWrite ? `
@@ -377,7 +377,7 @@
 					${p.max_qty_per_booking ? `max ${p.max_qty_per_booking}/booking` : 'no per-booking cap'}</div>`;
 				return `
 				<tr class="tm-ta-pkg pointer" data-name="${esc(p.name)}"
-					title="Sunting pakej ini">
+					title="Edit this package">
 					<td>
 						<div class="font-weight-bold">${esc(p.addon_package_name || '(no name)')}</div>
 						<div class="text-muted text-small text-monospace">${esc(p.name)}</div>
@@ -392,9 +392,9 @@
 					<td class="text-center"><strong>${p.sold_items || 0}</strong></td>
 					<td class="text-nowrap text-right">
 						${taCanWrite ? `<button type="button" class="btn btn-xs btn-default tm-ta-pkg-edit"
-							data-name="${esc(p.name)}" title="Sunting pakej">✏️</button>` : ''}
+							data-name="${esc(p.name)}" title="Edit package">✏️</button>` : ''}
 						${taCanDelete ? `<button type="button" class="btn btn-xs btn-danger tm-ta-pkg-del"
-							data-name="${esc(p.name)}" title="Padam pakej">🗑</button>` : ''}
+							data-name="${esc(p.name)}" title="Delete package">🗑</button>` : ''}
 					</td>
 				</tr>`;
 			}).join('');
@@ -464,27 +464,27 @@
 				fields: [
 					{ fieldname: 'addon_title', fieldtype: 'Data', label: 'Addon Title',
 						reqd: 1, default: existing?.addon_title,
-						description: 'Nama produk yang dipaparkan — mesti unik.' },
+						description: 'Product name as displayed — must be unique.' },
 					{ fieldname: 'addon_type', fieldtype: 'Select', label: 'Addon Type',
 						reqd: 1, options: TA_TYPES.join('\n'),
 						default: existing?.addon_type || 'Other',
-						description: 'Kategori am untuk laporan/penapisan (tak menentukan item code SO).' },
+						description: 'General category for reporting/filtering (does not determine the SO item code).' },
 					{ fieldname: 'addon_organizer', fieldtype: 'Link',
 						label: 'Organizer', options: 'Trip Organizer',
 						default: existing?.addon_organizer },
 					{ fieldname: 'disable', fieldtype: 'Check', label: 'Disable',
 						default: existing?.disable ? 1 : 0,
-						description: 'Addon berflag disable disembunyikan daripada katalog portal.' },
+						description: 'Addons flagged disable are hidden from the portal catalog.' },
 					{ fieldname: 'cover_image', fieldtype: 'Attach Image',
 						label: 'Cover Image', default: existing?.cover_image || '' },
 					{ fieldname: 'youtube_video_url', fieldtype: 'Data',
 						label: 'YouTube Video URL',
 						default: existing?.youtube_video_url,
-						description: 'YouTube video URL atau video ID.' },
+						description: 'YouTube video URL or video ID.' },
 					{ fieldname: 'description', fieldtype: 'Text Editor',
 						label: 'Description', default: existing?.description || '' },
 				],
-				primary_action_label: isEdit ? '💾 Simpan' : '🎁 Cipta Addon',
+				primary_action_label: isEdit ? '💾 Save' : '🎁 Create Addon',
 				primary_action: (values) => {
 					const $btn = d.get_primary_btn().prop('disabled', true);
 					taa('save_trip_addon', {
@@ -492,7 +492,7 @@
 					}).then((res) => {
 						d.hide();
 						frappe.show_alert({
-							message: `Addon ${res.name} ${isEdit ? 'disimpan' : 'dicipta'}`,
+							message: `Addon ${res.name} ${isEdit ? 'saved' : 'created'}`,
 							indicator: 'green',
 						});
 						if (onDone) onDone(res);
@@ -532,19 +532,19 @@
 					{ fieldname: 'addon_package_name', fieldtype: 'Data',
 						label: 'Package Name', reqd: 1,
 						default: existing?.addon_package_name,
-						description: 'Nama variant (cth. Standard / VIP) — dipaparkan bersama produk semasa checkout.' },
+						description: 'Variant name (e.g. Standard / VIP) — displayed with the product at checkout.' },
 					{ fieldname: 'status', fieldtype: 'Select', label: 'Status',
 						reqd: 1, options: 'Active\nInactive',
 						default: existing?.status || 'Active' },
 					{ fieldname: 'scope', fieldtype: 'Select', label: 'Scope',
 						reqd: 1, options: 'Per Booking\nPer Pax',
 						default: existing?.scope || 'Per Pax',
-						description: 'Per Pax: setiap traveller = 1 kuantiti (assign semasa checkout). Per Booking: kuantiti aras booking.' },
+						description: 'Per Pax: each traveller = 1 quantity (assigned at checkout). Per Booking: quantity at booking level.' },
 					{ fieldname: 'applicable_to', fieldtype: 'Select',
 						label: 'Applicable To', reqd: 1,
 						options: 'All Trips\nSpecific Trips Only',
 						default: existing?.applicable_to || 'All Trips',
-						description: 'Specific Trips Only: mesti ada ≥1 baris dalam grid Trip Scoping di bawah.' },
+						description: 'Specific Trips Only: requires at least 1 row in the Trip Scoping grid below.' },
 					{ fieldname: 'validity_mode', fieldtype: 'Select',
 						label: 'Validity Mode',
 						options: 'One-Off\nSame as Trip\nRelative to Departure\nFixed Dates',
@@ -554,7 +554,7 @@
 						depends_on: "eval:doc.validity_mode=='Relative to Departure'",
 						mandatory_depends_on: "eval:doc.validity_mode=='Relative to Departure'",
 						default: existing?.valid_from_offset_days,
-						description: 'Contoh -3 = sah bermula 3 hari sebelum berlepas.' },
+						description: 'Example: -3 = valid from 3 days before departure.' },
 					{ fieldname: 'valid_to_offset_days', fieldtype: 'Int',
 						label: 'Valid To Offset (days)',
 						depends_on: "eval:doc.validity_mode=='Relative to Departure'",
@@ -572,10 +572,10 @@
 						default: existing?.fixed_valid_to },
 					{ fieldname: 'max_qty_per_booking', fieldtype: 'Int',
 						label: 'Max Qty Per Booking', default: existing?.max_qty_per_booking,
-						description: '0 = tiada had.' },
+						description: '0 = no limit.' },
 					{ fieldname: 'max_total_qty', fieldtype: 'Int',
 						label: 'Max Total Qty', default: existing?.max_total_qty,
-						description: '0 = tiada had (kuantiti terjual dikira automatik).' },
+						description: '0 = no limit (sold quantity is tracked automatically).' },
 					{ fieldname: 'sales_cutoff_enabled', fieldtype: 'Check',
 						label: 'Enable Sales Cutoff',
 						default: existing?.sales_cutoff_enabled ? 1 : 0 },
@@ -585,17 +585,17 @@
 						mandatory_depends_on: 'eval:doc.sales_cutoff_enabled',
 						default: existing?.sales_cutoff_days_before_departure ?? 7 },
 				],
-				primary_action_label: isEdit ? '💾 Simpan' : '＋ Cipta Package',
+				primary_action_label: isEdit ? '💾 Save' : '＋ Create Package',
 				primary_action: (values) => {
 					// Pantas gagal — server mengesahkan semula kesemuanya.
 					const cleanRates = rates.filter((r) => r.currency);
 					if (!cleanRates.length) {
-						frappe.msgprint('Sekurang-kurangnya satu baris Currency Rate diperlukan.');
+						frappe.msgprint('At least one Currency Rate row is required.');
 						return;
 					}
 				if (values.applicable_to === 'Specific Trips Only'
 						&& !scoping.filter((s) => s.trip || s.travel_date || s.package_offer).length) {
-					frappe.msgprint('"Specific Trips Only" memerlukan sekurang-kurangnya satu baris Trip Scoping.');
+					frappe.msgprint('"Specific Trips Only" requires at least one Trip Scoping row.');
 					return;
 				}
 				const $btn = d.get_primary_btn().prop('disabled', true);
@@ -610,7 +610,7 @@
 					}).then((res) => {
 						d.hide();
 						frappe.show_alert({
-							message: `Package ${res.name} ${isEdit ? 'disimpan' : 'dicipta'}`,
+							message: `Package ${res.name} ${isEdit ? 'saved' : 'created'}`,
 							indicator: 'green',
 						});
 						if (onDone) onDone(res);
@@ -622,9 +622,9 @@
 			d.$wrapper.find('.modal-dialog').addClass('modal-lg');
 			d.$body.append(`
 				<p class="text-muted small mt-3 mb-2"><strong>💰 Currency Rates</strong> —
-					satu baris per currency yang diisytiharkan (Travel Settings ›
-					Multi Currency Account). SO addon dikeluarkan oleh company
-					yang sepadan dengan currency rate dipilih customer.</p>
+					one row per declared currency (Travel Settings ›
+					Multi Currency Account). The addon SO is issued by the company
+					matching the currency rate chosen by the customer.</p>
 				<div class="table-responsive">
 					<table class="table table-sm mb-0">
 						<thead><tr>
@@ -639,9 +639,9 @@
 				<button type="button" class="btn btn-outline btn-outline-primary btn-sm mt-2"
 					id="tm-tar-add">+ Add Rate</button>
 				<p class="text-muted small mt-4 mb-2"><strong>🎯 Trip Scoping</strong> —
-					hadkan pakej kepada trip / Travel Date / Package Offer tertentu
-					(hanya wajib bila Applicable To = Specific Trips Only).
-					Pilih Trip dahulu untuk menapis Travel Date &amp; Offer.</p>
+					restrict the package to specific trips / Travel Dates / Package Offers
+					(only required when Applicable To = Specific Trips Only).
+					Select a Trip first to filter Travel Date &amp; Offer.</p>
 				<div class="table-responsive">
 					<table class="table table-sm mb-0">
 						<thead><tr>
@@ -663,7 +663,7 @@
 				// Opsyen paksi belum dimuat / tiada langsung — papar nota
 				// (select tanpa <option> tidak boleh dipakai).
 				if (!taCurOpts.length) {
-					$rows.html('<tr><td colspan="4" class="text-muted small py-2">Memuat senarai currency… — jika kekal kosong, konfigurasikan Travel Settings › Multi Currency Account dahulu.</td></tr>');
+					$rows.html('<tr><td colspan="4" class="text-muted small py-2">Loading currency list… — if it stays empty, configure Travel Settings › Multi Currency Account first.</td></tr>');
 					return;
 				}
 				$rows.html(rates.length ? rates.map((r, i) => `
@@ -680,9 +680,9 @@
 						<td class="text-center"><input type="checkbox"
 							class="tm-tar-en" data-i="${i}" ${r.enabled ? 'checked' : ''}></td>
 						<td><button type="button" class="btn btn-xs btn-danger tm-tar-del"
-							data-i="${i}" title="Buang baris">✕</button></td>
+							data-i="${i}" title="Remove row">✕</button></td>
 					</tr>`).join('')
-					: '<tr><td colspan="4" class="text-muted small py-2">Tiada baris — klik "+ Add Rate".</td></tr>');
+					: '<tr><td colspan="4" class="text-muted small py-2">No rows — click "+ Add Rate".</td></tr>');
 			};
 			d.$body.on('change', '.tm-tar-cur', function () {
 				rates[$(this).data('i')].currency = $(this).val() || '';
@@ -723,9 +723,9 @@
 						<td><div class="tm-tsc-td"></div></td>
 						<td><div class="tm-tsc-pkg"></div></td>
 						<td><button type="button" class="btn btn-xs btn-danger tm-tsc-del"
-							data-i="${i}" title="Buang baris">✕</button></td>
+							data-i="${i}" title="Remove row">✕</button></td>
 					</tr>`).join('')
-					: '<tr><td colspan="4" class="text-muted small py-2">Tiada baris — pakej terbuka untuk SEMUA trip (All Trips).</td></tr>');
+					: '<tr><td colspan="4" class="text-muted small py-2">No rows — the package is open to ALL trips (All Trips).</td></tr>');
 				$rows.find('tr[data-i]').each(function () {
 					const i = parseInt($(this).attr('data-i'), 10);
 					makeLink($(this).find('.tm-tsc-trip'), {
@@ -827,15 +827,15 @@
 		// dipaparkan frappe.
 		function ta_delete_dialog(addon, title, onDone) {
 			frappe.confirm(
-				`Padam addon <strong>${esc(title)}</strong>
+				`Delete addon <strong>${esc(title)}</strong>
 					<span class="text-monospace text-small">(${esc(addon)})</span>
-					selama-lamanya?<br>
-					<small class="text-muted">Pemadaman DISEKAT bila masih ada
-					pakej atau item jualan yang merujuknya — mesej sistem akan
-					menyenaraikannya.</small>`,
+					permanently?<br>
+					<small class="text-muted">Deletion is BLOCKED while packages or
+					sales items still reference it — the system message will
+					list them.</small>`,
 				() => {
 					taa('delete_trip_addon', { addon }).then(() => {
-						frappe.show_alert({ message: `Addon ${addon} dipadam`,
+						frappe.show_alert({ message: `Addon ${addon} deleted`,
 							indicator: 'red' });
 						if (onDone) onDone();
 					}).catch(() => { /* frappe already shows it */ });
@@ -844,14 +844,14 @@
 
 		function tap_delete_dialog(pkg, label, onDone) {
 			frappe.confirm(
-				`Padam package <strong>${esc(label)}</strong>
+				`Delete package <strong>${esc(label)}</strong>
 					<span class="text-monospace text-small">(${esc(pkg)})</span>
-					selama-lamanya?<br>
-					<small class="text-muted">Pemadaman DISEKAT bila masih ada
-					Booking Addon Item yang merujuknya (sejarah jualan).</small>`,
+					permanently?<br>
+					<small class="text-muted">Deletion is BLOCKED while
+					Booking Addon Items still reference it (sales history).</small>`,
 				() => {
 					taa('delete_addon_package', { package: pkg }).then(() => {
-						frappe.show_alert({ message: `Package ${pkg} dipadam`,
+						frappe.show_alert({ message: `Package ${pkg} deleted`,
 							indicator: 'red' });
 						if (onDone) onDone();
 					}).catch(() => { /* frappe already shows it */ });
@@ -892,8 +892,8 @@
 			});
 			d.$body.html(`
 				<div class="tm-ta-bulk">
-					<div class="text-muted text-small mb-1">Pilih medan untuk dikemas
-						kini pada semua addon dipilih:</div>
+					<div class="text-muted text-small mb-1">Select the field to update
+						on all selected addons:</div>
 					<select class="form-control tm-ta-bulk-field">
 						<option value="">— Select Field —</option>
 						${TA_BULK_FIELDS.map((f) =>
@@ -905,9 +905,9 @@
 							class="btn btn-primary btn-sm tm-ta-bulk-apply" disabled>
 							Apply to All</button>
 					</div>
-					<div class="text-muted text-small mt-2">Identiti addon (tajuk,
-						deskripsi, imej) diubah melalui dialog ✏️ per baris. Nilai
-						kosong ditolak.</div>
+					<div class="text-muted text-small mt-2">Addon identity (title,
+						description, image) is changed via the per-row ✏️ dialog. Empty
+						values are rejected.</div>
 				</div>`);
 			let fg = null;
 			const $val = d.$body.find('.tm-ta-bulk-value');
@@ -989,10 +989,10 @@
 		function ta_bulk_delete_dialog() {
 			const names = [...taSel];
 			frappe.confirm(
-				`Padam <strong>${names.length}</strong> addon terpilih?
-					Tindakan ini <b>tidak boleh dibatalkan</b>.<br>
-					<small class="text-muted">Addon yang masih ada pakej atau
-					item jualan akan dilangkau (skipped) dan dilaporkan.</small>`,
+				`Delete <strong>${names.length}</strong> selected addon${names.length > 1 ? 's' : ''}?
+					This action <b>cannot be undone</b>.<br>
+					<small class="text-muted">Addons that still have packages or
+					sales items will be skipped and reported.</small>`,
 				() => {
 					taa('bulk_delete_addons', { addons: names }).then((out) => {
 						const deleted = out?.deleted || [];

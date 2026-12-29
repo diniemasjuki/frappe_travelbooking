@@ -307,7 +307,10 @@ def get_offers_list(package: str = None, upcoming: int = 1, limit: int = 100,
 	limit = max(1, min(cint(limit) or 100, 500))
 	filters = {}
 	if package:
-		filters["package"] = package
+		# [Nov 2026 — PURGE Travel Package] kolum Package Offer.package
+		# digugurkan (v77) — offer = identiti sendiri, jadi penapis
+		# `package` merujuk nama offer.
+		filters["name"] = package
 	if travel_date:
 		filters["travel_date"] = travel_date
 	if trip:
@@ -320,7 +323,7 @@ def get_offers_list(package: str = None, upcoming: int = 1, limit: int = 100,
 		filters["departure_date"] = [">=", frappe.utils.today()]
 	offers = frappe.get_all(
 		"Package Offer", filters=filters,
-		fields=["name", "package", "travel_date", "offer_name", "departure_date", "return_date",
+		fields=["name", "travel_date", "offer_name", "departure_date", "return_date",
 				"status_editorial", "status_operational"],
 		order_by="departure_date asc", limit=limit,
 	)
@@ -329,7 +332,7 @@ def get_offers_list(package: str = None, upcoming: int = 1, limit: int = 100,
 	sold_map = _sold_pax_map([o.name for o in offers])
 	out = []
 	for o in offers:
-		o["package_name"] = (o.offer_name or o.package or "")
+		o["package_name"] = (o.offer_name or o.name)
 		o["sold_pax"] = sold_map.get(o.name, 0)
 		out.append(o)
 	return {"offers": out}
@@ -746,7 +749,7 @@ def get_travel_date_detail(travel_date: str) -> dict:
 
 	offers = frappe.get_all(
 		"Package Offer", filters={"travel_date": travel_date},
-		fields=["name", "package", "offer_name", "currency",
+		fields=["name", "offer_name", "currency",
 				"status_editorial", "status_operational",
 				"deposit_percent", "final_payment_days", "sale_mode"],
 		order_by="name asc",
@@ -814,10 +817,11 @@ def get_travel_date_detail(travel_date: str) -> dict:
 		pf = price_from.get(o.name)
 		out_offers.append({
 			"name": o.name,
-			"package": o.package,
-			# [Nov 2026 — PURGE Travel Package] Label offer = identiti
-			# sendiri (offer_name); tiada lagi bacaan Travel Package.
-			"package_name": (o.offer_name or o.package or ""),
+			# [Nov 2026 — PURGE Travel Package] offer = identiti sendiri —
+			# kekunci `package` (kolum digugurkan v77) = nama offer; label
+			# = offer_name. Tiada lagi bacaan Travel Package.
+			"package": o.name,
+			"package_name": (o.offer_name or o.name),
 			"offer_name": o.offer_name or "",
 			"currency": o.currency or "",
 			# Jenis offer ikut ADDITIONAL ELEMENTS: tiada baris → BASIC,
@@ -904,7 +908,7 @@ def get_date_bookings(travel_date: str) -> list:
 	return frappe.db.sql("""
 		SELECT b.name, b.booking_number, b.customer, c.customer_name,
 		       b.status, b.payment_status, b.prog_payment,
-		       b.booked_pax, b.trip_package, b.package_offer,
+		       b.booked_pax, b.package_offer,
 		       b.booking_channel, b.checkout_method, b.creation,
 		       b.departure_date, b.return_date,
 		       COALESCE(NULLIF((SELECT so2.currency FROM `tabSales Order` so2
@@ -975,7 +979,7 @@ def get_date_travellers(travel_date: str) -> list:
 		       COALESCE(NULLIF(t.status, ''),
 		                IFNULL(br.document_status, 'Incomplete')) AS document_status,
 		       b.status AS booking_status, b.payment_status,
-		       b.package_offer, b.trip_package
+		       b.package_offer
 		FROM `tabBooking Reservation` br
 		INNER JOIN `tabBooking` b ON b.name = br.booking
 		LEFT JOIN `tabTraveller` t ON t.name = br.traveller
@@ -1019,7 +1023,7 @@ def get_offer_package_admin(travel_date: str, offer: str) -> dict:
 	_require_product_admin()
 	o = frappe.db.get_value(
 		"Package Offer", offer,
-		["name", "package", "trip", "travel_date", "status_editorial",
+		["name", "trip", "travel_date", "status_editorial",
 		 "status_operational", "deposit_percent", "final_payment_days",
 		 "sale_mode", "cruise_schedule", "offer_name", "currency",
 		 "matrix_room", "matrix_flight", "matrix_hotel",
@@ -1168,7 +1172,9 @@ def get_offer_package_admin(travel_date: str, offer: str) -> dict:
 
 	return {
 		"offer": {
-			"name": o.name, "package": o.package,
+			# [Nov 2026 — PURGE Travel Package] kekunci `package` = nama
+			# offer sendiri (kolum package digugurkan v77).
+			"name": o.name, "package": o.name,
 			"package_name": pkg.package_name,
 			"package_template": pkg.package_template or "",
 			"currency": pkg.default_currency or "",

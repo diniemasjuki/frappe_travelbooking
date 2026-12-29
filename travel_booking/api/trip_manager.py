@@ -83,6 +83,10 @@ def get_trip_bundle(trip: str) -> dict:
 		frappe.throw(_("Trip {0} not found.").format(trip))
 
 	trip_doc = frappe.get_doc("Trip", trip)
+	# [v76] Trip Cruise Schedule.trip_link dibuang — schedule milik trip
+	# kini melalui Travel Date.cruise_schedule.
+	sched_names = [s for s in frappe.get_all(
+		"Travel Date", filters={"trip": trip}, pluck="cruise_schedule") if s]
 
 	return {
 		"trip": {
@@ -95,9 +99,11 @@ def get_trip_bundle(trip: str) -> dict:
 			"route": trip_doc.route,
 			"trip_image": trip_doc.trip_image,
 			"description": trip_doc.description,
-			"destinations": [
-				row.select_destination_point for row in trip_doc.destination_list
-			],
+			# [v77] child destination_list (Trip Destination Point Select)
+			# dibuang — destinasi kini daripada Trip Itinerary.destination_point.
+			"destinations": list(dict.fromkeys(
+				row.destination_point for row in (trip_doc.itinerary or [])
+				if row.destination_point)),
 			"itinerary": [
 				{
 					"day": row.day,
@@ -132,17 +138,17 @@ def get_trip_bundle(trip: str) -> dict:
 			"price_categories": frappe.get_all(
 				"Trip Price Category",
 				fields=("name", "category_name", "category_group", "gred",
-					"is_a_cruise", "category_code"),
+					"category_code"),
 				order_by="category_name",
 			),
-			"cruise_schedules": frappe.get_all(
+			"cruise_schedules": (frappe.get_all(
 				"Trip Cruise Schedule",
-				filters={"trip_link": trip},
+				filters={"name": ["in", sched_names]},
 				fields=("name", "schedule_code", "ship_name", "ship_code",
 					"sail_start", "sail_end", "total_days",
-					"port_start", "port_end", "trip_code", "trip_link"),
+					"port_start", "port_end", "trip_code"),
 				order_by="sail_start",
-			),
+			) if sched_names else []),
 		},
 	}
 

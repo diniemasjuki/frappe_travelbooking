@@ -99,8 +99,8 @@ function load_booking_list() {
 			show_title: true,
 			// Butang aksi page — DALAM tblk-section-title (v10.1, btn-default).
 			actions: `<button type="button" class="btn btn-default btn-sm tm-bkl-new-booking"
-				title="${esc(__('Cipta booking baru bagi pihak pelanggan (wizard desk)'))}">
-				+ ${__('Booking Baru')}</button>`,
+				title="${esc(__('Create a new booking on behalf of the customer (desk wizard)'))}">
+				+ ${__('New Booking')}</button>`,
 			show_summary: true,
 			show_cards: true,
 			columns: 'full',

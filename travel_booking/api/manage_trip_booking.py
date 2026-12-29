@@ -281,6 +281,14 @@ _RES_PER_BOOKING = f"""
 	 GROUP BY br.booking) res ON res.booking = b.name
 """
 
+# [v76] Booking.flight dibuang — pautan booking ↔ flight kini melalui
+# Booking Reservation.flight. Bridge DISTINCT (SATU baris per
+# booking×flight; join terus ke reservation akan darabkan pax). Alias
+# diberi pada tapak guna (bf / bf2 / bf3) supaya boleh dipakai berulang
+# dalam satu query.
+_FLIGHT_BOOKINGS = """(SELECT DISTINCT booking, flight FROM `tabBooking Reservation`
+	WHERE status != 'Cancelled' AND IFNULL(flight, '') != '')"""
+
 
 @frappe.whitelist()
 def get_travel_dates(status: str = None, trip: str = None, search: str = None,
@@ -815,7 +823,10 @@ def get_group_dashboard(travel_date: str = None, travel_dates: list = None) -> d
 			       SUM(so.grand_total) AS revenue
 			FROM `tabBooking Addon` bao
 			INNER JOIN tabBooking b2 ON b2.name = bao.booking AND b2.status NOT IN %(excl)s
-			LEFT JOIN `tabSales Order` so ON so.name = bao.sales_order AND so.docstatus = 1
+			-- [v76] kolom Booking Addon.sales_order dibuang: SO addon
+			-- dibaca melalui reverse link Sales Order.custom_booking_addon.
+			LEFT JOIN `tabSales Order` so
+			       ON so.custom_booking_addon = bao.name AND so.docstatus = 1
 			WHERE b2.travel_date IN %(groups)s AND IFNULL(bao.status, '') != 'Cancelled'
 			GROUP BY COALESCE(NULLIF(so.currency, ''), %(def_cur)s)
 		""", {**fmt, "def_cur": _def_cur()}, as_dict=True)
@@ -1888,8 +1899,9 @@ def get_all_addons(status: str = None, payment_status: str = None,
 def get_group_flights(travel_date: str = None, travel_dates: list = None, search: str = None,
 					  limit: int = 20) -> dict:
 	"""Senarai Flight yang dirujuk booking dalam Travel Date / batch
-	(Booking.flight → Flight). Kiraan booking & pax ikut flight — hanya
-	booking aktif (bukan Cancelled/Abandoned) dikira.
+	(Booking Reservation.flight → Flight — Booking.flight dibuang v76).
+	Kiraan booking & pax ikut flight — hanya booking aktif (bukan
+	Cancelled/Abandoned) dikira.
 	"""
 	_require_access()
 	groups = _parse_groups(travel_date, travel_dates)
@@ -1921,7 +1933,8 @@ def get_group_flights(travel_date: str = None, travel_dates: list = None, search
 		       COALESCE(SUM(CASE WHEN b.status NOT IN %(excl)s
 		                         THEN res.pax END), 0) AS pax
 		FROM `tabFlight` f
-		INNER JOIN tabBooking b ON b.flight = f.name
+		INNER JOIN {_FLIGHT_BOOKINGS} bf ON bf.flight = f.name
+		INNER JOIN tabBooking b ON b.name = bf.booking
 		LEFT JOIN `tabFlight Airline` al ON al.name = f.airline
 		LEFT JOIN {_RES_PER_BOOKING}
 		WHERE {where}
@@ -1936,7 +1949,8 @@ def get_group_flights(travel_date: str = None, travel_dates: list = None, search
 	total = frappe.db.sql(f"""
 		SELECT COUNT(DISTINCT f.name) AS cnt
 		FROM `tabFlight` f
-		INNER JOIN tabBooking b ON b.flight = f.name
+		INNER JOIN {_FLIGHT_BOOKINGS} bf ON bf.flight = f.name
+		INNER JOIN tabBooking b ON b.name = bf.booking
 		WHERE {where}
 	""", fmt, as_dict=True)[0]
 
@@ -2033,8 +2047,12 @@ def get_booking_addons_flights(booking: str = None) -> dict:
 	])
 	tot_default = _annotate_default(tot_by_cur, ["amount"])
 
-	# ── Flight booking ni (Booking.flight) + statistik global flight ──
-	flight_name = frappe.db.get_value("Booking", booking, "flight")
+	# ── Flight booking ni (Booking Reservation.flight — Booking.flight
+	# dibuang v76) + statistik global flight ──
+	flight_name = next((f for f in frappe.get_all(
+		"Booking Reservation",
+		filters={"booking": booking, "status": ["!=", "Cancelled"]},
+		pluck="flight") if f), None)
 	flights = []
 	if flight_name:
 		flights = [{
@@ -2056,21 +2074,24 @@ def get_booking_addons_flights(booking: str = None) -> dict:
 			"booking_count": _i(r.booking_count),
 			"pax": _i(r.pax),
 			"pax_booking": _i(r.pax_booking),
-		} for r in frappe.db.sql("""
+		} for r in frappe.db.sql(f"""
 			SELECT f.name, f.flight_title, f.status, f.pnr, f.airline,
 			       al.airline_name, f.home_airport, f.destination_airport,
 			       f.departure_date, f.arrival_date, f.flight_class,
 			       f.ticket_type, f.seats_occupied, f.min_seat, f.max_seat,
-			       (SELECT COUNT(DISTINCT b2.name) FROM `tabBooking` b2
-			        WHERE b2.flight = f.name
+			       (SELECT COUNT(DISTINCT bf2.booking)
+			        FROM {_FLIGHT_BOOKINGS} bf2
+			        INNER JOIN `tabBooking` b2 ON b2.name = bf2.booking
+			        WHERE bf2.flight = f.name
 			          AND b2.status NOT IN %(excl)s) AS booking_count,
 			       (SELECT COALESCE(SUM(res.pax), 0)
-			        FROM (SELECT br.booking, COUNT(*) AS pax
-			              FROM `tabBooking Reservation` br
-			              WHERE br.status != 'Cancelled'
-			              GROUP BY br.booking) res
-			        JOIN `tabBooking` b3 ON b3.name = res.booking
-			        WHERE b3.flight = f.name
+			        FROM {_FLIGHT_BOOKINGS} bf3
+			        INNER JOIN `tabBooking` b3 ON b3.name = bf3.booking
+			        LEFT JOIN (SELECT br.booking, COUNT(*) AS pax
+			                   FROM `tabBooking Reservation` br
+			                   WHERE br.status != 'Cancelled'
+			                   GROUP BY br.booking) res ON res.booking = b3.name
+			        WHERE bf3.flight = f.name
 			          AND b3.status NOT IN %(excl)s) AS pax,
 			       (SELECT COUNT(*) FROM `tabBooking Reservation` br
 			        WHERE br.booking = %(booking)s

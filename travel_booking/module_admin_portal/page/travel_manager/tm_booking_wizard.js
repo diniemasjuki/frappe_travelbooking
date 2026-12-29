@@ -65,7 +65,7 @@
 			const roomPax = (room) => room.guests.length;
 
 			// ── Stepper + baris aksi (corak tm_new_trip_wizard) ──────────────
-			const WZ_STEPS = ['Bilik & Tetamu', 'Add-on', 'Pelanggan', 'Bayaran'];
+			const WZ_STEPS = ['Rooms & Guests', 'Add-on', 'Customer', 'Payment'];
 			const stepDots = () => WZ_STEPS.map((lbl, i) => {
 				const n = i + 1;
 				const done = wiz.result || n < wiz.step;
@@ -229,7 +229,7 @@
 							<div class="d-flex flex-wrap gap-2 align-items-center wbz-steps">${stepDots()}</div>
 							<span class="ml-auto text-muted small">${esc(wiz.offer
 								? `${wiz.offer.offer_label} · ${frappe.datetime.str_to_user(wiz.offer.departure_date)}`
-								: 'Pilih offer untuk mula')}</span>
+								: 'Select an offer to start')}</span>
 						</div>
 						<div id="wbz-body"></div>
 					</div>`);
@@ -245,78 +245,78 @@
 			const renderStep1 = () => {
 				let html = '';
 								if (!wiz.ctx.on_behalf.ok) {
-					html += card(12, 'Sekatan', `
+					html += card(12, 'Restriction', `
 						<div class="alert alert-warning mb-0">
-							<strong>Role anda belum didaftarkan untuk booking
-							on-behalf.</strong> Tambah role
-							<code>${esc(frappe.session.user)}</code> dalam
+							<strong>Your role is not registered for on-behalf
+							booking.</strong> Add role
+							<code>${esc(frappe.session.user)}</code> in
 							<code>Travel Settings → On-Behalf Booking Roles</code>
-							(channel <em>Staff</em>), atau jalankan
+							(channel <em>Staff</em>), or run
 							<code>maintenance.ensure_default_records()</code>.
-							Tanpa itu, gate OTP server akan menolak tempahan.
+							Without it, the server OTP gate will reject bookings.
 						</div>`);
 					return html + actionRow(null);
 				}
 
 				// ── Pemilih offer ──
-				const tripOpts = ['<option value="">Semua Trip</option>']
+				const tripOpts = ['<option value="">All Trips</option>']
 					.concat(wiz.trips.map((t) =>
 						`<option value="${esc(t.name)}" ${t.name === wiz.trip ? 'selected' : ''}>${esc(t.trip_name || t.name)}</option>`));
 				const offerRows = wiz.offers.length ? wiz.offers.map((o) => `
 					<tr>
 						<td><strong>${esc(o.offer_label)}</strong>
-							<span class="es-badge ml-1" data-theme="gray">identiti-sendiri</span>
+							<span class="es-badge ml-1" data-theme="gray">own identity</span>
 							<div class="text-muted small">${esc(o.trip_name || '')}</div></td>
 						<td class="wbz-nowrap">${frappe.datetime.str_to_user(o.departure_date)}</td>
 						<td>${esc(o.currency || '')}</td>
 						<td class="text-right wbz-nowrap">
 							<button class="btn btn-primary btn-sm wbz-pick-offer"
-								data-offer="${esc(o.name)}">Pilih</button></td>
+								data-offer="${esc(o.name)}">Select</button></td>
 					</tr>`).join('') : '';
 				html += card(12, '1 · Trip & Package Offer', `
 					<div class="d-flex flex-wrap gap-2 align-items-center mb-2">
 						<select class="form-control form-control-sm wbz-trip-sel"
-							style="max-width:280px" title="Penapis trip">
+							style="max-width:280px" title="Trip filter">
 							${tripOpts.join('')}
 						</select>
 						<input class="form-control form-control-sm wbz-offer-q"
-							style="max-width:240px" placeholder="Cari offer / tarikh berlepas…"
+							style="max-width:240px" placeholder="Search offer / departure date…"
 							value="${esc(wiz.q)}">
 						<span class="text-muted small ml-auto">${wiz.offers.length
-							? wiz.offers.length + ' offer aktif' : ''}</span>
+							? wiz.offers.length + ' active offer(s)' : ''}</span>
 					</div>
 					${offerRows ? `
 					<div class="table-responsive"><table class="table table-sm table-hover mb-0">
-						<thead><tr><th>Offer</th><th>Berlepas</th><th>CCY</th><th></th></tr></thead>
+						<thead><tr><th>Offer</th><th>Departure</th><th>CCY</th><th></th></tr></thead>
 						<tbody>${offerRows}</tbody>
 					</table></div>`
-					: `<p class="text-muted small mb-0">Tiada offer aktif akan datang
-						${wiz.trip ? 'untuk trip ini' : ''}. Offer mesti
-						<em>Active</em> dengan tarikh berlepas ≥ hari ini.</p>`}
+					: `<p class="text-muted small mb-0">No upcoming active offers
+						${wiz.trip ? 'for this trip' : ''}. Offers must be
+						<em>Active</em> with a departure date ≥ today.</p>`}
 				`);
 
 				if (!wiz.details) return html + actionRow(null);
 
 				// ── Maklumat trip terpilih ──
 				const td = wiz.details.travel_date;
-				html += card(12, '2 · Bilik & Tetamu', `
+				html += card(12, '2 · Rooms & Guests', `
 					<div class="d-flex flex-wrap gap-3 mb-2 text-muted small">
 						<span><strong class="text-body">${esc(wiz.details.trip.trip_name)}</strong></span>
 						<span>${esc(td.departure_date || '')}${td.return_date
 							? ' → ' + esc(td.return_date) : ''}</span>
 						${td.ship_name ? `<span>🚢 ${esc(td.ship_name)}</span>` : ''}
-						${td.total_nights ? `<span>${td.total_nights} malam</span>` : ''}
-						<span class="es-badge" data-theme="gray">${isCruise() ? 'Cruise — model slot' : 'Tour — model umur'}</span>
+						${td.total_nights ? `<span>${td.total_nights} night(s)</span>` : ''}
+						<span class="es-badge" data-theme="gray">${isCruise() ? 'Cruise — slot model' : 'Tour — age model'}</span>
 					</div>
 					${renderCabinPicker()}
 					${wiz.rooms.length ? renderRooms() : ''}
 				`, `
 					<div class="d-flex flex-wrap gap-2 align-items-center">
 						<span class="text-muted small">${wiz.rooms.length
-							? wiz.rooms.length + ' bilik dipilih' + (maxCabins() !== Infinity
-								? ` (maks ${wiz.ctx.max_cabins}/booking)` : '')
-							: 'Belum ada bilik dipilih'}</span>
-						<span class="ml-auto font-weight-bold wbz-grand">Jumlah: ${wbzMoney(totals().grand)}</span>
+							? wiz.rooms.length + ' room(s) selected' + (maxCabins() !== Infinity
+								? ` (max ${wiz.ctx.max_cabins}/booking)` : '')
+							: 'No rooms selected yet'}</span>
+						<span class="ml-auto font-weight-bold wbz-grand">Total: ${wbzMoney(totals().grand)}</span>
 					</div>
 				`);
 				return html + actionRow(wiz.rooms.length ? 'Next →' : null);
@@ -345,13 +345,13 @@
 						<div class="wbz-cabin ${blocked ? 'wbz-cabin-off' : ''}">
 							<div class="d-flex flex-wrap gap-2 align-items-baseline">
 								<strong>${esc(c.room_name)}</strong>
-								<span class="text-muted small">${esc(c.capacity || 2)} tetamu${c.max_capacity
-									&& c.max_capacity !== c.capacity ? ` · maks ${c.max_capacity}` : ''}</span>
-								${left != null ? `<span class="es-badge" data-theme="gray">${left} kabin lagi</span>` : ''}
-								${c.price_rule ? badge('Promo: ' + (c.price_rule.label || 'promosi'), C.orange) : ''}
+								<span class="text-muted small">${esc(c.capacity || 2)} guest(s)${c.max_capacity
+									&& c.max_capacity !== c.capacity ? ` · max ${c.max_capacity}` : ''}</span>
+								${left != null ? `<span class="es-badge" data-theme="gray">${left} cabin(s) left</span>` : ''}
+								${c.price_rule ? badge('Promo: ' + (c.price_rule.label || 'promotion'), C.orange) : ''}
 								<button class="btn btn-outline-primary btn-sm ml-auto wbz-add-room"
 									data-cat="${esc(c.room_category)}" ${blocked ? 'disabled' : ''}>
-									+ Bilik</button>
+									+ Room</button>
 							</div>
 							<div class="d-flex flex-wrap gap-3 mt-1 small">
 								${prices.map(([lbl, v]) => v ? `
@@ -402,28 +402,28 @@
 								? `<span class="wbz-strike small">${fmtNum(rt.orig)}</span> `
 								: ''}<strong>${fmtNum(rt.rate)}</strong></span>
 							<button class="btn btn-link btn-sm text-ink-red-6 wbz-rm-guest p-0 pl-2"
-								data-ri="${ri}" data-gi="${gi}" ${locked ? 'disabled title="Guest 1 (lead) tidak boleh dibuang"' : ''}>✕</button>
+								data-ri="${ri}" data-gi="${gi}" ${locked ? 'disabled title="Guest 1 (lead) cannot be removed"' : ''}>✕</button>
 						</div>`;
 				}).join('');
 				const solo = isCruise() && roomPax(room) === 1;
 				const privSel = solo ? `
 					<div class="d-flex flex-wrap gap-2 align-items-center mt-2">
-						<span class="text-muted small">Privasi bilik:</span>
+						<span class="text-muted small">Room privacy:</span>
 						<select class="form-control form-control-sm wbz-privacy" data-ri="${ri}"
 							style="max-width:220px">
 							<option value="Private" ${room.room_privacy !== 'Open Sharing' ? 'selected' : ''}>
-								Private — sorangan</option>
+								Private — solo</option>
 							<option value="Open Sharing" ${room.room_privacy === 'Open Sharing' ? 'selected' : ''}>
-								Open Sharing — cari roommate</option>
+								Open Sharing — find roommate</option>
 						</select>
 					</div>` : '';
 				return `
 					<div class="wbz-room mt-2">
 						<div class="d-flex flex-wrap gap-2 align-items-center">
-							<strong>Bilik ${ri + 1} — ${esc(cab?.room_name || room.room_category)}</strong>
-							<span class="es-badge" data-theme="gray">${roomPax(room)} tetamu</span>
+							<strong>Room ${ri + 1} — ${esc(cab?.room_name || room.room_category)}</strong>
+							<span class="es-badge" data-theme="gray">${roomPax(room)} guest(s)</span>
 							<button class="btn btn-outline-danger btn-sm ml-auto wbz-rm-room"
-								data-ri="${ri}">Buang Bilik</button>
+								data-ri="${ri}">Remove Room</button>
 						</div>
 						<div class="wbz-guests mt-1">${guestRows}</div>
 						<div class="d-flex flex-wrap gap-2 mt-2">
@@ -462,10 +462,10 @@
 								<div>
 									<strong>${esc(p.addon_package_name || p.addon_package)}</strong>
 									${badge(p.scope || 'Per Booking', C.gray)}
-									${p.sold_out ? badge('Habis', C.red) : ''}
-									${p.cutoff_closed ? badge('Cutoff tutup', C.orange) : ''}
+									${p.sold_out ? badge('Sold Out', C.red) : ''}
+									${p.cutoff_closed ? badge('Cutoff closed', C.orange) : ''}
 									${p.remaining != null && !p.sold_out
-										? `<span class="text-muted small ml-1">· ${p.remaining} tinggal</span>` : ''}
+										? `<span class="text-muted small ml-1">· ${p.remaining} left</span>` : ''}
 								</div>
 								<span class="ml-auto font-weight-bold">${wbzMoney(p.unit_price)}</span>
 								<div class="d-flex align-items-center gap-1">
@@ -479,11 +479,11 @@
 							</div>`;
 						}).join('')}
 					</div>`).join('')
-					: `<p class="text-muted mb-0">Tiada add-on scoped untuk offer ini.</p>`;
+					: `<p class="text-muted mb-0">No add-ons scoped for this offer.</p>`;
 				return card(12, '2 · Add-on', `
-					<div class="text-muted small mb-1">Add-on di-re-price & di-validate
-						semula server-side semasa confirm (stok, cutoff, had qty).
-						${ePax ? `Pax layak per-pax: <strong>${ePax}</strong> (main + extra bed).` : ''}</div>
+					<div class="text-muted small mb-1">Add-ons are re-priced & re-validated
+						server-side on confirm (stock, cutoff, qty limits).
+						${ePax ? `Eligible pax: <strong>${ePax}</strong> (main + extra bed).` : ''}</div>
 					${groupHtml}
 				`) + actionRow('Next →');
 			};
@@ -497,12 +497,12 @@
 						<input class="form-control form-control-sm wbz-billing"
 							data-key="${key}" value="${esc(b[key] || '')}">
 					</div>`;
-				return card(12, '3 · Pelanggan', `
+				return card(12, '3 · Customer', `
 					<div class="alert alert-light border small mb-3">
-						Booking <strong>on-behalf</strong> — OTP email dilangkau
-						(staf: <strong>${esc(wiz.ctx.on_behalf.full_name)}</strong>,
+						Booking <strong>on-behalf</strong> — OTP email skipped
+						(staff: <strong>${esc(wiz.ctx.on_behalf.full_name)}</strong>,
 						channel <strong>${esc(wiz.ctx.on_behalf.channel)}</strong>).
-						Akaun portal traveller dijana automatik untuk email baharu.
+						A traveller portal account is auto-generated for new emails.
 					</div>
 					<div class="d-flex flex-wrap gap-2 align-items-end mb-2">
 						<div class="form-group flex-grow-1 mb-0" style="max-width:360px">
@@ -511,37 +511,37 @@
 								type="email" value="${esc(b.email || '')}" placeholder="customer@email.com">
 						</div>
 						<input class="form-control form-control-sm wbz-lookup-q"
-							style="max-width:220px" placeholder="atau cari ikut email/telefon…">
-						<button class="btn btn-default btn-sm wbz-lookup">Cari Pelanggan</button>
+							style="max-width:220px" placeholder="or search by email/phone…">
+						<button class="btn btn-default btn-sm wbz-lookup">Find Customer</button>
 					</div>
 					<div class="form-row">
 						<div class="form-group col-md-6">
-							<label class="control-label">Nama penuh</label>
+							<label class="control-label">Full Name</label>
 							<input class="form-control form-control-sm wbz-billing"
 								data-key="full_name" value="${esc(b.full_name || '')}">
 						</div>
 						<div class="form-group col-md-6">
-							<label class="control-label">Telefon</label>
+							<label class="control-label">Phone</label>
 							<input class="form-control form-control-sm wbz-billing"
 								data-key="phone" value="${esc(b.phone || '')}" placeholder="+6012-3456789">
 						</div>
 					</div>
-					<div class="text-muted small mb-1">Alamat billing (untuk bil/invois):</div>
+					<div class="text-muted small mb-1">Billing address (for invoice):</div>
 					<div class="form-row">
 						<div class="form-group col-md-12">${''}
-							<label class="control-label">Alamat</label>
+							<label class="control-label">Address</label>
 							<input class="form-control form-control-sm wbz-billing"
 								data-key="address_line1" value="${esc(b.address_line1 || '')}">
 						</div>
 					</div>
 					<div class="form-row">
-						${addrField('city', 'Bandar', 'col-md-4')}
-						${addrField('postcode', 'Poskod', 'col-md-2')}
-						${addrField('state', 'Negeri', 'col-md-2')}
+						${addrField('city', 'City', 'col-md-4')}
+						${addrField('postcode', 'Postcode', 'col-md-2')}
+						${addrField('state', 'State', 'col-md-2')}
 						<div class="form-group col-md-4">
-							<label class="control-label">Negara</label>
+							<label class="control-label">Country</label>
 							<select class="form-control form-control-sm wbz-billing" data-key="country">
-								<option value="">— Pilih negara —</option>
+								<option value="">— Select country —</option>
 								${wiz.countries.map((c) => `<option value="${esc(c.name)}"
 									${c.name === b.country ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
 							</select>
@@ -575,37 +575,37 @@
 							${!ok ? 'disabled' : ''} ${wiz.payment_method === val && ok ? 'checked' : ''}>
 						<span><strong>${esc(lbl)}</strong>
 							${note ? `<span class="text-muted small"> — ${esc(note)}</span>` : ''}
-							${!ok ? '<span class="text-muted small"> (tiada untuk currency ini)</span>' : ''}</span>
+							${!ok ? '<span class="text-muted small"> (unavailable for this currency)</span>' : ''}</span>
 					</label>`;
 
 				const bankBlock = wiz.payment_method === 'Manual Transfer' ? `
 					<div class="wbz-manual mt-2">
-						<div class="text-muted small mb-1">Bank transfer kepada:</div>
+						<div class="text-muted small mb-1">Bank transfer to:</div>
 						<div class="mb-2 small"><strong>${esc(bank.bank_name || '')}</strong>
 							${bank.account_name ? ` — ${esc(bank.account_name)}` : ''}
 							${bank.account_number ? ` · <strong>${esc(bank.account_number)}</strong>` : ''}
-							${!bank.account_number ? '<span class="text-muted">tiada akaun dikonfigurasi</span>' : ''}</div>
+							${!bank.account_number ? '<span class="text-muted">no account configured</span>' : ''}</div>
 						<div class="form-row">
 							<div class="form-group col-md-5">
-								<label class="control-label">Rujukan bank customer <span class="text-ink-red-6">*</span></label>
+								<label class="control-label">Customer bank reference <span class="text-ink-red-6">*</span></label>
 								<input class="form-control form-control-sm wbz-bank-ref"
 									value="${esc(wiz.bank.ref)}">
 							</div>
 							<div class="form-group col-md-3">
-								<label class="control-label">Tarikh transfer</label>
+								<label class="control-label">Transfer date</label>
 								<input type="date" class="form-control form-control-sm wbz-bank-date"
 									value="${esc(wiz.bank.date)}">
 							</div>
 							<div class="form-group col-md-4">
-								<label class="control-label">Nota</label>
+								<label class="control-label">Note</label>
 								<input class="form-control form-control-sm wbz-bank-note"
 									value="${esc(wiz.bank.note)}">
 							</div>
 						</div>
 						<div class="form-group">
-							<label class="control-label">Resit pembayaran <span class="text-ink-red-6">*</span></label>
+							<label class="control-label">Payment receipt <span class="text-ink-red-6">*</span></label>
 							<input type="file" class="wbz-receipt" accept="image/*,.pdf">
-							${wiz.receipt ? '<span class="text-ink-green-7 small ml-2">✓ resit dilampir</span>'
+							${wiz.receipt ? '<span class="text-ink-green-7 small ml-2">✓ receipt attached</span>'
 								: '<span class="text-muted small ml-2">JPG/PNG/PDF ≤ 2MB</span>'}
 						</div>
 					</div>` : '';
@@ -617,12 +617,12 @@
 						<span>${esc(sp.sales_person_name || sp.name)}</span>
 					</label>`).join('');
 
-				return card(12, '4 · Bayaran', `
+				return card(12, '4 · Payment', `
 					<div class="wbz-totals mb-3">
 						${t.retail != null ? `<div class="wbz-totrow text-muted">
-							<span>Harga asal</span>
+							<span>Original price</span>
 							<span class="wbz-strike">${wbzMoney(t.retail)}</span></div>` : ''}
-						<div class="wbz-totrow"><span>Jumlah (harga promo)</span>
+						<div class="wbz-totrow"><span>Total (promo price)</span>
 							<span>${wbzMoney(t.grand)}</span></div>
 						${t.v > 0 ? `<div class="wbz-totrow text-ink-green-7">
 							<span>Voucher ${esc(wiz.voucher.applied)}</span>
@@ -630,32 +630,32 @@
 						${t.ref > 0 ? `<div class="wbz-totrow text-ink-green-7">
 							<span>Referral ${esc(wiz.affiliate.applied)} (${t.refPct}%)</span>
 							<span>−${wbzMoney(t.ref)}</span></div>` : ''}
-						<div class="wbz-totrow wbz-net"><span><strong>Jumlah bayaran</strong></span>
+						<div class="wbz-totrow wbz-net"><span><strong>Total payable</strong></span>
 							<span><strong>${wbzMoney(t.net)}</strong></span></div>
 						${wiz.payment_method !== 'Pay Later' ? `
-						<div class="wbz-totrow mt-1"><span>Bayaran kini
-							(${depositBlocked ? 'penuh — dalam tetingkap bayaran akhir'
-								: wiz.payment_type === 'Full Payment' ? 'penuh'
+						<div class="wbz-totrow mt-1"><span>Pay now
+							(${depositBlocked ? 'full — within final payment window'
+								: wiz.payment_type === 'Full Payment' ? 'full'
 								: `deposit ${pct}%`})</span>
 							<span>${wbzMoney(due)}</span></div>
 						${cbAmt > 0 ? `<div class="wbz-totrow text-ink-green-7">
 							<span>Cashback manual transfer (${cbPct}%)</span>
 							<span>−${wbzMoney(cbAmt)}</span></div>
-						<div class="wbz-totrow"><span><strong>Tunai diterima</strong></span>
+						<div class="wbz-totrow"><span><strong>Cash received</strong></span>
 							<span><strong>${wbzMoney(round2(due - cbAmt))}</strong></span></div>` : ''}
 						` : ''}
 						${pct > 0 && !depositBlocked ? `<div class="text-muted small">
-							Baki: ${wbzMoney(round2(t.net - due))} — tempoh
-							${fd || wiz.ctx.default_final_payment_days} hari sebelum berlepas.</div>` : ''}
+							Balance: ${wbzMoney(round2(t.net - due))} — due
+							${fd || wiz.ctx.default_final_payment_days} days before departure.</div>` : ''}
 					</div>
 
 					<div class="wbz-pay-methods">
 						${methodRow('Online Payment', 'Online Payment', onlineOk,
-							'jana pautan Stripe')}
+							'generate Stripe link')}
 						${methodRow('Manual Transfer', 'Manual Transfer', manualOk,
-							'rekod resit + rujukan bank')}
+							'record receipt + bank reference')}
 						${methodRow('Pay Later', 'Pay Later (Held Booking)', true,
-							'tahan tempahan, bayar kemudian')}
+							'hold booking, pay later')}
 					</div>
 					${wiz.payment_method !== 'Pay Later' ? `
 					<div class="d-flex flex-wrap gap-3 mt-2 wbz-ptypes">
@@ -668,16 +668,16 @@
 						<label class="d-flex align-items-center gap-2">
 							<input type="radio" name="wbz-pt" value="Full Payment" class="wbz-ptype"
 								${wiz.payment_type === 'Full Payment' || depositBlocked ? 'checked' : ''}>
-							<span>Bayaran Penuh — ${wbzMoney(t.net)}</span>
+							<span>Full Payment — ${wbzMoney(t.net)}</span>
 						</label>
 					</div>
-					${depositBlocked ? `<div class="text-muted small mt-1">Deposit tidak tersedia —
-						dalam tetingkap bayaran akhir (departure − ${fd} hari) atau deposit 0%.</div>` : ''}
+					${depositBlocked ? `<div class="text-muted small mt-1">Deposit unavailable —
+						within the final payment window (departure − ${fd} days) or 0% deposit.</div>` : ''}
 					` : ''}
 					${onlineOk ? '' : `<div class="text-muted small mt-1">
 						${!wiz.pay.online_payment_by_currency?.[cur]
-							? 'Payment gateway tidak dikonfigurasi untuk ' + esc(cur) + '.'
-							: `Online memerlukan minimum ${wbzMoney(wiz.pay.online_payment_min_amount)}.`}</div>`}
+							? 'Payment gateway not configured for ' + esc(cur) + '.'
+							: `Online requires a minimum of ${wbzMoney(wiz.pay.online_payment_min_amount)}.`}</div>`}
 					${bankBlock}
 
 					<div class="form-row mt-3">
@@ -686,31 +686,31 @@
 							<div class="d-flex gap-2">
 								<input class="form-control form-control-sm wbz-voucher-in"
 									value="${esc(wiz.voucher.code)}" ${wiz.voucher.applied ? 'disabled' : ''}
-									placeholder="Kod voucher">
+									placeholder="Voucher code">
 								<button class="btn btn-default btn-sm wbz-voucher-apply"
 									${wiz.voucher.applied ? 'disabled' : ''}>${wiz.voucher.applied ? '✓' : 'Apply'}</button>
-								${wiz.voucher.applied ? `<button class="btn btn-link btn-sm text-ink-red-6 wbz-voucher-rm">buang</button>` : ''}
+								${wiz.voucher.applied ? `<button class="btn btn-link btn-sm text-ink-red-6 wbz-voucher-rm">remove</button>` : ''}
 							</div>
 							${voucherMsg()}
 						</div>
 						<div class="form-group col-md-6">
-							<label class="control-label">Kod referral</label>
+							<label class="control-label">Referral code</label>
 							<div class="d-flex gap-2">
 								<input class="form-control form-control-sm wbz-aff-in"
 									value="${esc(wiz.affiliate.code)}" ${wiz.affiliate.applied ? 'disabled' : ''}
-									placeholder="Kod referral">
+									placeholder="Referral code">
 								<button class="btn btn-default btn-sm wbz-aff-apply"
 									${wiz.affiliate.applied ? 'disabled' : ''}>${wiz.affiliate.applied ? '✓' : 'Apply'}</button>
-								${wiz.affiliate.applied ? `<button class="btn btn-link btn-sm text-ink-red-6 wbz-aff-rm">buang</button>` : ''}
+								${wiz.affiliate.applied ? `<button class="btn btn-link btn-sm text-ink-red-6 wbz-aff-rm">remove</button>` : ''}
 							</div>
 							${affMsg()}
 						</div>
 					</div>
 					${spRows ? `<div class="form-group">
-						<label class="control-label">Sales persons (opsyenal)</label>
+						<label class="control-label">Sales persons (optional)</label>
 						<div class="d-flex flex-wrap">${spRows}</div></div>` : ''}
 					<div class="form-group">
-						<label class="control-label">Mesej / nota (opsyenal)</label>
+						<label class="control-label">Message / note (optional)</label>
 						<textarea class="form-control form-control-sm wbz-msg" rows="2"
 							maxlength="2000">${esc(wiz.customer_message)}</textarea>
 					</div>
@@ -718,13 +718,13 @@
 					<div class="wbz-terms mt-2">
 						<label class="d-flex align-items-start gap-2 mb-1">
 							<input type="checkbox" class="wbz-terms-ok" ${wiz.terms_ok ? 'checked' : ''}>
-							<span>Customer telah baca & bersetuju dengan
+							<span>Customer has read & agrees to the
 								<strong>${esc(wiz.ctx.terms.title)}</strong>
-								<button class="btn btn-link btn-sm wbz-terms-view p-0 pl-1">(papar)</button></span>
+								<button class="btn btn-link btn-sm wbz-terms-view p-0 pl-1">(view)</button></span>
 						</label>
 						<div class="wbz-terms-body d-none small border rounded p-2">${wiz.ctx.terms.content || ''}</div>
 					</div>` : ''}
-				`) + actionRow(wiz.busy ? 'Mencipta booking…' : 'Cipta Booking');
+				`) + actionRow(wiz.busy ? 'Creating booking…' : 'Create Booking');
 			};
 
 			const voucherMsg = () => {
@@ -746,7 +746,7 @@
 				$body.html(`
 					<div class="wbz-wrap">
 						<div class="d-flex flex-wrap gap-2 align-items-center mb-3 text-ink-green-7">${stepDots()}</div>
-						${card(12, '✓ Booking Dicipta', `
+						${card(12, '✓ Booking Created', `
 							<div class="d-flex flex-wrap gap-2 align-items-baseline mb-3">
 								<h4 class="mb-0 font-weight-bold">${esc(r.booking_number)}</h4>
 								${badge(r.booking_status || 'Pending', C.orange)}
@@ -754,35 +754,35 @@
 								<span class="text-muted small ml-auto">SO: ${esc(r.sales_order || '')}</span>
 							</div>
 							<div class="form-row">
-								${field('Jumlah (promo)', wbzMoney(r.grand_total), 'col-md-3 col-6')}
-								${(r.voucher_discount || r.referral_discount) ? field('Diskaun', wbzMoney(
+								${field('Total (promo)', wbzMoney(r.grand_total), 'col-md-3 col-6')}
+								${(r.voucher_discount || r.referral_discount) ? field('Discount', wbzMoney(
 									round2((r.voucher_discount || 0) + (r.referral_discount || 0))), 'col-md-3 col-6') : ''}
-								${field('Bayaran kini', wbzMoney(r.amount_due || 0), 'col-md-3 col-6')}
-								${field('Kaedah', esc(r.payment_method || ''), 'col-md-3 col-6')}
+								${field('Pay now', wbzMoney(r.amount_due || 0), 'col-md-3 col-6')}
+								${field('Method', esc(r.payment_method || ''), 'col-md-3 col-6')}
 							</div>
 							${r.payment_url ? `
 							<div class="d-flex flex-wrap gap-2 mt-2">
 								<a class="btn btn-primary btn-sm" href="${esc(r.payment_url)}"
-									target="_blank" rel="noopener">Buka Halaman Bayaran ↗</a>
-								<button class="btn btn-default btn-sm wbz-copy-link">Salin Pautan Bayaran</button>
+									target="_blank" rel="noopener">Open Payment Page ↗</a>
+								<button class="btn btn-default btn-sm wbz-copy-link">Copy Payment Link</button>
 							</div>
-							<div class="text-muted small mt-1">Pautan Stripe untuk customer —
-								boleh dihantar melalui WhatsApp/emel.</div>` : ''}
+							<div class="text-muted small mt-1">Stripe link for the customer —
+								can be sent via WhatsApp/email.</div>` : ''}
 							${r.cashback_amount > 0 ? `<div class="text-ink-green-7 small mt-2">
 								Cashback manual transfer: ${wbzMoney(r.cashback_amount)}</div>` : ''}
 							${r.addons_created ? `<div class="small mt-2">Add-on order:
 								<strong>${esc(r.addon_order || '')}</strong>
 								(${wbzMoney(r.addon_total || 0)})</div>` : ''}
 							${r.addons_error ? `<div class="alert alert-warning mt-2 mb-0 small">
-								<strong>Add-on gagal dicipta</strong> (booking utama kekal sah):<br>
+								<strong>Add-on creation failed</strong> (main booking remains valid):<br>
 								${esc(r.addons_error)}</div>` : ''}
 							${r.payment_setup_failed ? `<div class="alert alert-warning mt-2 mb-0 small">
-								Payment setup gagal: ${esc(r.payment_error || '')} —
-								guna Pay Later / manual payment link kemudian.</div>` : ''}
+								Payment setup failed: ${esc(r.payment_error || '')} —
+								use Pay Later / manual payment link later.</div>` : ''}
 							<div class="d-flex flex-wrap gap-2 mt-3">
 								<button class="btn btn-primary btn-sm wbz-open-booking"
-									data-bkg="${esc(r.booking)}">Buka Booking →</button>
-								<button class="btn btn-default btn-sm wbz-again">Tempah Lagi</button>
+									data-bkg="${esc(r.booking)}">Open Booking →</button>
+								<button class="btn btn-default btn-sm wbz-again">Book Again</button>
 							</div>
 						`)}`);
 				wireResult();
@@ -818,12 +818,12 @@
 				});
 				$b.find('.wbz-add-room').on('click', function () {
 					if (wiz.rooms.length >= maxCabins()) {
-						frappe.show_alert({ message: `Maksimum ${wiz.ctx.max_cabins} bilik/booking`,
+						frappe.show_alert({ message: `Maximum ${wiz.ctx.max_cabins} rooms/booking`,
 							indicator: 'red' }); return;
 					}
 					const cat = String($(this).data('cat'));
 					if (poolLeft(cat) <= 0) {
-						frappe.show_alert({ message: 'Kabin kategori ini telah penuh (kolam sailing)',
+						frappe.show_alert({ message: 'This cabin category is fully booked (sailing pool)',
 							indicator: 'red' }); return;
 					}
 					// Bilik baru bermula 1 lead guest — adult + main berth.
@@ -913,7 +913,7 @@
 					const f = this.files && this.files[0];
 					if (!f) { wiz.receipt = null; return; }
 					if (f.size > 2 * 1024 * 1024) {
-						frappe.show_alert({ message: 'Resit melebihi 2MB — mampatkan dahulu',
+						frappe.show_alert({ message: 'Receipt exceeds 2MB — compress it first',
 							indicator: 'red' });
 						this.value = ''; wiz.receipt = null; return;
 					}
@@ -951,7 +951,7 @@
 
 				// Navigasi aksi
 				$b.find('.wbz-cancel').on('click', () => {
-					frappe.confirm('Buang pendaftaran booking ini?', () =>
+					frappe.confirm('Discard this booking?', () =>
 						frappe.set_route('travel-manager', 'booking-group'));
 				});
 				$b.find('.wbz-back').on('click', () => {
@@ -973,7 +973,7 @@
 					const url = wiz.result?.payment_url || '';
 					if (!url) return;
 					navigator.clipboard?.writeText(url).then(() =>
-						frappe.show_alert({ message: 'Pautan bayaran disalin', indicator: 'green' }));
+						frappe.show_alert({ message: 'Payment link copied', indicator: 'green' }));
 				});
 			};
 
@@ -995,11 +995,11 @@
 					wiz.billing.full_name = (res.customer_name || '').toUpperCase();
 					wiz.billing.phone = res.phone || wiz.billing.phone;
 					Object.assign(wiz.billing, res.address || {});
-					frappe.show_alert({ message: 'Pelanggan dijumpai — borang diautofill',
+					frappe.show_alert({ message: 'Customer found — form autofilled',
 						indicator: 'green' });
 					render();
 				} else {
-					frappe.show_alert({ message: 'Tiada pelanggan dijumpai — isi borang baharu',
+					frappe.show_alert({ message: 'No customer found — fill in a new form',
 						indicator: 'orange' });
 				}
 			};
@@ -1020,7 +1020,7 @@
 					selections: JSON.stringify(sels),
 					is_cruise: isCruise(),
 				});
-				wiz.voucher.checked = res || { valid: false, message: 'Sila Cuba Lagi' };
+				wiz.voucher.checked = res || { valid: false, message: 'Please try again' };
 				wiz.voucher.applied = res?.valid ? code : '';
 				render();
 			};
@@ -1033,7 +1033,7 @@
 					code,
 					travel_date: wiz.offer.travel_date || '',
 				});
-				wiz.affiliate.checked = res || { valid: false, message: 'Sila Cuba Lagi' };
+				wiz.affiliate.checked = res || { valid: false, message: 'Please try again' };
 				wiz.affiliate.applied = res?.valid ? code : '';
 				render();
 			};
@@ -1083,37 +1083,37 @@
 
 			const validateStep = () => {
 				if (wiz.step === 1) {
-					if (!wiz.details) return 'Pilih Trip & Package Offer dahulu.';
-					if (!wiz.rooms.length) return 'Pilih sekurang-kurangnya SATU bilik.';
+					if (!wiz.details) return 'Select a Trip & Package Offer first.';
+					if (!wiz.rooms.length) return 'Select at least ONE room.';
 					const bad = wiz.rooms.find((r) => gCount(r, 'main') < 1);
-					if (bad) return 'Setiap bilik mesti ada sekurang-kurangnya 1 Main Guest.';
+					if (bad) return 'Each room must have at least 1 Main Guest.';
 				}
 				if (wiz.step === 3) {
 					const b = readBilling();
 					if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email))
-						return 'Email customer tidak sah.';
-					if (!b.full_name) return 'Nama penuh customer wajib diisi.';
+						return 'Invalid customer email.';
+					if (!b.full_name) return 'Customer full name is required.';
 					if (b.phone.replace(/\D/g, '').length < 7)
-						return 'Telefon customer tidak sah (min. 7 digit).';
+						return 'Invalid customer phone (min. 7 digits).';
 					const missing = ['address_line1', 'city', 'postcode', 'state', 'country']
 						.filter((k) => !b[k]);
 					if (missing.length)
-						return 'Alamat billing tidak lengkap: ' + missing.join(', ');
+						return 'Billing address incomplete: ' + missing.join(', ');
 				}
 				if (wiz.step === 4) {
 					const t = totals();
 					if (wiz.payment_method === 'Manual Transfer') {
 						if (!($body.find('.wbz-bank-ref').val() || '').trim())
-							return 'Rujukan bank transfer wajib diisi.';
-						if (!wiz.receipt) return 'Lampirkan resit pembayaran.';
+							return 'Bank transfer reference is required.';
+						if (!wiz.receipt) return 'Attach the payment receipt.';
 					}
 					if (wiz.payment_method === 'Online Payment'
 						&& wiz.pay.online_payment_min_amount
 						&& t.net < wiz.pay.online_payment_min_amount)
-						return 'Online memerlukan minimum '
+						return 'Online requires a minimum of '
 							+ wbzMoney(wiz.pay.online_payment_min_amount) + '.';
 					if (wiz.ctx.terms && !wiz.terms_ok)
-						return 'Tandakan persetujuan Terms & Conditions dahulu.';
+						return 'Tick the Terms & Conditions consent first.';
 				}
 				return null;
 			};
@@ -1167,12 +1167,12 @@
 						addons: JSON.stringify(addonLines()),
 					});
 					if (!res || !res.success)
-						throw new Error(res?.message || 'Booking gagal dicipta.');
+						throw new Error(res?.message || 'Booking creation failed.');
 					wiz.result = res;
 					frappe.show_alert({ message: 'Booking ' + res.booking_number
-						+ ' dicipta', indicator: 'green' });
+						+ ' created', indicator: 'green' });
 				} catch (e) {
-					frappe.msgprint({ title: 'Booking Gagal',
+					frappe.msgprint({ title: 'Booking Failed',
 						message: e.message || frappe.get_error_message?.() || String(e),
 						indicator: 'red' });
 				}
@@ -1185,7 +1185,7 @@
 				{ label: 'Travel Manager', route: ['travel-manager'] },
 				{ label: 'Booking', route: ['travel-manager', 'booking'] },
 				{ label: 'Booking Group', route: ['travel-manager', 'booking-group'] },
-				{ label: 'Booking Baru' },
+				{ label: 'New Booking' },
 			]);
 			$body.html(loading());
 

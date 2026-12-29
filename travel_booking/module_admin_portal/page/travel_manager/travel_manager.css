@@ -5014,3 +5014,21 @@ body.tm-booking-active .form-group.frappe-control:last-child { margin-bottom: 0;
 .mba-pair-x { color: var(--ink-gray-6); font-size: 14px; }
 .mba-pair-apply { margin-left: auto; }
 .mba-pair-unpaired { font-size: 12px; padding: 2px 8px; }
+
+/* ══ SALES TEAM (.tm-st-*) ══
+   [v80 Dis 2026] Modul Sales Team — direktori + detail Sales Group /
+   Sales Person dan ledger komisen (tm_sales_team.js). Kad KPI & tier
+   guna komponen stok .card / .table; hanya nilai saiz, bar progres dan
+   penekanan baris tier aktif yang memerlukan kelas sendiri. Token sahaja
+   (tiada warna literal) — selari keluarga .mba-*. */
+
+.tm-st-kpi-v { font-size: 1.35rem; line-height: 1.25; }
+.tm-st-bar {
+	height: 8px;
+	border-radius: var(--radius);
+	background: var(--surface-gray-2);
+	overflow: hidden;
+}
+.tm-st-bar-fill { height: 100%; background: var(--surface-blue-7); }
+.tm-st-bar-fill.is-top { background: var(--outline-green-6); }
+.tm-st-tier tr.is-active td { font-weight: 600; }

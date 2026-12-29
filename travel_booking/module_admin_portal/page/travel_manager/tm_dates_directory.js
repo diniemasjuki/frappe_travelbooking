@@ -88,13 +88,13 @@
 			const offersTotal = tddRows.reduce((n, r) => n + (r.packages_count || 0), 0);
 			const soldTotal = tddRows.reduce((n, r) => n + (r.sold_pax || 0), 0);
 			return summaryStrip([
-				{ label: 'Tarikh', value: truncated ? `${shown} / ${tddTotal}` : shown },
+				{ label: 'Dates', value: truncated ? `${shown} / ${tddTotal}` : shown },
 				{ label: 'Active', value: bySt('Active'), tone: C.green },
-				{ label: 'Draf', value: bySt('Draft'), tone: C.gray },
-				{ label: 'Dibatalkan', value: bySt('Cancelled'), tone: C.red },
+				{ label: 'Draft', value: bySt('Draft'), tone: C.gray },
+				{ label: 'Cancelled', value: bySt('Cancelled'), tone: C.red },
 				{ label: 'Offer', value: offersTotal },
-				{ label: 'Pax dijual', value: soldTotal },
-				...(truncated ? [{ value: `⚠ Paparan terhad ${shown} (cap 1000) — gunakan carian`,
+				{ label: 'Sold Pax', value: soldTotal },
+				...(truncated ? [{ value: `⚠ Limited to ${shown} (cap 1000) — use search`,
 					tone: C.orange }] : []),
 			]);
 		};
@@ -161,7 +161,7 @@
 		// | Return | Category | Status | Offers | Pax | aksi).
 		const tddGroupHeaderHtml = (g, firstRow, count) => `
 			<tr class="tm-dd-group table-light" data-trip="${esc(g)}"
-				title="Klik untuk runtuh/buka kumpulan trip ini">
+				title="Click to collapse/expand this trip group">
 				<td colspan="8">
 					<span class="tm-dd-grp-caret text-muted"
 						aria-hidden="true">${tddCollapsed.has(g) ? '▸' : '▾'}</span>
@@ -170,7 +170,7 @@
 							class="tm-dd-trip font-weight-bold"
 							data-trip="${esc(firstRow.trip)}">${esc(firstRow.trip_label || firstRow.trip)}</a>
 							<span class="text-muted text-small text-monospace">${esc(firstRow.trip)}</span>`
-						: '<strong class="text-muted">Tanpa trip</strong>'}
+						: '<strong class="text-muted">No Trip</strong>'}
 					${firstRow.trip && firstRow.is_a_cruise_trip
 						? ` ${badge('Cruise', C.blue)}` : ''}
 					<span class="text-muted text-small ml-2">${count} date${count === 1 ? '' : 's'}</span>
@@ -188,7 +188,7 @@
 				data-name="${esc(d.name)}">
 				<td class="text-center"><input type="checkbox" class="tm-dd-sel"
 					data-name="${esc(d.name)}" ${tddSel.has(d.name) ? 'checked' : ''}
-					title="Pilih tarikh utk bulk edit/padam"/></td>
+					title="Select date for bulk edit/delete"/></td>
 				<td class="text-nowrap">
 					${d.trip && d.name
 						? `<a href="javascript:void(0)"
@@ -209,10 +209,10 @@
 				<td class="text-nowrap text-right">
 					${tddCanWrite ? `<button type="button"
 						class="btn btn-xs btn-default tm-dd-edit"
-						data-name="${esc(d.name)}" title="Edit tarikh">✏️</button>` : ''}
+						data-name="${esc(d.name)}" title="Edit date">✏️</button>` : ''}
 					${tddCanDelete ? `<button type="button"
 						class="btn btn-xs btn-danger tm-dd-del"
-						data-name="${esc(d.name)}" title="Padam tarikh (+ offer anak)">🗑</button>` : ''}
+						data-name="${esc(d.name)}" title="Delete date (+ child offers)">🗑</button>` : ''}
 				</td>
 			</tr>`;
 
@@ -345,14 +345,14 @@
 							disabled>✏️ Bulk Edit</button>` : ''}
 						${tddCanDelete ? `<button type="button"
 							class="btn btn-default btn-xs" id="tm-dd-bulk-del" disabled
-							title="Padam tarikh dipilih (+ offer anak)">🗑</button>` : ''}
+							title="Delete selected dates (+ child offers)">🗑</button>` : ''}
 					</div>` : ''}`,
 				pageSize: 10,
 				pageSizeOptions: [10, 25, 50, 100],
 				headers: [
 					// EXT {raw} — HTML mentah (checkbox select-all header).
 					{ raw: `<input type="checkbox" id="tm-dd-selall"
-						title="Pilih semua baris dipaparkan"/>` },
+						title="Select all visible rows"/>` },
 					'Departure Date', 'Return Date', 'Trip Category',
 					'Status', { text: 'Offers', cls: 'text-center' },
 					{ text: 'Pax', cls: 'text-center' }, '',
@@ -430,12 +430,12 @@
 					<div class="input-group input-group-sm">
 						<input type="text" autocomplete="off"
 							class="form-control tm-dd-trip-input"
-							placeholder="Filter by trip — taip untuk cari nama / ID trip…"
+							placeholder="Filter by trip — type to search name / trip ID…"
 							aria-label="Filter by trip">
 						<div class="input-group-append">
 							<button type="button"
 								class="btn btn-outline-secondary tm-dd-trip-clear d-none"
-								title="Buang penapis trip">✕</button>
+								title="Clear trip filter">✕</button>
 						</div>
 					</div>
 					<div class="dropdown-menu tm-dd-trip-list w-100"
@@ -460,13 +460,13 @@
 						class="dropdown-item tm-dd-trip-opt${i === 0 ? ' active' : ''}"
 						data-label="${esc(t.label)}">
 						${t.label === '—'
-							? '<strong class="text-muted">Tanpa trip</strong>'
+							? '<strong class="text-muted">No Trip</strong>'
 							: `<span class="font-weight-bold">${esc(t.label)}</span>`}
 						${t.id ? `<span class="text-muted text-small text-monospace">${esc(t.id)}</span>` : ''}
 						${t.cruise ? ` ${badge('Cruise', C.blue)}` : ''}
 						<span class="text-muted text-small ml-2">${t.count} date${t.count === 1 ? '' : 's'}</span>
 					</button>`).join('')
-				: '<div class="dropdown-item text-muted text-small">Tiada trip sepadan.</div>');
+				: '<div class="dropdown-item text-muted text-small">No matching trips.</div>');
 				$tripList.addClass('show');
 			};
 			const tripCloseList = () => $tripList.removeClass('show');
@@ -544,8 +544,8 @@
 					{ fieldname: 'departure_date', fieldtype: 'Date',
 						label: 'Departure Date', reqd: 1,
 						default: curDep,
-						description: 'Perubahan tarikh disinkron ke SEMUA offer '
-							+ 'anak & durasi dikira semula.' },
+						description: 'Date changes are synced to ALL child '
+							+ 'offers & duration is recalculated.' },
 					{ fieldname: 'return_date', fieldtype: 'Date',
 						label: 'Return Date', default: curRet },
 					{ fieldname: 'trip_category', fieldtype: 'Link',
@@ -554,10 +554,10 @@
 					{ fieldname: 'status_editorial', fieldtype: 'Select',
 						label: 'Editorial Status',
 						options: TDD_STATUSES.join('\n'), default: curStatus,
-						description: 'Active/Cancelled perlukan Tour Manager '
-							+ '(disemak di server).' },
+						description: 'Active/Cancelled requires Tour Manager '
+							+ '(validated on server).' },
 				],
-				primary_action_label: '💾 Simpan',
+				primary_action_label: '💾 Save',
 				primary_action: (values) => {
 					const args = {
 						date: d.name,
@@ -579,7 +579,7 @@
 						renderTddTable();
 						tddRefreshMeta();
 						frappe.show_alert({
-							message: `Travel Date ${d.name} disimpan`, indicator: 'green' });
+							message: `Travel Date ${d.name} saved`, indicator: 'green' });
 					}).catch(() => { /* frappe already shows it */ })
 						.always(() => $btn.prop('disabled', false));
 				},
@@ -596,15 +596,15 @@
 			frappe.prompt(
 				[{
 					fieldname: 'confirm_name', fieldtype: 'Data', reqd: 1,
-					label: `Taip <strong>${esc(name)}</strong> untuk sahkan pemadaman`,
-					description: `Travel Date <strong>${esc(name)}</strong> beserta
-						SEMUA offer di dalamnya dipadam selama-lamanya. Pemadaman
-						DISEKAT bila masih ada booking aktif atau pax terjual —
-						mesej sistem menyatakan sebabnya.`,
+					label: `Type <strong>${esc(name)}</strong> to confirm deletion`,
+					description: `Travel Date <strong>${esc(name)}</strong> and
+						ALL offers inside it are permanently deleted. Deletion
+						is BLOCKED when there are active bookings or sold pax —
+						the system message states the reason.`,
 				}],
 				(values) => {
 					if ((values.confirm_name || '').trim() !== name) {
-						frappe.msgprint('Nama tarikh tidak sepadan — pemadaman dibatalkan.');
+						frappe.msgprint('Date name does not match — deletion cancelled.');
 						return;
 					}
 					api('delete_travel_date', { travel_date: name }).then((out) => {
@@ -614,12 +614,12 @@
 						tddTotal = Math.max(tddRows.length, tddTotal - 1);
 						renderTddTable(); tddUpdateButtons(); tddRefreshMeta();
 						frappe.show_alert({
-							message: `Travel Date ${name} dipadam`
+							message: `Travel Date ${name} deleted`
 								+ (out?.deleted?.offers ? ` (${out.deleted.offers} offer)` : ''),
 							indicator: 'red' });
 					}).catch(() => { /* frappe already shows it */ });
 				},
-				__('🗑 Delete Travel Date — tidak boleh dibatalkan'),
+				__('🗑 Delete Travel Date — cannot be undone'),
 			);
 		}
 
@@ -656,8 +656,8 @@
 			});
 			d.$body.html(`
 				<div class="tm-dd-bulk">
-					<div class="text-muted text-small mb-1">Pilih medan untuk dikemas
-						kini pada semua tarikh dipilih:</div>
+					<div class="text-muted text-small mb-1">Select a field to update
+						on all selected dates:</div>
 					<select class="form-control tm-dd-bulk-field">
 						<option value="">— Select Field —</option>
 						${TDD_BULK_FIELDS.map((f) =>
@@ -669,10 +669,10 @@
 							class="btn btn-primary btn-sm tm-dd-bulk-apply" disabled>
 							Apply to All</button>
 					</div>
-					<div class="text-muted text-small mt-2">Status Active/Cancelled
-						memerlukan Tour Manager (gate server). Perubahan tarikh
-						berlepas/pulang melalui dialog ✏️ per baris. Nilai kosong
-						ditolak.</div>
+					<div class="text-muted text-small mt-2">Active/Cancelled status
+						requires Tour Manager (server-side gate). Departure/return
+						date changes are made via the per-row ✏️ dialog. Empty
+						values are rejected.</div>
 				</div>`);
 			let fg = null;
 			const $val = d.$body.find('.tm-dd-bulk-value');
@@ -753,12 +753,12 @@
 		function tdd_bulk_delete_dialog() {
 			const names = [...tddSel];
 			frappe.confirm(
-				`Padam <strong>${names.length}</strong> travel date terpilih
-					beserta SEMUA offer di dalamnya? Tindakan ini
-					<b>tidak boleh dibatalkan</b>.<br>
-					<small class="text-muted">Tarikh yang masih dipaut booking
-					aktif atau pax terjual akan dilangkau (skipped) dan
-					dilaporkan.</small>`,
+				`Delete <strong>${names.length}</strong> selected travel dates
+					and ALL offers inside them? This action
+					<b>cannot be undone</b>.<br>
+					<small class="text-muted">Dates still linked to active
+					bookings or sold pax will be skipped and
+					reported.</small>`,
 				() => {
 					api('bulk_delete_dates', { dates: names }).then((out) => {
 						const deleted = out?.deleted || [];
@@ -774,7 +774,7 @@
 							failed: out?.failed || [] });
 						if (out?.offers_deleted)
 							frappe.show_alert({
-								message: `${out.offers_deleted} offer ikut terpadam`,
+								message: `${out.offers_deleted} child offers deleted`,
 								indicator: 'orange' });
 					}).catch(() => { /* frappe already shows it */ });
 				});

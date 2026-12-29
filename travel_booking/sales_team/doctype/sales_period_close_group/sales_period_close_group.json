@@ -1,0 +1,148 @@
+{
+ "actions": [],
+ "creation": "2026-12-27 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "sales_group",
+  "group_name",
+  "head_of_sales",
+  "column_break_group",
+  "members",
+  "base_rows",
+  "approved_sales_hq",
+  "rate_section",
+  "base_rate_percent",
+  "tier_rate_percent",
+  "bonus_rate_percent",
+  "column_break_rate",
+  "tier_bonus_hq",
+  "head_bonus_percent",
+  "head_bonus_hq",
+  "note"
+ ],
+ "fields": [
+  {
+   "fieldname": "sales_group",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Sales Group",
+   "options": "Sales Group",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "group_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Group Name",
+   "read_only": 1
+  },
+  {
+   "description": "Head of Sales SEMASA tutup bulan — penerima bonus HoS.",
+   "fieldname": "head_of_sales",
+   "fieldtype": "Link",
+   "label": "Head of Sales",
+   "options": "Sales Person",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_group",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Bilangan ahli (bukan node) di bawah node pokok group semasa tutup bulan.",
+   "fieldname": "members",
+   "fieldtype": "Int",
+   "label": "Members",
+   "read_only": 1
+  },
+  {
+   "description": "Bilangan baris Base diluluskan bagi period ini.",
+   "fieldname": "base_rows",
+   "fieldtype": "Int",
+   "label": "Approved Base Rows",
+   "read_only": 1
+  },
+  {
+   "description": "Jumlah asas jualan (mata wang HQ) baris Base diluluskan bagi period ini — penentu tier.",
+   "fieldname": "approved_sales_hq",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Approved Sales (HQ)",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "fieldname": "rate_section",
+   "fieldtype": "Section Break",
+   "label": "Rates"
+  },
+  {
+   "fieldname": "base_rate_percent",
+   "fieldtype": "Percent",
+   "label": "Base Rate (%)",
+   "read_only": 1
+  },
+  {
+   "description": "Kadar ahli mengikut tier tercapai bagi period ini.",
+   "fieldname": "tier_rate_percent",
+   "fieldtype": "Percent",
+   "in_list_view": 1,
+   "label": "Tier Rate (%)",
+   "read_only": 1
+  },
+  {
+   "description": "tier_rate − base_rate — kadar baris Tier Bonus ahli.",
+   "fieldname": "bonus_rate_percent",
+   "fieldtype": "Percent",
+   "in_list_view": 1,
+   "label": "Bonus Rate (%)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_rate",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "tier_bonus_hq",
+   "fieldtype": "Currency",
+   "label": "Tier Bonus (HQ)",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "fieldname": "head_bonus_percent",
+   "fieldtype": "Percent",
+   "label": "Head Bonus (%)",
+   "read_only": 1
+  },
+  {
+   "description": "Bonus Head of Sales = head_bonus% × approved_sales_hq (mata wang HQ).",
+   "fieldname": "head_bonus_hq",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Head of Sales Bonus (HQ)",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Small Text",
+   "label": "Note",
+   "read_only": 1
+  }
+ ],
+ "istable": 1,
+ "modified": "2026-12-27 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Sales Team",
+ "name": "Sales Period Close Group",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

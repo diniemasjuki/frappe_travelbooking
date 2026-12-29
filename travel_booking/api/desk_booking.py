@@ -143,7 +143,7 @@ def list_sellable_offers(trip: Optional[str] = None, q: Optional[str] = None,
 		filters=filters,
 		or_filters=or_filters,
 		fields=[
-			"name", "offer_name", "package", "trip", "travel_date",
+			"name", "offer_name", "trip", "travel_date",
 			"currency", "departure_date", "return_date", "ship_name",
 			"cruise_schedule", "deposit_percent", "final_payment_days",
 		],

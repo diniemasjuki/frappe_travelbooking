@@ -58,9 +58,9 @@
 		const pending = abkRows.filter((r) => (r.status || '') === 'Pending').length;
 		return summaryStrip([
 			{ label: 'Order', value: truncated ? `${shown} / ${abkTotal}` : shown },
-			...Object.entries(perCur).map(([cur, amt]) => ({ label: `Nilai ${cur}`, value: fmtNum(amt) })),
+			...Object.entries(perCur).map(([cur, amt]) => ({ label: `Value ${cur}`, value: fmtNum(amt) })),
 			{ label: 'Pending', value: pending, tone: C.orange },
-			...(truncated ? [{ value: `⚠ Paparan terhad ${shown} (cap 1000) — gunakan carian`,
+			...(truncated ? [{ value: `⚠ Limited to ${shown} (cap 1000) — use search`,
 				tone: C.orange }] : []),
 		]);
 	};
@@ -71,16 +71,16 @@
 	// ── Baris jadual ──
 	const abkRowHtml = (r) => `
 		<tr class="tm-abk-row" data-booking="${esc(r.booking || '')}"
-			title="${r.booking ? 'Booking No → buka Booking Info' : ''}">
+			title="${r.booking ? 'Booking No → open Booking Info' : ''}">
 			<td>
 				<div class="font-weight-bold">${esc(r.name)}</div>
 				<div class="text-muted text-small">${r.item_count
-					? esc(r.item_count + ' item') : '<span class="text-muted">tiada item</span>'}</div>
+					? esc(r.item_count + ' item') : '<span class="text-muted">no items</span>'}</div>
 			</td>
 			<td>
 				${r.booking ? `
 				<a href="javascript:void(0)" class="tm-abk-bklink font-weight-bold"
-					title="Buka Booking Info (L3)">${esc(r.booking_number || r.booking)}</a>
+					title="Open Booking Info (L3)">${esc(r.booking_number || r.booking)}</a>
 				<div class="text-muted text-small">${esc(r.booking)}</div>` : '<span class="text-muted">—</span>'}
 			</td>
 			<td>
@@ -129,8 +129,8 @@
 			pageSizeOptions: [10, 25, 50, 100],
 			headers: [
 				'Order', 'Booking No', 'Customer', 'Travel Date / Offer',
-				'Status', 'Payment', { text: 'Nilai', cls: 'text-right' },
-				'Order Date', 'Dicipta',
+				'Status', 'Payment', { text: 'Value', cls: 'text-right' },
+				'Order Date', 'Created',
 			],
 			rowHtml: abkRowHtml,
 			serverSearch: (q) => mtb('get_all_addons',
@@ -143,7 +143,7 @@
 				}),
 			persistKey: 'tm-abk-cols',
 			searchPlaceholder: 'Search order / booking / customer / offer…',
-			emptyMsg: 'Tiada order addon dijumpai.',
+			emptyMsg: 'No addon orders found.',
 			filters: [
 				{ key: 'status', label: 'All status', of: (r) => r.status || '' },
 				{ key: 'payment', label: 'All payments', of: (r) => r.payment_status || '' },

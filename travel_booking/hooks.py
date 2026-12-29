@@ -117,28 +117,37 @@ ignore_links_on_delete = [
 ]
 
 doc_events = {
-	# [v79] Affiliate commission sync (dipindah daripada app "affiliate",
-	# Dec 2026): Payment Entry turut di-hook kerana ERPNext update
-	# Sales Invoice.status secara dalaman bila PE submit/cancel — update
-	# dalaman itu tidak reliably re-fire SI.on_update sendiri.
-	"Payment Entry": {
-		"on_submit": [
-			"travel_booking.api.booking_engine.on_payment_entry_submit",
-			"travel_booking.api.affiliate.commission_sync.sync_from_payment_entry",
-		],
-		"on_cancel": [
-			"travel_booking.api.booking_engine.on_payment_entry_cancel",
-			"travel_booking.api.affiliate.commission_sync.sync_from_payment_entry",
-		],
-	},
-	"Booking": {
-		"on_update": [
-			"travel_booking.api.booking_engine.on_booking_update",
-			# Billing address: cust_* Booking diedit → tulis balik ke
-			# Address 'Billing' Customer (invois seterusnya ikut nilai itu).
-			"travel_booking.api.billing_address_sync.on_booking_billing_address_update",
-		],
-	},
+		# [v79] Affiliate commission sync (dipindah daripada app "affiliate",
+		# Dec 2026): Payment Entry turut di-hook kerana ERPNext update
+		# Sales Invoice.status secara dalaman bila PE submit/cancel — update
+		# dalaman itu tidak reliably re-fire SI.on_update sendiri.
+		# [v80] Sales Team: sebab yang sama untuk ledger komisen sales person
+		# (api/sales_team/commission_sync.py) — status SI mengawal Approved.
+		"Payment Entry": {
+			"on_submit": [
+				"travel_booking.api.booking_engine.on_payment_entry_submit",
+				"travel_booking.api.affiliate.commission_sync.sync_from_payment_entry",
+				"travel_booking.api.sales_team.commission_sync.sync_from_payment_entry",
+			],
+			"on_cancel": [
+				"travel_booking.api.booking_engine.on_payment_entry_cancel",
+				"travel_booking.api.affiliate.commission_sync.sync_from_payment_entry",
+				"travel_booking.api.sales_team.commission_sync.sync_from_payment_entry",
+			],
+		},
+		"Booking": {
+			"on_update": [
+				"travel_booking.api.booking_engine.on_booking_update",
+				# Billing address: cust_* Booking diedit → tulis balik ke
+				# Address 'Billing' Customer (invois seterusnya ikut nilai itu).
+				"travel_booking.api.billing_address_sync.on_booking_billing_address_update",
+				# [v80] Sales Team: booking Cancelled/Abandoned → tolak semua
+				# komisen aktifnya. WAJIB di peringkat Booking — pembatalan
+				# SELEPAS bayaran mengekalkan SO/SI (refund manual), jadi
+				# hook on_cancel SO/SI tidak pernah tercetus untuk kes itu.
+				"travel_booking.api.sales_team.commission_sync.on_booking_update",
+			],
+		},
 	# Billing address: Address 'Billing' Customer berubah → sebar ke medan
 	# cust_* semua booking aktif customer itu (supaya export dari Booking
 	# sentiasa sepadan dengan alamat yang dipakai invois). Invois yang dah
@@ -166,19 +175,37 @@ doc_events = {
 			# daripada app "affiliate" — doc_events asalnya di sana).
 			"travel_booking.api.affiliate.commission_sync.create_commission_if_eligible",
 			"travel_booking.api.affiliate.commission_sync.sync_from_sales_order",
+			# [v80] Sales Team: cipta/kemas kini baris Base Sales Commission
+			# bagi setiap sales_person pada SO.sales_team (SO submitted
+			# sahaja) + selesaikan status daripada Sales Invoice.
+			"travel_booking.api.sales_team.commission_sync.sync_from_sales_order",
 		],
-		"on_update_after_submit": "travel_booking.api.booking_engine.on_sales_order_change",
+		"on_update_after_submit": [
+			"travel_booking.api.booking_engine.on_sales_order_change",
+			# [v80] sales_team boleh disunting selepas submit (allow_on_submit)
+			# — atribusi baru/dibuang mesti dicerminkan pada ledger komisen.
+			"travel_booking.api.sales_team.commission_sync.sync_from_sales_order",
+		],
 		"on_cancel": [
 			"travel_booking.api.booking_engine.on_sales_order_change",
 			"travel_booking.api.affiliate.commission_sync.sync_from_sales_order",
+			"travel_booking.api.sales_team.commission_sync.sync_from_sales_order",
 		],
 		"on_trash": "travel_booking.api.booking_engine.on_sales_order_trash",
 	},
 	# [v79] Affiliate: status komisen ikut Sales Invoice (SI utama berlaku
 	# atas SO; SI berbilang ansuran direkod pada child table komisen).
+	# [v80] Sales Team: perkara sama untuk Sales Commission — semua SI bagi
+	# SO mesti Paid & meliputi order penuh sebelum Approved.
 	"Sales Invoice": {
-		"on_update": "travel_booking.api.affiliate.commission_sync.sync_from_sales_invoice",
-		"on_cancel": "travel_booking.api.affiliate.commission_sync.sync_from_sales_invoice",
+		"on_update": [
+			"travel_booking.api.affiliate.commission_sync.sync_from_sales_invoice",
+			"travel_booking.api.sales_team.commission_sync.sync_from_sales_invoice",
+		],
+		"on_cancel": [
+			"travel_booking.api.affiliate.commission_sync.sync_from_sales_invoice",
+			"travel_booking.api.sales_team.commission_sync.sync_from_sales_invoice",
+		],
 	},
 	# Sync occupancy & availability kabin pada Trip Cruise Schedule setiap
 	# kali reservasi berubah. Pemetaan: reservation.trip_cruise_schedule +

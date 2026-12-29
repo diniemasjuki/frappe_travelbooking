@@ -171,12 +171,12 @@
 			// Nota ringkas harga sesebuah offer (senarai tarikh & ringkasan).
 			const offerNote = (o) => {
 				if (wiz.trip.is_a_cruise_trip && o.import_rates)
-					return `import schedule${o.markup_percent ? ` +${esc(o.markup_percent)}%` : ''}`;
+					return `imported from schedule${o.markup_percent ? ` +${esc(o.markup_percent)}%` : ''}`;
 				const adults = (o.matrix || []).map((r) => parseFloat(r.price_adult))
 					.filter((v) => !isNaN(v) && v > 0);
 				return adults.length
-					? `dari ${esc(o.currency)} ${Math.min(...adults).toLocaleString('en-MY')}`
-					: 'tanpa harga';
+					? `from ${esc(o.currency)} ${Math.min(...adults).toLocaleString('en-MY')}`
+					: 'no prices';
 			};
 			const cancelWizard = () => frappe.confirm(
 				'Discard this registration? Nothing is created yet.',
@@ -199,7 +199,7 @@
 						data-col="${col}" type="number" min="0" step="0.01"
 						value="${r[col] != null && r[col] !== '' ? esc(r[col]) : ''}" placeholder="—"></td>`).join('')}
 					<td class="text-center"><button class="btn btn-xs btn-danger wz-mx-del"
-						data-idx="${idx}" title="Buang baris ini">✕</button></td>
+						data-idx="${idx}" title="Remove this row">✕</button></td>
 				</tr>`;
 			// ── Pembina offer (step 3): panel input satu offer baharu ──
 			// Komponen stok Bootstrap: card() kongsi (card-header + card-body),
@@ -209,12 +209,12 @@
 				const d = wiz.draft;
 				const dep = wiz.dates[i].departure_date;
 				return card(12, `
-					<span class="font-weight-bold">➕ Offer baharu — tarikh ${esc(webFmtDate(dep))}</span>`, `
+					<span class="font-weight-bold">➕ New Offer — date ${esc(webFmtDate(dep))}</span>`, `
 					<div id="tm-wz-draft-fields" class="form-row">
 						<div class="form-group col-12 col-md-6">
 							<label class="control-label" for="wz-of-name">Offer Name *</label>
 							<input id="wz-of-name" class="form-control form-control-sm wz-of-name" type="text"
-								placeholder="cth: ${esc(wiz.trip.trip_name)} : ${esc(dep)}"
+								placeholder="e.g. ${esc(wiz.trip.trip_name)} : ${esc(dep)}"
 								value="${esc(d.offer_name)}">
 						</div>
 						<div class="form-group col-6 col-md-2">
@@ -228,7 +228,7 @@
 								value="${esc(d.deposit_percent ?? '')}" placeholder="global">
 						</div>
 						<div class="form-group col-3 col-md-2">
-							<label class="control-label" for="wz-of-final">Final Pay (hari)</label>
+							<label class="control-label" for="wz-of-final">Final Pay (days)</label>
 							<input id="wz-of-final" class="form-control form-control-sm wz-of-final" type="number"
 								min="0" step="1"
 								value="${esc(d.final_payment_days ?? '')}" placeholder="global">
@@ -239,7 +239,7 @@
 						<div class="custom-control custom-checkbox">
 							<input type="checkbox" class="custom-control-input wz-of-imp" id="wz-of-imp"
 								${d.import_rates ? 'checked' : ''}>
-							<label class="custom-control-label" for="wz-of-imp">Import kadar kabin daripada cruise schedule</label>
+							<label class="custom-control-label" for="wz-of-imp">Import cabin rates from the cruise schedule</label>
 						</div>
 						<div class="d-flex align-items-center gap-2">
 							<label class="control-label mb-0" for="wz-of-markup">Markup %</label>
@@ -251,31 +251,31 @@
 					${(!wiz.trip.is_a_cruise_trip || !d.import_rates) ? `
 					<div class="wz-mx-wrap">
 						<p class="text-muted small my-1">
-							<strong>Price Matrix</strong> — 1 baris = 1 kategori · Adult (twin/share),
-							Single (solo), Upper (extra bed), Children (5-11), Toddler (2-4), Infant (0-23 bln).
-							Harga kosong = slot tak dijual.</p>
+							<strong>Price Matrix</strong> — 1 row = 1 category · Adult (twin/share),
+							Single (solo), Upper (extra bed), Children (5-11), Toddler (2-4), Infant (0-23 mo).
+							Empty price = slot not sold.</p>
 						<div id="tm-wz-mx-addrow" class="d-flex align-items-center gap-2 mb-2">
-							<select class="form-control form-control-sm wz-mx-sel" aria-label="Pilih kategori harga">
-								<option value="">— tambah kategori —</option>
+							<select class="form-control form-control-sm wz-mx-sel" aria-label="Select price category">
+								<option value="">— add category —</option>
 								${catOpts.map((c) => `<option value="${esc(c.name)}">
 									${esc(c.category_code || c.name)}</option>`).join('')}
 							</select>
-							<button class="btn btn-xs btn-default wz-mx-add">+ Tambah</button>
+							<button class="btn btn-xs btn-default wz-mx-add">+ Add</button>
 						</div>
 						<table id="tm-wz-mx-table" class="table table-sm mb-0">
 							<thead><tr><th>Category</th>${MCOLS.map(([, l]) => `<th>${l}</th>`).join('')}<th></th></tr></thead>
 							<tbody>${d.matrix.map((r, idx) => mxRowHtml(r, idx)).join('')
-								|| `<tr><td colspan="8" class="text-muted text-center p-2">Tiada baris — pilih kategori di atas dan tekan + Tambah.</td></tr>`}</tbody>
+								|| `<tr><td colspan="8" class="text-muted text-center p-2">No rows — select a category above and click + Add.</td></tr>`}</tbody>
 						</table>
 					</div>` : ''}
 					<div id="tm-wz-draft-actions" class="d-flex flex-wrap gap-2 mt-2">
-						<button class="btn btn-primary btn-sm wz-of-add">＋ Tambah ke Tarikh Ini</button>
-						<button class="btn btn-default btn-sm wz-of-cancel">Batal</button>
+						<button class="btn btn-primary btn-sm wz-of-add">＋ Add to This Date</button>
+						<button class="btn btn-default btn-sm wz-of-cancel">Cancel</button>
 						${isManager ? `
 						<div class="custom-control custom-checkbox ml-auto">
 							<input type="checkbox" class="custom-control-input wz-of-act" id="wz-of-act"
 								${d.activate ? 'checked' : ''}>
-							<label class="custom-control-label" for="wz-of-act">Aktifkan offer selepas cipta</label>
+							<label class="custom-control-label" for="wz-of-act">Activate offer after creation</label>
 						</div>` : ''}
 					</div>`);
 			};
@@ -286,7 +286,7 @@
 			// re-render (corak kad TRIP INFORMATION).
 			const dateCard = (d, i, catOpts) => card(12, `
 					<span class="tm-wz-date-toggle pointer d-flex align-items-center w-100"
-						data-i="${i}" title="Klik untuk buka/tutup panel">
+						data-i="${i}" title="Click to expand/collapse panel">
 						<span class="font-weight-bold">🗓️ Travel Date ${i + 1}</span>
 						<span class="text-ink-gray-9 font-weight-bold">${esc(webFmtDate(d.departure_date))}</span>
 						${d.return_date ? `<span class="text-muted">→ ${esc(webFmtDate(d.return_date))}</span>` : ''}
@@ -296,7 +296,7 @@
 				`<div id="tm-wz-date-body-${i}" class="wz-date-body${d.collapsed ? ' d-none' : ''}">
 				${d.offers.length ? `
 				<div class="table-responsive">
-				${tmTable(['Offer', 'Cur', 'Harga', 'Status', ''],
+				${tmTable(['Offer', 'Cur', 'Price', 'Status', ''],
 					d.offers.map((o, j) => `
 					<tr>
 						<td><strong>${esc(o.offer_name)}</strong></td>
@@ -306,9 +306,9 @@
 							? '<span class="text-ink-green-7 font-weight-bold">→ Active</span>'
 							: '<span class="text-muted">→ Draft</span>'}</td>
 						<td class="text-center"><button class="btn btn-xs btn-danger wz-of-del"
-							data-i="${i}" data-j="${j}" title="Buang offer ini">✕</button></td>
+							data-i="${i}" data-j="${j}" title="Remove this offer">✕</button></td>
 					</tr>`).join(''), null, 'm-0')}
-				</div>` : '<p class="text-muted small px-3 py-2 mb-0">Tiada offer pada tarikh ini (boleh ditambah kemudian).</p>'}
+				</div>` : '<p class="text-muted small px-3 py-2 mb-0">No offers on this date (can be added later).</p>'}
 				${wiz.draft && wiz.draft.date_i === i ? draftPanel(i, catOpts)
 					: `<button class="btn btn-secondary btn-block btn-sm wz-of-open mt-2" data-i="${i}">＋ Add Offer</button>`}
 				</div>`, null, null, 'p-0');
@@ -317,12 +317,12 @@
 			const submitAll = async () => {
 				if (wiz.busy) return;
 				if (wiz.draft) {
-					frappe.msgprint('Selesaikan dahulu pembina offer yang terbuka (Tambah atau Batal).');
+					frappe.msgprint('Complete the open offer builder first (Add or Cancel).');
 					return;
 				}
 				const totalOffers = wiz.dates.reduce((n, d) => n + d.offers.length, 0);
 				if (!totalOffers) {
-					frappe.msgprint('Sekurang-kurangnya satu offer diperlukan — tambah pada mana-mana tarikh.');
+					frappe.msgprint('At least one offer is required — add one to any date.');
 					return;
 				}
 				// Amaran lembut: offer manual tanpa harga Adult (falsafah
@@ -346,7 +346,7 @@
 					const total = 1 + wiz.dates.length + totalOffers;
 					const tick = (msg) => {
 						done++;
-						$body.find('.wz-progress').text(`${done}/${total} rekod — ${msg}`);
+						$body.find('.wz-progress').text(`${done}/${total} records — ${msg}`);
 					};
 					try {
 						const t = await tmg('save_trip', { payload: {
@@ -357,7 +357,7 @@
 							description: wiz.trip.description,
 						} });
 						created.trip = t?.name;
-						tick('trip dicipta');
+						tick('trip created');
 						for (const dt of wiz.dates) {
 							const td = await api('save_travel_date', { values: JSON.stringify({
 								trip: created.trip,
@@ -369,7 +369,7 @@
 								trip_category: dt.trip_category || null,
 							}) });
 							created.travel_dates.push(td?.name);
-							tick(`travel date ${dt.departure_date} dicipta`);
+							tick(`travel date ${dt.departure_date} created`);
 							for (const o of dt.offers) {
 								const res = await api('add_offer_to_date', {
 									travel_date: td?.name,
@@ -377,7 +377,7 @@
 										offer_name: o.offer_name, currency: o.currency }),
 								});
 								const offerName = res?.offer;
-								tick(`offer ${o.offer_name} dicipta`);
+								tick(`offer ${o.offer_name} created`);
 								// Harga: import kadar schedule (cruise) ATAU matrix
 								// manual — price_matrix ialah sumber harga utama.
 								let note = '';
@@ -391,10 +391,10 @@
 											rows: JSON.stringify(rows),
 											markup_percent: o.markup_percent || '',
 										});
-										note = `${(imp?.added || 0) + (imp?.updated || 0)} baris import` +
+										note = `${(imp?.added || 0) + (imp?.updated || 0)} rows imported` +
 											(o.markup_percent ? ` (+${esc(o.markup_percent)}%)` : '');
 									} else {
-										note = 'schedule tiada kadar — matrix kosong';
+										note = 'schedule has no rates — empty matrix';
 									}
 								} else if ((o.matrix || []).length) {
 									await api('save_offer_price_matrix', {
@@ -405,8 +405,8 @@
 									const adults = o.matrix.map((r) => parseFloat(r.price_adult))
 										.filter((v) => !isNaN(v) && v > 0);
 									note = adults.length
-										? `dari ${esc(o.currency)} ${Math.min(...adults).toLocaleString('en-MY')}`
-										: 'tiada harga adult';
+										? `from ${esc(o.currency)} ${Math.min(...adults).toLocaleString('en-MY')}`
+										: 'no adult price';
 								}
 								if ((o.deposit_percent ?? '') !== '' || (o.final_payment_days ?? '') !== '') {
 									// Hantar hanya medan berisi — '' pada parameter
@@ -450,7 +450,7 @@
 					}
 				};
 				if (noPrice.length) {
-					frappe.confirm(`Offer berikut tiada harga Adult — teruskan juga? (setup berperingkat)<br>· ${noPrice.join('<br>· ')}`, go);
+					frappe.confirm(`The following offers have no Adult price — continue anyway? (phased setup)<br>· ${noPrice.join('<br>· ')}`, go);
 				} else {
 					await go();
 				}
@@ -468,7 +468,7 @@
 							<div class="form-group col-12">
 								<label class="control-label" for="wz-name">Trip Name *</label>
 								<input id="wz-name" class="form-control wz-name" type="text"
-									placeholder="cth: Roundtrip Istanbul : Cruise Only : MYR"
+									placeholder="e.g. Roundtrip Istanbul : Cruise Only : MYR"
 									value="${esc(wiz.trip.trip_name)}">
 							</div>
 						</div>
@@ -500,8 +500,8 @@
 							</div>
 						</div>
 						<p class="text-muted small mt-3 mb-0">
-							Travel dates dikonfigur di langkah 2; offers (nama, currency
-							&amp; harga) di langkah 3.</p>
+							Travel dates are configured in step 2; offers (name, currency
+							&amp; price) in step 3.</p>
 						${actionRow()}`));
 					wzLink($body.find('.wz-org'), {
 						fieldname: 'trip_organizer', doctype: 'Trip Organizer',
@@ -546,7 +546,7 @@
 					const cats = await api('list_trip_categories')
 						.catch(() => []);
 					const catOpts = (sel) => `
-						<option value="">— tiada kategori —</option>
+						<option value="">— no category —</option>
 						${(cats || []).filter((c) =>
 							(c.is_cruise_trip ? 1 : 0) === (cruise ? 1 : 0)).map((c) => `
 						<option value="${esc(c.name)}" ${sel === c.name ? 'selected' : ''}>${esc(c.category_name || c.name)}</option>`).join('')}`;
@@ -574,7 +574,7 @@
 											autocomplete="off" data-i="${i}" placeholder="${esc(dateExample)}"
 											value="${r.departure_date ? esc(webFmtDate(r.departure_date)) : ''}">
 										<button type="button" class="tm-td-pick wz-range-pick" data-i="${i}"
-											title="Pilih lingkungan tarikh (pergi → pulang)">📅</button>
+											title="Select date range (departure → return)">📅</button>
 									</div>
 								</div>
 								<div style="flex:1;min-width:150px">
@@ -584,7 +584,7 @@
 											autocomplete="off" data-i="${i}" placeholder="${esc(dateExample)}"
 											value="${r.return_date ? esc(webFmtDate(r.return_date)) : ''}">
 										<button type="button" class="tm-td-pick wz-range-pick" data-i="${i}"
-											title="Pilih lingkungan tarikh (pergi → pulang)">📅</button>
+											title="Select date range (departure → return)">📅</button>
 									</div>
 								</div>
 								<div style="flex:1;min-width:160px">
@@ -598,31 +598,31 @@
 									<div id="wz-sched-wrap-${i}" class="wz-sched-wrap">
 										<input id="wz-sched-${i}" class="form-control form-control-sm wz-sched" type="text"
 											readonly autocomplete="off" data-i="${i}"
-											placeholder="— pilih cruise schedule (wajib) —"
+											placeholder="— select cruise schedule (required) —"
 											value="${r.cruise_schedule ? esc(schedLabel(r.cruise_schedule)) : ''}"
-											title="Klik untuk cari &amp; pilih schedule">
+											title="Click to search &amp; select schedule">
 										<button type="button" id="wz-sched-toggle-${i}" class="tm-td-pick wz-sched-toggle"
-											data-i="${i}" aria-label="Pilih cruise schedule"
-											title="${r.cruise_schedule ? 'Buang pilihan schedule' : 'Cari &amp; pilih cruise schedule'}">${r.cruise_schedule ? '✕' : '▾'}</button>
+											data-i="${i}" aria-label="Select cruise schedule"
+											title="${r.cruise_schedule ? 'Remove selected schedule' : 'Search &amp; select cruise schedule'}">${r.cruise_schedule ? '✕' : '▾'}</button>
 									</div>
 								</div>` : ''}
 								<button class="btn btn-xs btn-danger wz-del-date" data-i="${i}"
-									title="Buang tarikh ini">✕</button>
+									title="Remove this date">✕</button>
 							</div>
 						</div>`;
 					$body.html(card(12, `
 							<span class="font-weight-bold">🗓️ Step 2 · Travel Dates</span>
 							<span class="d-flex flex-wrap gap-2 text-small ml-auto">${stepDots()}</span>`, `
 						<p class="text-muted mb-2">
-							Each date becomes a <strong>Travel Date</strong> — pilih
-							lingkungan <strong>pergi → pulang</strong> (📅 / fokus medan
-							membuka kalendar julat; paparan ikut format laman).
-							Tambah <strong>Offers</strong> pada setiap tarikh di langkah
-							seterusnya — hierarki Trip &gt;&gt; Travel Date &gt;&gt; Package Offer.
-							${cruise ? `<strong>Trip cruise:</strong> satu cruise schedule per
-							baris — klik medan untuk cari &amp; pilih (Ship Code /
-							sailing date); sailing schedule wajib berada DI DALAM
-							lingkungan tarikh baris (Departure ≤ sailing start,
+							Each date becomes a <strong>Travel Date</strong> — select the
+							<strong>departure → return</strong> range (📅 / field focus
+							opens the range calendar; display follows the website format).
+							Add <strong>Offers</strong> to each date in the next
+							step — hierarchy Trip &gt;&gt; Travel Date &gt;&gt; Package Offer.
+							${cruise ? `<strong>Cruise trip:</strong> one cruise schedule per
+							row — click the field to search &amp; select (Ship Code /
+							sailing date); the sailing schedule must fall WITHIN the
+							row's date range (Departure ≤ sailing start,
 							sailing end ≤ Return).` : ''}</p>
 						<div id="tm-wz-dates-rows">${wiz.dates.map((r, i) => dateRow(i, r)).join('')}</div>
 						<button class="btn btn-sm btn-default wz-add-date mt-1">+ Date</button>
@@ -638,7 +638,7 @@
 							<div class="tm-sched-search d-flex align-items-center gap-2 p-2 border-bottom">
 								<span class="text-muted text-small text-nowrap">Search:</span>
 								<input class="form-control form-control-sm" id="wz-sched-q" type="text"
-									placeholder="ship code atau tarikh pelayaran (YYYY-MM-DD)…">
+									placeholder="ship code or sailing date (YYYY-MM-DD)…">
 							</div>
 							<div id="wz-sched-hint" class="text-muted small px-2 pt-1 d-none"></div>
 							<div id="wz-sched-rows"></div>
@@ -820,9 +820,9 @@
 						// Hint — sebut sekatan lingkungan bila filter aktif
 						// (corak hint dialog; .text() → '&' literal).
 						let hint = byRange
-							? `sailing dalam lingkungan ${webFmtDate(depISO)} → ${webFmtDate(retISO)} · `
+							? `sailing within ${webFmtDate(depISO)} → ${webFmtDate(retISO)} · `
 							: '';
-						hint += `${rows.length} daripada ${total} schedule (Active & hadapan)`;
+						hint += `${rows.length} of ${total} schedules (Active & upcoming)`;
 						$body.find('#wz-sched-hint').text(hint).removeClass('d-none');
 						$body.find('#wz-sched-rows').html(rows.length ? `
 							<table class="table table-sm mb-0 table-hover">
@@ -830,13 +830,13 @@
 								<tbody>${rows.map((s) => `
 									<tr class="wz-sched-row pointer ${s.name === cur ? 'table-primary' : ''}"
 										data-name="${esc(s.name)}"
-										title="${esc(s.ship_name || '')} · ${esc(s.status || '')}${s.name === cur ? ' · (semasa dipaut)' : ''}">
+										title="${esc(s.ship_name || '')} · ${esc(s.status || '')}${s.name === cur ? ' · (currently linked)' : ''}">
 										<td><strong>${esc(s.ship_code || s.schedule_code || s.name)}</strong></td>
 										<td>${esc(webFmtDate(s.sail_start))} → ${esc(webFmtDate(s.sail_end))}</td>
 									</tr>`).join('')}</tbody>
 							</table>`
-							: `<p class="text-muted small p-2 mb-0">Tiada schedule Active${byRange
-								? ' dalam lingkungan tarikh baris ini — lebarkan Departure/Return'
+							: `<p class="text-muted small p-2 mb-0">No Active schedules${byRange
+								? ' within the date range of this row — widen Departure/Return'
 								: ''}.</p>`);
 					};
 					const openSchedList = (i) => {
@@ -899,7 +899,7 @@
 							if (wiz.dates[i].cruise_schedule) {
 								wiz.dates[i].cruise_schedule = null;
 								$body.find(`#wz-sched-${i}`).val('');
-								$(this).text('▾').attr('title', 'Cari & pilih cruise schedule');
+								$(this).text('▾').attr('title', 'Search & select cruise schedule');
 							}
 							openSchedList(i);
 						})
@@ -917,8 +917,8 @@
 								wiz.dates[i].cruise_schedule = name || null;
 								$body.find(`#wz-sched-${i}`)
 									.val(schedLabel(name) || name || '');
-								$body.find(`#wz-sched-toggle-${i}`).text('✕')
-									.attr('title', 'Buang pilihan schedule');
+									$body.find(`#wz-sched-toggle-${i}`).text('✕')
+										.attr('title', 'Remove selected schedule');
 								const s = schedMap[name];
 								if (s) {
 									const $dep = $body.find(`#wz-dep-${i}`);
@@ -955,7 +955,7 @@
 						if (wiz.busy) return;
 						readDateInputs();
 						if ($body.find('.wz-dep.tm-date-invalid, .wz-ret.tm-date-invalid').length) {
-							frappe.msgprint('Ada tarikh tidak sah (border merah) — betulkan dahulu.');
+							frappe.msgprint('There are invalid dates (red border) — fix them first.');
 							return;
 						}
 						// Validasi per baris; ISO boleh dibanding rentetan.
@@ -963,38 +963,38 @@
 						wiz.dates.forEach((r, idx) => {
 							const n = idx + 1;
 							if (!r.departure_date) {
-								errs.push(`Tarikh #${n}: Departure wajib.`);
+								errs.push(`Date #${n}: Departure is required.`);
 								return;
 							}
 							if (r.return_date && r.return_date < r.departure_date)
-								errs.push(`Tarikh #${n}: Return awal daripada Departure.`);
+								errs.push(`Date #${n}: Return is earlier than Departure.`);
 							if (wiz.trip.is_a_cruise_trip) {
 								// Lingkungan baris wajib MERANGKUMI sailing
 								// schedule (arahan pemilik Nov 2026 — selari
 								// dialog Edit Travel Date): Departure ≤
 								// sail_start DAN sail_end ≤ Return.
 								if (!r.cruise_schedule) {
-									errs.push(`Tarikh #${n}: Cruise Schedule wajib.`);
+									errs.push(`Date #${n}: Cruise Schedule is required.`);
 									return;
 								}
 								const s = schedMap[r.cruise_schedule];
 								if (s) {
 									if (!r.return_date)
-										errs.push(`Tarikh #${n}: Return wajib — `
-											+ `sailing mesti di dalam lingkungan pergi → pulang.`);
+										errs.push(`Date #${n}: Return is required — `
+											+ `the sailing must fall within the departure → return range.`);
 									if (r.departure_date > String(s.sail_start || ''))
-										errs.push(`Tarikh #${n}: Departure (${webFmtDate(r.departure_date)}) `
-											+ `selepas sailing start (${webFmtDate(s.sail_start)}) `
-											+ `— sailing mesti di dalam lingkungan baris.`);
+										errs.push(`Date #${n}: Departure (${webFmtDate(r.departure_date)}) `
+											+ `is after sailing start (${webFmtDate(s.sail_start)}) `
+											+ `— the sailing must fall within the row's range.`);
 									if (r.return_date && r.return_date < String(s.sail_end || ''))
-										errs.push(`Tarikh #${n}: Return (${webFmtDate(r.return_date)}) `
-											+ `sebelum sailing end (${webFmtDate(s.sail_end)}) `
-											+ `— sailing mesti di dalam lingkungan baris.`);
+										errs.push(`Date #${n}: Return (${webFmtDate(r.return_date)}) `
+											+ `is before sailing end (${webFmtDate(s.sail_end)}) `
+											+ `— the sailing must fall within the row's range.`);
 								}
 							}
 						});
 						if (errs.length) {
-							frappe.msgprint({ title: 'Travel Dates tidak sah',
+							frappe.msgprint({ title: 'Invalid Travel Dates',
 								message: errs.join('<br>'), indicator: 'red' });
 							return;
 						}
@@ -1018,12 +1018,12 @@
 							<span class="font-weight-bold">📦 Step 3 · Package Offers</span>
 							<span class="d-flex flex-wrap gap-2 text-small ml-auto">${stepDots()}</span>`, `
 						<p class="text-muted mb-2">
-							Setiap offer dicipta di bawah tarikhnya — hierarki
-							Trip &gt;&gt; Travel Date &gt;&gt; Package Offer. Offer cruise boleh
-							<strong>import kadar kabin</strong> terus daripada cruise
-							schedule (+ markup %); selainnya isi Price Matrix manual.
-							Semua rekod dicipta hanya apabila <strong>Create Trip</strong>
-							ditekan.</p>
+							Each offer is created under its date — hierarchy
+							Trip &gt;&gt; Travel Date &gt;&gt; Package Offer. Cruise offers can
+							<strong>import cabin rates</strong> directly from the cruise
+							schedule (+ markup %); otherwise fill in the Price Matrix manually.
+							All records are created only when <strong>Create Trip</strong>
+							is pressed.</p>
 						${wiz.dates.map((d, i) => dateCard(d, i, catOpts)).join('')}
 						<div class="border rounded p-2 my-3">
 							<strong>Preview:</strong> ${wiz.dates.length} travel dates ·
@@ -1084,9 +1084,9 @@
 						if (wiz.busy) return;
 						readDraftInputs();
 						const sel = $body.find('.wz-mx-sel').val();
-						if (!sel) { frappe.msgprint('Pilih kategori dahulu.'); return; }
+						if (!sel) { frappe.msgprint('Select a category first.'); return; }
 						if (wiz.draft.matrix.some((r) => r.pricing_for_class === sel)) {
-							frappe.msgprint('Kategori ini sudah ada dalam matrix.');
+							frappe.msgprint('This category is already in the matrix.');
 							return;
 						}
 						const cat = catOpts.find((c) => c.name === sel);
@@ -1112,7 +1112,7 @@
 						if (!d.currency) { frappe.msgprint('Currency is required.'); return; }
 						const useImport = wiz.trip.is_a_cruise_trip && d.import_rates;
 						if (!useImport && !d.matrix.length) {
-							frappe.msgprint('Tambah sekurang-kurangnya satu baris Price Matrix — atau aktifkan import kadar schedule (trip cruise).');
+							frappe.msgprint('Add at least one Price Matrix row — or enable schedule rate import (cruise trip).');
 							return;
 						}
 						wiz.dates[d.date_i].offers.push({
@@ -1143,15 +1143,15 @@
 							<span class="d-flex flex-wrap gap-2 text-small ml-auto">${stepDots()}</span>`, `
 						<div id="tm-wz-done-head" class="d-flex flex-wrap align-items-center gap-3 my-3">
 							<h3 class="mb-0" aria-hidden="true">✅</h3>
-							<div><div class="text-large font-weight-bold">Trip didaftarkan — ${esc(c.trip)}</div>
+							<div><div class="text-large font-weight-bold">Trip registered — ${esc(c.trip)}</div>
 								<div class="text-muted">${c.travel_dates.length} travel dates ·
-									${c.offers.length} offers. Offer Draft selamat dibiarkan — aktifkan
-									pada halaman tarikh bila sedia jual.</div></div>
+									${c.offers.length} offers. Draft offers are safe to leave — activate
+									them on the date page when ready to sell.</div></div>
 						</div>
 						<div class="table-responsive">
 						<table id="tm-wz-done-table" class="table table-sm mb-0">
-							<thead><tr><th>Travel Date</th><th>Offer</th><th>Cur</th>
-								<th>Status</th><th>Harga</th></tr></thead>
+								<thead><tr><th>Travel Date</th><th>Offer</th><th>Cur</th>
+									<th>Status</th><th>Price</th></tr></thead>
 							<tbody>${c.offers.map((o) => `
 								<tr><td>${esc(webFmtDate(o.departure_date))}</td>
 									<td><strong>${esc(o.offer_name)}</strong>
@@ -1161,12 +1161,12 @@
 										? '<span class="text-ink-green-7 font-weight-bold">Active</span>'
 										: '<span class="text-muted">Draft</span>'}</td>
 									<td class="text-muted">${esc(o.note)}</td></tr>`).join('')
-								|| `<tr><td colspan="5" class="text-muted text-center p-2">Tiada offer.</td></tr>`}</tbody>
+								|| `<tr><td colspan="5" class="text-muted text-center p-2">No offers.</td></tr>`}</tbody>
 						</table>
 						</div>
 						<div class="d-flex flex-wrap gap-2 align-items-center mt-3">
-							<button class="btn btn-primary btn-sm wz-open-trip">🚀 Buka Trip</button>
-							<button class="btn btn-default btn-sm wz-done">Tutup</button>
+							<button class="btn btn-primary btn-sm wz-open-trip">🚀 Open Trip</button>
+							<button class="btn btn-default btn-sm wz-done">Close</button>
 						</div>`));
 					$body.find('.wz-open-trip').on('click', () =>
 						frappe.set_route('travel-manager', 'trip', c.trip));

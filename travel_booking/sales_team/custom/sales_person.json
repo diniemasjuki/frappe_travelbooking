@@ -1,0 +1,51 @@
+{
+ "custom_fields": [
+  {
+   "allow_copy": 0,
+   "depends_on": null,
+   "description": "Syarikat BERDAFTAR sales person — syarikat yang mengeluarkan tunai payout komisen (lalai: syarikat Employee). Beban kos komisen kekal pada syarikat yang mengeluarkan Sales Order (Company pada Sales Commission).",
+   "fieldname": "custom_paying_company",
+   "fieldtype": "Link",
+   "hidden": 0,
+   "in_standard_filter": 1,
+   "label": "Paying Company (Registered)",
+   "options": "Company",
+   "read_only": 0,
+   "dt": "Sales Person",
+   "insert_after": "department"
+  },
+  {
+   "allow_copy": 0,
+   "depends_on": null,
+   "description": "Mata wang payout komisen bagi sales person ini. Kosong = mata wang syarikat pembayar. Amaun komisen dikira dalam mata wang Sales Order; penukaran hanya berlaku bila kedua-duanya berbeza.",
+   "fieldname": "custom_payout_currency",
+   "fieldtype": "Link",
+   "hidden": 0,
+   "in_standard_filter": 0,
+   "label": "Payout Currency",
+   "options": "Currency",
+   "read_only": 0,
+   "dt": "Sales Person",
+   "insert_after": "custom_paying_company"
+  },
+  {
+   "allow_copy": 0,
+   "depends_on": null,
+   "description": "Supplier bagi sales person LUAR (tanpa Employee) — penerima payout komisen melalui Payment Entry. Sales Person yang mempunyai Employee dibayar sebagai party Employee.",
+   "fieldname": "custom_supplier",
+   "fieldtype": "Link",
+   "hidden": 0,
+   "in_standard_filter": 0,
+   "label": "Supplier (Payout Party)",
+   "options": "Supplier",
+   "read_only": 0,
+   "dt": "Sales Person",
+   "insert_after": "custom_payout_currency"
+  }
+ ],
+ "custom_perms": [],
+ "doctype": "Sales Person",
+ "links": [],
+ "property_setters": [],
+ "sync_on_migrate": 1
+}

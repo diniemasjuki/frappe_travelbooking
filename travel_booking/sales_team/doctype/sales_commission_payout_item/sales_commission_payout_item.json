@@ -1,0 +1,155 @@
+{
+ "actions": [],
+ "creation": "2026-12-27 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "commission",
+  "commission_type",
+  "period",
+  "column_break_item",
+  "sales_order",
+  "booking",
+  "revenue_company",
+  "description_section",
+  "description",
+  "amount_section",
+  "currency",
+  "amount",
+  "fx_rate_to_payout",
+  "column_break_amount",
+  "amount_payout",
+  "amount_hq",
+  "is_deduction"
+ ],
+ "fields": [
+  {
+   "description": "Kosong bagi item \"Carry Forward\" (tolakan baki hutang terdahulu).",
+   "fieldname": "commission",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Sales Commission",
+   "options": "Sales Commission",
+   "read_only": 1
+  },
+  {
+   "fieldname": "commission_type",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Type",
+   "read_only": 1
+  },
+  {
+   "fieldname": "period",
+   "fieldtype": "Data",
+   "label": "Period",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_item",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sales_order",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Sales Order",
+   "options": "Sales Order",
+   "read_only": 1
+  },
+  {
+   "fieldname": "booking",
+   "fieldtype": "Link",
+   "label": "Booking",
+   "options": "Booking",
+   "read_only": 1
+  },
+  {
+   "description": "Syarikat hasil baris — menanggung beban kos komisen baris ini.",
+   "fieldname": "revenue_company",
+   "fieldtype": "Link",
+   "label": "Revenue Company (Cost Bearer)",
+   "options": "Company",
+   "read_only": 1
+  },
+  {
+   "fieldname": "description_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "description": "Ringkasan jualan: asas × kadar (dalam mata wang asal baris).",
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "in_list_view": 1,
+   "label": "Description",
+   "read_only": 1
+  },
+  {
+   "fieldname": "amount_section",
+   "fieldtype": "Section Break",
+   "label": "Amount"
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Row Currency",
+   "options": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "amount",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Amount (Original)",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "description": "1 unit mata wang baris = ? payout currency (melalui kadar HQ pada baris dan kadar payout semasa payout dibuat).",
+   "fieldname": "fx_rate_to_payout",
+   "fieldtype": "Float",
+   "label": "Rate to Payout Currency",
+   "precision": 9,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_amount",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "amount_payout",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Amount (Payout Currency)",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "fieldname": "amount_hq",
+   "fieldtype": "Currency",
+   "label": "Amount (HQ)",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "description": "Clawback / Cost Charge / Advance Recovery / Adjustment negatif — ditolak daripada jumlah payout.",
+   "fieldname": "is_deduction",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Is Deduction",
+   "read_only": 1
+  }
+ ],
+ "istable": 1,
+ "modified": "2026-12-27 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Sales Team",
+ "name": "Sales Commission Payout Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

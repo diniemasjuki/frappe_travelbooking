@@ -29,59 +29,59 @@
 
 	// Definisi kelompok medan App Setting (fieldname → {label, type}).
 	const SET_APP_GROUPS = [
-		{ title: '💰 Deposit & Pembayaran', fields: [
-			{ f: 'default_deposit_percent', label: 'Deposit lalai (%)', t: 'number' },
-			{ f: 'default_final_payment_days', label: 'Bayaran akhir (hari sebelum)', t: 'number' },
-			{ f: 'online_payment_min_amount', label: 'Min amaun bayaran dalam talian', t: 'number' },
-			{ f: 'manual_transfer_cashback_enabled', label: 'Cashback pemindahan manual', t: 'check' },
+		{ title: '💰 Deposit & Payment', fields: [
+			{ f: 'default_deposit_percent', label: 'Default deposit (%)', t: 'number' },
+			{ f: 'default_final_payment_days', label: 'Final payment (days before)', t: 'number' },
+			{ f: 'online_payment_min_amount', label: 'Minimum online payment amount', t: 'number' },
+			{ f: 'manual_transfer_cashback_enabled', label: 'Manual transfer cashback', t: 'check' },
 			{ f: 'manual_transfer_cashback_percent', label: 'Cashback (%)', t: 'number' },
-			{ f: 'payment_term_note', label: 'Nota terma bayaran', t: 'textarea' },
+			{ f: 'payment_term_note', label: 'Payment terms note', t: 'textarea' },
 		] },
-		{ title: '🔐 OTP & Keselamatan', fields: [
-			{ f: 'otp_expiry_minutes', label: 'Luput OTP (minit)', t: 'number' },
-			{ f: 'email_verified_session_minutes', label: 'Sesi emel disahkan (minit)', t: 'number' },
+		{ title: '🔐 OTP & Security', fields: [
+			{ f: 'otp_expiry_minutes', label: 'OTP expiry (minutes)', t: 'number' },
+			{ f: 'email_verified_session_minutes', label: 'Verified email session (minutes)', t: 'number' },
 		] },
-		{ title: '🤖 Automasi Booking', fields: [
-			{ f: 'pending_abandoned_days', label: 'Auto-abandoned selepas (hari)', t: 'number' },
-			{ f: 'max_cabins_per_booking', label: 'Max kabin per booking', t: 'number' },
-			{ f: 'hold_expiry_hours', label: 'Luput hold (jam)', t: 'number' },
-			{ f: 'enable_payment_reminders', label: 'Peringkat bayaran', t: 'check' },
-			{ f: 'auto_generate_proforma_invoice', label: 'Proforma invois auto', t: 'check' },
+		{ title: '🤖 Booking Automation', fields: [
+			{ f: 'pending_abandoned_days', label: 'Auto-abandoned after (days)', t: 'number' },
+			{ f: 'max_cabins_per_booking', label: 'Max cabins per booking', t: 'number' },
+			{ f: 'hold_expiry_hours', label: 'Hold expiry (hours)', t: 'number' },
+			{ f: 'enable_payment_reminders', label: 'Payment reminders', t: 'check' },
+			{ f: 'auto_generate_proforma_invoice', label: 'Auto proforma invoice', t: 'check' },
 		] },
-		{ title: '🤝 Referral & Mata Wang', fields: [
-			{ f: 'default_referral_discount_percent', label: 'Diskaun referral lalai (%)', t: 'number' },
-			{ f: 'default_currency', label: 'Mata wang lalai', t: 'text' },
+		{ title: '🤝 Referral & Currency', fields: [
+			{ f: 'default_referral_discount_percent', label: 'Default referral discount (%)', t: 'number' },
+			{ f: 'default_currency', label: 'Default currency', t: 'text' },
 		] },
 	];
 
 	const SET_WEBSITE_GROUPS = [
-		{ title: '🔗 Footer & Sosial', fields: [
-			{ f: 'footer_tagline', label: 'Tagline footer', t: 'textarea' },
-			{ f: 'support_email', label: 'Emel sokongan', t: 'text' },
-			{ f: 'copyright_text', label: 'Teks hak cipta', t: 'text' },
+		{ title: '🔗 Footer & Social', fields: [
+			{ f: 'footer_tagline', label: 'Footer tagline', t: 'textarea' },
+			{ f: 'support_email', label: 'Support email', t: 'text' },
+			{ f: 'copyright_text', label: 'Copyright text', t: 'text' },
 			{ f: 'social_facebook', label: 'Facebook URL', t: 'text' },
 			{ f: 'social_instagram', label: 'Instagram URL', t: 'text' },
-			{ f: 'social_whatsapp', label: 'WhatsApp (nombor/URL)', t: 'text' },
+			{ f: 'social_whatsapp', label: 'WhatsApp (number/URL)', t: 'text' },
 		] },
 		{ title: '💬 Chat Widget', fields: [
-			{ f: 'enable_chat_widget', label: 'Aktifkan chat widget', t: 'check' },
-			{ f: 'chat_widget_title', label: 'Tajuk', t: 'text' },
-			{ f: 'chat_widget_subtitle', label: 'Subtajuk', t: 'textarea' },
-			{ f: 'chat_widget_success_message', label: 'Mesej selepas hantar', t: 'textarea' },
+			{ f: 'enable_chat_widget', label: 'Enable chat widget', t: 'check' },
+			{ f: 'chat_widget_title', label: 'Title', t: 'text' },
+			{ f: 'chat_widget_subtitle', label: 'Subtitle', t: 'textarea' },
+			{ f: 'chat_widget_success_message', label: 'Message after submit', t: 'textarea' },
 		] },
-		{ title: '🌗 Paparan & Mata Wang Geo', fields: [
-			{ f: 'date_display_format', label: 'Format tarikh laman', t: 'select',
+		{ title: '🌗 Display & Geo Currency', fields: [
+			{ f: 'date_display_format', label: 'Website date format', t: 'select',
 				options: ['dd MMM yyyy', 'dd/mm/yyyy', 'dd-mm-yyyy',
 					'dd MMMM yyyy', 'yyyy-mm-dd'] },
-			{ f: 'geo_currency_enabled', label: 'Mata wang geo (ikut negara pengunjung)', t: 'check' },
+			{ f: 'geo_currency_enabled', label: 'Geo currency (based on visitor country)', t: 'check' },
 		] },
-		{ title: '🚢 Label Cruise Ringkas', fields: [
-			{ f: 'default_cruise_category', label: 'Kategori cruise lalai', t: 'text' },
-			{ f: 'cruise_nav_cta_label', label: 'Label CTA navigasi', t: 'text' },
-			{ f: 'cruise_nav_cta_url', label: 'URL CTA navigasi', t: 'text' },
-			{ f: 'cruise_hero_tag', label: 'Tag hero', t: 'text' },
-			{ f: 'cruise_hero_title', label: 'Tajuk hero', t: 'textarea' },
-			{ f: 'cruise_hero_intro', label: 'Intro hero', t: 'textarea' },
+		{ title: '🚢 Cruise Quick Labels', fields: [
+			{ f: 'default_cruise_category', label: 'Default cruise category', t: 'text' },
+			{ f: 'cruise_nav_cta_label', label: 'Navigation CTA label', t: 'text' },
+			{ f: 'cruise_nav_cta_url', label: 'Navigation CTA URL', t: 'text' },
+			{ f: 'cruise_hero_tag', label: 'Hero tag', t: 'text' },
+			{ f: 'cruise_hero_title', label: 'Hero title', t: 'textarea' },
+			{ f: 'cruise_hero_intro', label: 'Hero intro', t: 'textarea' },
 		] },
 	];
 
@@ -175,19 +175,19 @@
 				<span class="text-muted text-small">Travel Setting + Trip Organizers</span>
 				${writable ? `
 				<button type="button" id="tm-set-save" class="btn btn-sm btn-primary ml-auto">
-					Simpan Travel Setting</button>` : ''}
+					Save Travel Setting</button>` : ''}
 			</div>
 			<div class="row no-gutters">
 				${setGroupHtml(SET_APP_GROUPS)}
 			</div>
 			<div class="card my-2">
 				<div class="card-header"><strong>🛳️ Trip Organizers</strong>
-					<span class="text-muted text-small ml-2">organizer lalai Trip — tambah/edit ringkas in-page</span>
+					<span class="text-muted text-small ml-2">default Trip organizer — quick in-page add/edit</span>
 				</div>
 				<div class="card-body">
 					<div class="table-responsive">
 						<table class="table table-sm mb-2">
-							<thead><tr><th>Nama</th><th>Siri</th><th>Website</th>
+							<thead><tr><th>Name</th><th>Series</th><th>Website</th>
 								<th class="text-center">Cruise Line</th><th></th></tr></thead>
 							<tbody id="tm-org-tbody">
 								${(data.organizers || []).map((o) => `
@@ -198,21 +198,21 @@
 									<td class="text-center">${o.is_a_cruise_line ? '✔' : '—'}</td>
 									<td class="text-nowrap">
 										<button type="button" class="btn btn-xs btn-default tm-org-edit"
-											data-org="${esc(o.name)}">Sunting</button>
+											data-org="${esc(o.name)}">Edit</button>
 									</td>
 								</tr>`).join('')
-								|| '<tr><td colspan="5" class="text-muted text-center">Tiada organizer.</td></tr>'}
+								|| '<tr><td colspan="5" class="text-muted text-center">No organizers.</td></tr>'}
 							</tbody>
 						</table>
 					</div>
 					${writable ? `
 					<button type="button" id="tm-org-new" class="btn btn-xs btn-default">
-						+ Tambah Organizer</button>` : ''}
+						+ Add Organizer</button>` : ''}
 				</div>
 			</div>
 			<div class="card my-2">
-				<div class="card-header"><strong>📖 Jadual Anak (baca sahaja)</strong>
-					<span class="text-muted text-small ml-2">on-behalf roles, kaedah bayaran manual, label kategori, akaun mata wang — diurus borang standard</span>
+				<div class="card-header"><strong>📖 Child Tables (read-only)</strong>
+					<span class="text-muted text-small ml-2">on-behalf roles, manual payment methods, category labels, currency accounts — managed in the standard form</span>
 				</div>
 				<div class="card-body">
 					<div class="row">
@@ -226,27 +226,27 @@
 							</table>
 						</div>
 						<div class="col-12 col-lg-6 my-1">
-							<strong class="text-small">Kaedah Bayaran Manual</strong>
+							<strong class="text-small">Manual Payment Methods</strong>
 							<table class="table table-sm table-bordered mb-2 mt-1">
-								<thead><tr><th>Mode of Payment</th><th>Label</th><th>Aktif</th></tr></thead>
+								<thead><tr><th>Mode of Payment</th><th>Label</th><th>Active</th></tr></thead>
 								<tbody>${tableRows(data.tables?.manual_payment_methods,
 									['mode_of_payment', 'display_label', 'enabled'])
 									|| '<tr><td colspan="3" class="text-muted">—</td></tr>'}</tbody>
 							</table>
 						</div>
 						<div class="col-12 col-lg-6 my-1">
-							<strong class="text-small">Label Kategori Harga</strong>
+							<strong class="text-small">Price Category Labels</strong>
 							<table class="table table-sm table-bordered mb-2 mt-1">
-								<thead><tr><th>Kunci Harga</th><th>Label Paparan</th></tr></thead>
+								<thead><tr><th>Price Key</th><th>Display Label</th></tr></thead>
 								<tbody>${tableRows(data.tables?.price_category_labels,
 									['price_key', 'display_label'])
 									|| '<tr><td colspan="2" class="text-muted">—</td></tr>'}</tbody>
 							</table>
 						</div>
 						<div class="col-12 col-lg-6 my-1">
-							<strong class="text-small">Akaun Mata Wang</strong>
+							<strong class="text-small">Currency Accounts</strong>
 							<table class="table table-sm table-bordered mb-2 mt-1">
-								<thead><tr><th>Mata Wang</th><th>Company</th><th>Selling Price List</th></tr></thead>
+								<thead><tr><th>Currency</th><th>Company</th><th>Selling Price List</th></tr></thead>
 								<tbody>${tableRows(data.tables?.currency_accounts,
 									['currency', 'company', 'selling_price_list'])
 									|| '<tr><td colspan="3" class="text-muted">—</td></tr>'}</tbody>
@@ -264,24 +264,25 @@
 				cfg('save_app_settings', { values: setCollect() })
 					.then(() => {
 						frappe.show_alert({
-							message: 'Travel Setting disimpan.', indicator: 'green' });
+							message: 'Travel Setting saved.', indicator: 'green' });
 					})
 					.finally(() => $b.prop('disabled', false));
 			});
 			// Dialog organizer (tambah/edit) — master generik config_admin.
 			const orgDialog = (existing) => {
 				const d = new frappe.ui.Dialog({
-					title: existing ? 'Sunting Organizer' : 'Tambah Organizer',
+					title: existing ? 'Edit Organizer' : 'Add Organizer',
 					size: 'small',
 				});
-				d.$body.find('.modal-body').html(`
+				// Frappe v17: isi terus d.$body (lihat komen di tm_sales_team.js).
+				d.$body.html(`
 					<div class="form-group">
-						<label class="text-muted d-block">Nama organizer *</label>
+						<label class="text-muted d-block">Organizer name *</label>
 						<input id="tm-org-name" class="form-control"
 							value="${esc(existing?.org_name || '')}">
 					</div>
 					<div class="form-group">
-						<label class="text-muted d-block">Siri / jenama</label>
+						<label class="text-muted d-block">Series / brand</label>
 						<input id="tm-org-series" class="form-control"
 							value="${esc(existing?.org_series || '')}">
 					</div>
@@ -296,7 +297,7 @@
 						<label class="form-check-label" for="tm-org-cruise">Cruise line</label>
 					</div>
 				`);
-				d.set_primary_action(__('Simpan'), () => {
+				d.set_primary_action(__('Save'), () => {
 					cfg('save_master', {
 						master: 'Trip Organizer',
 						name: existing ? existing.name : '',
@@ -309,7 +310,7 @@
 					}).then(() => {
 						d.hide();
 						frappe.show_alert({
-							message: 'Organizer disimpan.', indicator: 'green' });
+							message: 'Organizer saved.', indicator: 'green' });
 						load_app_settings();
 					});
 				});
@@ -333,11 +334,11 @@
 		$body.html(`
 			<div class="d-flex flex-wrap align-items-center gap-2 my-2">
 				<h3 class="mb-0">🌐 Website Setting</h3>
-				<span class="text-muted text-small">Travel Website — tab Common & label ringkas;
-					CMS penuh per-trip di Trip › Website</span>
+				<span class="text-muted text-small">Travel Website — Common tab & quick labels;
+					full per-trip CMS in Trip › Website</span>
 				${writable ? `
 				<button type="button" id="tm-wset-save" class="btn btn-sm btn-primary ml-auto">
-					Simpan Travel Website</button>` : ''}
+					Save Travel Website</button>` : ''}
 			</div>
 			<div class="row no-gutters">
 				${setGroupHtml(SET_WEBSITE_GROUPS)}
@@ -351,7 +352,7 @@
 				cfg('save_website_settings', { values: setCollect() })
 					.then(() => {
 						frappe.show_alert({
-							message: 'Travel Website disimpan.', indicator: 'green' });
+							message: 'Travel Website saved.', indicator: 'green' });
 					})
 					.finally(() => $b.prop('disabled', false));
 			});

@@ -56,7 +56,7 @@
 				<div class="text-muted text-small">${esc(d.booking_number || d.booking_name)} · ${fmtNum(d.booked_pax)} pax</div>
 			</div>
 			<button type="button" class="btn btn-xs btn-default btl-open-bk"
-				data-bk="${esc(d.booking_name)}">Buka</button>
+				data-bk="${esc(d.booking_name)}">Open</button>
 		</div>`;
 
 	// Handler delegated — SEKALI sahaja.
@@ -95,9 +95,9 @@
 			...d,
 			days_label: (() => {
 				const diff = frappe.datetime.get_diff(d.departure_date, today);
-				if (diff === 0) return 'Hari ini';
-				if (diff === 1) return 'Esok';
-				return diff > 1 ? `${diff} hari lagi` : `${-diff} hari lepas`;
+				if (diff === 0) return 'Today';
+				if (diff === 1) return 'Tomorrow';
+				return diff > 1 ? `${diff} days ahead` : `${-diff} days ago`;
 			})(),
 		}));
 
@@ -107,47 +107,47 @@
 					<h3 class="mb-0">📊 Booking Dashboard Timeline</h3>
 					<button type="button" id="tm-btl-monitor"
 						class="btn btn-xs btn-default ml-auto"
-						title="Buka monitor harian penuh (Gantt)">
-						🛰️ Monitor Penuh (/app/ongoing-today)
+						title="Open the full daily monitor (Gantt)">
+						🛰️ Full Monitor (/app/ongoing-today)
 					</button>
 				</div>
 				<div class="row no-gutters">
-					${btlKpiCard('Revenue (30 hari)', money(k.total_revenue),
-						`${revDelta}${k.revenue_change ?? 0}% vs tempoh sebelum`)}
-					${btlKpiCard('Booking baharu (30 hari)', fmtNum(k.total_bookings),
-						`${bkDelta}${k.booking_change ?? 0}% vs tempoh sebelum`)}
-					${btlKpiCard('Pax (30 hari)', fmtNum(k.total_travellers),
-						`purata ${k.avg_pax_per_booking ?? 0} pax / booking`)}
-					${btlKpiCard('Tunggakan aktif', money(k.pending_payments),
-						`${k.pending_count ?? 0} booking berbaki`)}
+					${btlKpiCard('Revenue (30 days)', money(k.total_revenue),
+						`${revDelta}${k.revenue_change ?? 0}% vs previous period`)}
+					${btlKpiCard('New Bookings (30 days)', fmtNum(k.total_bookings),
+						`${bkDelta}${k.booking_change ?? 0}% vs previous period`)}
+					${btlKpiCard('Pax (30 days)', fmtNum(k.total_travellers),
+						`avg ${k.avg_pax_per_booking ?? 0} pax / booking`)}
+					${btlKpiCard('Active Outstanding', money(k.pending_payments),
+						`${k.pending_count ?? 0} bookings with balance`)}
 				</div>
 			</div>
 			<div class="card my-2">
 				<div class="card-header d-flex flex-wrap align-items-center">
-					<strong>Status Booking (30 hari)</strong>
-					<span class="text-muted text-small ml-2">klik chip → senarai ber-tapis</span>
+					<strong>Booking Status (30 days)</strong>
+					<span class="text-muted text-small ml-2">click a chip → filtered list</span>
 				</div>
 				<div class="card-body d-flex flex-wrap gap-2">
 					${(statuses || []).map((s) => `
 					<button type="button" class="btn btn-xs btn-default btl-status-chip"
 						data-status="${esc(s.status)}">
 						${btlBadge(s.status)} <strong>${fmtNum(s.count)}</strong>
-					</button>`).join('') || '<span class="text-muted">Tiada data.</span>'}
+					</button>`).join('') || '<span class="text-muted">No data.</span>'}
 				</div>
 			</div>
 			<div class="row no-gutters">
 				<div class="col-12 col-lg-7 my-2">
 					<div class="card h-100">
-						<div class="card-header"><strong>🗓️ Keberangkatan Akan Datang</strong></div>
+						<div class="card-header"><strong>🗓️ Upcoming Departures</strong></div>
 						<div class="card-body">
 							${deps.length ? deps.map(btlTimelineRow).join('')
-								: '<span class="text-muted">Tiada keberangkatan akan datang.</span>'}
+								: '<span class="text-muted">No upcoming departures.</span>'}
 						</div>
 					</div>
 				</div>
 				<div class="col-12 col-lg-5 my-2">
 					<div class="card h-100">
-						<div class="card-header"><strong>🧾 Booking Terkini</strong></div>
+						<div class="card-header"><strong>🧾 Recent Bookings</strong></div>
 						<div class="card-body">
 							${(recent || []).map((b) => `
 							<div class="d-flex align-items-center gap-2 my-1">
@@ -158,7 +158,7 @@
 							</div>
 							<div class="text-muted text-small mb-1">${esc(b.trip_name || '—')}
 								· ${money(b.total_amount)}</div>`).join('')
-							|| '<span class="text-muted">Tiada booking.</span>'}
+							|| '<span class="text-muted">No bookings.</span>'}
 						</div>
 					</div>
 				</div>

@@ -153,7 +153,7 @@
 						disabled>✏️ Bulk Edit</button>` : ''}
 					${ttlCanDelete ? `<button type="button"
 						class="btn btn-default btn-xs" id="tm-trip-bulk-del" disabled
-						title="Padam trip dipilih (+ travel dates, offers, flight arrangement)">🗑</button>` : ''}
+						title="Delete selected trips (+ travel dates, offers, flight arrangement)">🗑</button>` : ''}
 				</div>` : '',
 			// Ringkasan readiness — skop PENUH (tidak dipengaruhi carian).
 			summary: () => summaryStrip([
@@ -164,7 +164,7 @@
 			headers: [
 				// EXT {raw} — HTML mentah (checkbox select-all header).
 				{ raw: `<input type="checkbox" id="tm-trip-selall"
-					title="Pilih semua trip dipaparkan"/>` },
+					title="Select all displayed trips"/>` },
 				'Trip', 'Type', 'Status', { text: 'Dates', cls: 'text-center' },
 				{ text: 'Price from', cls: 'text-right' }, 'Route', 'Web',
 			],
@@ -172,7 +172,7 @@
 				<tr class="tm-trip pointer" data-trip="${esc(t.name)}">
 					<td class="text-center"><input type="checkbox" class="tm-trip-sel"
 						data-name="${esc(t.name)}" ${ttlSel.has(t.name) ? 'checked' : ''}
-						title="Pilih trip utk bulk edit/padam"/></td>
+						title="Select trip for bulk edit/delete"/></td>
 					<td>
 						<div class="font-weight-bold">${esc(t.trip_name)}</div>
 						<div class="text-muted text-small">${esc(t.name)}</div>
@@ -197,7 +197,7 @@
 						DEP_COLOR[t.status] || C.gray)}
 						<input type="checkbox" class="tm-trip-sel ml-2"
 							data-name="${esc(t.name)}" ${ttlSel.has(t.name) ? 'checked' : ''}
-							title="Pilih trip utk bulk edit/padam"/></span>
+							title="Select trip for bulk edit/delete"/></span>
 				</div>
 				<div class="tblk-bkcard-cust">${esc(t.name)}</div>
 				<div class="tblk-bkcard-meta">
@@ -267,8 +267,8 @@
 		});
 		d.$body.html(`
 			<div class="tm-trip-bulk">
-				<div class="text-muted text-small mb-1">Pilih medan untuk dikemas
-					kini pada semua trip dipilih:</div>
+				<div class="text-muted text-small mb-1">Select a field to update
+					on all selected trips:</div>
 				<select class="form-control tm-trip-bulk-field">
 					<option value="">— Select Field —</option>
 					${TTL_BULK_FIELDS.map((f) =>
@@ -280,9 +280,9 @@
 						class="btn btn-primary btn-sm tm-trip-bulk-apply" disabled>
 						Apply to All</button>
 				</div>
-				<div class="text-muted text-small mt-2">Status Active/Cancelled
-					memerlukan Tour Manager (gate server). Identiti trip (nama,
-					organizer) diubah pada halaman trip. Nilai kosong ditolak.</div>
+				<div class="text-muted text-small mt-2">Active/Cancelled status
+					requires Tour Manager (server gate). Trip identity (name,
+					organizer) is changed on the trip page. Empty values are rejected.</div>
 			</div>`);
 		let fg = null;
 		const $val = d.$body.find('.tm-trip-bulk-value');
@@ -367,11 +367,11 @@
 	function ttl_bulk_delete_dialog() {
 		const names = [...ttlSel];
 		frappe.confirm(
-			`Padam <strong>${names.length}</strong> trip terpilih beserta
-				SEMUA travel dates, offers & flight arrangement di dalamnya?
-				Tindakan ini <b>tidak boleh dibatalkan</b>.<br>
-				<small class="text-muted">Trip yang masih dipaut booking aktif
-				atau jualan live akan dilangkau (skipped) dan dilaporkan.</small>`,
+			`Delete <strong>${names.length}</strong> selected trip(s) along with
+				ALL travel dates, offers & flight arrangements inside them?
+				This action <b>cannot be undone</b>.<br>
+				<small class="text-muted">Trips still linked to active bookings
+				or live sales will be skipped and reported.</small>`,
 			() => {
 				api('bulk_delete_trips', { trips: names }).then((out) => {
 					const deleted = out?.deleted || [];
@@ -390,7 +390,7 @@
 					if (t.travel_dates || t.offers)
 						frappe.show_alert({
 							message: `${t.travel_dates || 0} travel date & `
-								+ `${t.offers || 0} offer ikut terpadam`,
+								+ `${t.offers || 0} offer(s) also deleted`,
 							indicator: 'orange' });
 				}).catch(() => { /* frappe already shows it */ });
 			});

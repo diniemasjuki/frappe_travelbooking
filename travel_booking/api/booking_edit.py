@@ -1332,7 +1332,7 @@ def get_booking_reschedule_options(booking: str) -> dict:
                 continue
             offers = frappe.get_all("Package Offer",
                 filters={"travel_date": td.name, "status_editorial": "Active"},
-                fields=["name", "offer_name", "currency", "package"],
+			fields=["name", "offer_name", "currency"],
                 order_by="name")
             if not offers:
                 continue

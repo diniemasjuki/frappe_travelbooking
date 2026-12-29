@@ -37,15 +37,15 @@
 			value: b2bTotal ? `${b2bRows.length} / ${b2bTotal}` : b2bRows.length },
 		...Object.entries(b2bByStatus).filter(([, n]) => n)
 			.map(([st, n]) => ({ label: st, value: n })),
-		{ label: 'Pengguna portal (senarai)',
+		{ label: 'Portal users (list)',
 			value: fmtNum(b2bRows.reduce((s, r) => s + (r.user_count || 0), 0)) },
-		{ label: 'Booking customer (senarai)',
+		{ label: 'Customer bookings (list)',
 			value: fmtNum(b2bRows.reduce((s, r) => s + (r.booking_count || 0), 0)) },
 	]);
 
 	const b2bRowHtml = (r) => `
 		<tr class="tm-b2b-row" data-partner="${esc(r.name)}"
-			title="Klik → dialog detail partner">
+			title="Click → partner detail dialog">
 			<td>
 				<div class="font-weight-bold">${esc(r.partner_name || r.name)}</div>
 				<div class="text-muted text-small">${esc(r.name)}</div>
@@ -56,7 +56,7 @@
 			</td>
 			<td class="text-center">
 				<a href="javascript:void(0)" class="tm-b2b-open font-weight-bold"
-					title="Buka detail">${r.user_count || 0}</a>
+					title="Open details">${r.user_count || 0}</a>
 			</td>
 			<td class="text-center">${r.package_discount_count || 0}</td>
 			<td class="text-center">
@@ -81,24 +81,25 @@
 			size: 'small',
 		});
 		const editable = b2bCanWrite();
-		d.$body.find('.modal-body').html(`
+		// Frappe v17: isi terus d.$body (lihat komen di tm_sales_team.js).
+		d.$body.html(`
 			${infoGrid('tm-b2b-info', `
-				${field('Customer induk',
+				${field('Parent Customer',
 					esc(r.customer_name || r.customer || '—'), 'col-12 col-md-6')}
-				${field('Booking customer', fmtNum(r.booking_count || 0), 'col-12 col-md-6')}
+				${field('Customer bookings', fmtNum(r.booking_count || 0), 'col-12 col-md-6')}
 			`)}
 			<div class="form-group my-2">
-				<label class="text-muted d-block">Nama partner</label>
+				<label class="text-muted d-block">Partner Name</label>
 				<input id="tm-b2b-name" class="form-control"
 					value="${esc(r.partner_name || '')}" ${editable ? '' : 'disabled'}>
 			</div>
 			<div class="form-group">
-				<label class="text-muted d-block">Email kontak</label>
+				<label class="text-muted d-block">Contact Email</label>
 				<input id="tm-b2b-email" type="email" class="form-control"
 					value="${esc(r.contact_email || '')}" ${editable ? '' : 'disabled'}>
 			</div>
 			<div class="form-group">
-				<label class="text-muted d-block">Diskaun lalai (%)</label>
+				<label class="text-muted d-block">Default Discount (%)</label>
 				<input id="tm-b2b-disc" type="number" min="0" max="100" step="0.5"
 					class="form-control"
 					value="${r.default_discount_percent ?? 0}" ${editable ? '' : 'disabled'}>
@@ -111,11 +112,11 @@
 						`<option value="${s}" ${r.status === s ? 'selected' : ''}>${s}</option>`).join('')}
 				</select>
 			</div>` : ''}
-			<div class="text-muted text-small">Skop penuh (pengguna portal &
-			diskaun pakej) diurus di borang doctype standard.</div>
+				<div class="text-muted text-small">Full scope (portal users &
+				package discounts) is managed in the standard doctype form.</div>
 		`);
 		if (editable) {
-			d.set_primary_action(__('Simpan'), () => {
+			d.set_primary_action(__('Save'), () => {
 				b2b('save_b2b_partner', {
 					name,
 					values: {
@@ -128,7 +129,7 @@
 				}).then((res) => {
 					d.hide();
 					frappe.show_alert({
-						message: 'Partner dikemaskini.', indicator: 'green' });
+						message: 'Partner updated.', indicator: 'green' });
 					load_b2b_partners();
 				});
 			});
@@ -156,11 +157,11 @@
 			pageSize: 25,
 			pageSizeOptions: [10, 25, 50, 100],
 			headers: [
-				'Partner', 'Customer / Kontak',
-				{ text: 'Pengguna', cls: 'text-center' },
-				{ text: 'Diskaun Pakej', cls: 'text-center' },
-				{ text: 'Diskaun Lalai', cls: 'text-center' },
-				{ text: 'Booking', cls: 'text-center' }, 'Status',
+				'Partner', 'Customer / Contact',
+				{ text: 'Users', cls: 'text-center' },
+				{ text: 'Package Discounts', cls: 'text-center' },
+				{ text: 'Default Discount', cls: 'text-center' },
+				{ text: 'Bookings', cls: 'text-center' }, 'Status',
 			],
 			rowHtml: b2bRowHtml,
 			serverSearch: (q) => b2b('get_b2b_partners', {
@@ -173,7 +174,7 @@
 			}),
 			persistKey: 'tm-b2b-cols',
 			searchPlaceholder: 'Search partner / customer / email…',
-			emptyMsg: 'Tiada partner B2B dijumpai.',
+			emptyMsg: 'No B2B partners found.',
 			filters: [
 				{ key: 'status', label: 'All status', of: (r) => r.status || '' },
 			],

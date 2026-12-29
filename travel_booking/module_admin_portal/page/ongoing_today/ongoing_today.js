@@ -318,7 +318,7 @@ window.OngoingToday = (function () {
 		}
 		if (!groups.length) {
 			$('#ot-gantt').html(
-				`<div class="ot-empty">${__('Tiada item sensitif masa dalam horizon ini. 🎉')}</div>`
+				`<div class="ot-empty">${__('No time-sensitive items in this horizon. 🎉')}</div>`
 			);
 			return;
 		}
@@ -331,7 +331,7 @@ window.OngoingToday = (function () {
 
 		let html = `<div class="ot-gantt ${pinned ? 'ot-gantt--pinned' : ''}">`;
 		if (pinned) {
-			html += `<div class="ot-pin-note">${__('Menunjukkan')}: <strong>${esc(groups[0].label)}</strong> — <a href="#" class="ot-unpin">${__('tunjuk semua')}</a></div>`;
+			html += `<div class="ot-pin-note">${__('Showing')}: <strong>${esc(groups[0].label)}</strong> — <a href="#" class="ot-unpin">${__('show all')}</a></div>`;
 		}
 		html += header;
 		html += `<div class="ot-body">`;

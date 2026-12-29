@@ -99,7 +99,7 @@
 			}));
 			const balItems = [];
 			Object.entries(perCur).forEach(([cur, a]) => {
-				balItems.push({ label: `${cur} tunggakan`, value: fmtNum(a.outstanding), tone: C.red });
+				balItems.push({ label: `${cur} outstanding`, value: fmtNum(a.outstanding), tone: C.red });
 				if (a.credit) balItems.push({ label: `${cur} credit`, value: fmtNum(a.credit), tone: C.green });
 			});
 			return summaryStrip([
@@ -108,7 +108,7 @@
 				...balItems,
 				...(custLoyaltyOn ? [{ label: 'Loyalty pts',
 					value: fmtNum(custRows.reduce((n, r) => n + (r.loyalty_points || 0), 0)) }] : []),
-				...(truncated ? [{ value: `⚠ Paparan terhad ${shown} (cap 1000) — gunakan carian`,
+				...(truncated ? [{ value: `⚠ Limited to ${shown} (cap 1000) — use search`,
 					tone: C.orange }] : []),
 			]);
 		};
@@ -120,11 +120,11 @@
 		// Kelas .pointer + data-name pada <tr> dibawa ke kad telefon.
 		const custRowHtml = (r) => `
 			<tr class="tm-cust-row pointer" data-name="${esc(r.name)}"
-				title="Buka detail customer">
+				title="Open customer detail">
 				<td>
 					<div class="font-weight-bold">${esc(r.customer_name || r.name)}
 						${r.disabled ? `<span class="ml-1">${badge('Disabled', C.gray)}</span>` : ''}</div>
-					<div class="text-muted text-small">${esc(r.email || 'tiada email')}</div>
+					<div class="text-muted text-small">${esc(r.email || 'no email')}</div>
 				</td>
 				<td>${esc(r.customer_type || '—')}</td>
 				<td>${esc(r.customer_group || '—')}</td>
@@ -136,7 +136,7 @@
 				<td class="text-right">${custBalancesHtml(r, 'credit')}</td>
 				${custLoyaltyOn ? `<td class="text-center"><strong>${r.loyalty_points ?? 0}</strong></td>` : ''}
 				<td>${r.b2b_partner
-					? `<span title="Billing Customer partner B2B">${badge('🤝 ' + (r.b2b_partner_name || r.b2b_partner), C.blue)}</span>`
+					? `<span title="Billing Customer of B2B partner">${badge('🤝 ' + (r.b2b_partner_name || r.b2b_partner), C.blue)}</span>`
 					: '<span class="text-muted">—</span>'}</td>
 			</tr>`;
 
@@ -220,8 +220,8 @@
 						return res?.customers || [];
 					}),
 				persistKey: 'tm-cust-cols',
-				searchPlaceholder: 'Search nama / email / group…',
-				emptyMsg: 'Tiada customer dijumpai.',
+				searchPlaceholder: 'Search name / email / group…',
+				emptyMsg: 'No customers found.',
 				filters: [
 					{ key: 'type', label: 'All types', of: (r) => r.customer_type || '' },
 					{ key: 'group', label: 'All groups', of: (r) => r.customer_group || '' },
@@ -276,7 +276,7 @@
 			const c = d?.customer;
 			if (!c) {
 				$body.html(card(12, '👤 CUSTOMER',
-					'<p class="text-muted mb-0">Customer tidak dijumpai — mungkin telah dipadam.</p>'));
+					'<p class="text-muted mb-0">Customer not found — may have been deleted.</p>'));
 				return;
 			}
 			const loyaltyOn = !!d.loyalty_enabled;
@@ -318,7 +318,7 @@
 							|| c.custom_sales_person || '—'), 'col-md-4 col-6') : ''}
 					${c.rc_display_currency !== undefined
 						? field('Display Currency', esc(c.rc_display_currency || '—'), 'col-md-4 col-6') : ''}
-					${field('Dicipta', esc(webFmtDate(String(c.creation || '').slice(0, 10))), 'col-md-4 col-6')}
+					${field('Created', esc(webFmtDate(String(c.creation || '').slice(0, 10))), 'col-md-4 col-6')}
 					${field('Bookings', `<strong>${d.bookings_total ?? 0}</strong>
 						${custChannelChips(d.channel_split)}`, 'col-md-4 col-6')}
 				`)}
@@ -327,7 +327,7 @@
 				${custCanWrite ? `<button type="button" class="btn btn-primary btn-sm"
 					id="tm-cust-edit-info">✏️ Edit Info</button>` : ''}
 				<div class="text-muted text-small ml-auto">Autoname Customer =
-					naming series — tukar nama TIDAK rename dokumen.</div>`,
+					naming series — renaming does NOT rename the document.</div>`,
 			'd-flex flex-wrap align-items-center');
 
 		// Email/phone primary pertama daripada contacts (konsisten dgn
@@ -344,10 +344,10 @@
 			.join('');
 
 		const loyaltyOnSection = (d) => d.loyalty_enabled ? `
-			${secTitle('⭐ LOYALTY', 'ERPNext Loyalty Program aktif', 'mt-3')}
+			${secTitle('⭐ LOYALTY', 'ERPNext Loyalty Program active', 'mt-3')}
 			${infoGrid('tm-cust-loyalty', `
 				${field('Program', esc(d.customer?.loyalty_program || '—'), 'col-md-4 col-6')}
-				${field('Points Semasa', `<strong>${d.loyalty_points ?? 0}</strong> pts`, 'col-md-4 col-6')}
+				${field('Current Points', `<strong>${d.loyalty_points ?? 0}</strong> pts`, 'col-md-4 col-6')}
 			`)}` : '';
 
 		// ── Kad CONTACTS ──
@@ -377,11 +377,11 @@
 				</tr>`).join('');
 			return card(12, '📇 CONTACTS',
 				tmTable(['Contact', 'Emails', 'Phones', 'Portal', ''], rows,
-					'Tiada contact di-link ke customer ini.'),
+					'No contacts linked to this customer.'),
 				`
-				<div class="text-muted text-small">Email lama KEKAL sebagai row
-					(bukan dipadam) supaya login portal & resolusi booking tidak
-					putus — akaun login TIDAK ditukar.</div>`,
+				<div class="text-muted text-small">Old emails are KEPT as rows
+					(not deleted) so portal login & booking resolution stay
+					intact — login account is NOT changed.</div>`,
 				'd-flex flex-wrap align-items-center');
 		};
 
@@ -399,12 +399,12 @@
 						<div class="text-muted text-small text-monospace">${esc(a.name)}</div></td>
 				</tr>`).join('');
 			return card(12, '🏠 ADDRESSES',
-				tmTable(['Type', 'Address'], rows, 'Tiada alamat di-link ke customer ini.'),
+				tmTable(['Type', 'Address'], rows, 'No addresses linked to this customer.'),
 				`
 				${custCanWrite ? `<button type="button" class="btn btn-primary btn-sm"
 					id="tm-cust-edit-address">✏️ ${billing ? 'Edit' : 'Create'} Billing Address</button>` : ''}
-				<div class="text-muted text-small ml-auto">Alamat billing disebarkan ke
-					booking customer ini oleh hook billing_address_sync.</div>`,
+				<div class="text-muted text-small ml-auto">Billing address is propagated to
+					this customer's bookings by the billing_address_sync hook.</div>`,
 				'd-flex flex-wrap align-items-center');
 		};
 
@@ -423,9 +423,9 @@
 			const advTotal = advances.reduce((n, a) => n + (a.unallocated_amount || 0), 0);
 			const creditTotal = (fin.credit_notes || [])
 				.reduce((n, x) => n + Math.abs(x.grand_total || 0), 0);
-			return card(12, '💰 MONITORING — Tunggakan & Lebihan',
+			return card(12, '💰 MONITORING — Outstanding & Unallocated',
 				`
-				${secTitle('🧾 Ringkasan per currency',
+				${secTitle('🧾 Summary per currency',
 					'SO docstatus=1 (grand_total vs advance_paid)')}
 				${perCur.length ? `
 				<div class="table-responsive">
@@ -435,13 +435,13 @@
 						<th class="text-right">Paid</th><th class="text-right">Outstanding</th>
 					</tr></thead>
 					<tbody>${curRows}</tbody>
-				</table></div>` : '<p class="text-muted small mb-0">Tiada order diinvois (SO) lagi.</p>'}
+				</table></div>` : '<p class="text-muted small mb-0">No invoiced orders (SO) yet.</p>'}
 				${creditTotal ? `
 					<div class="mt-3">${secTitle('↩️ Credit Note',
-						'Sales Invoice is_return — pulangan/lebihan bayaran')}</div>
+						'Sales Invoice is_return — returns/overpayment')}</div>
 					<div class="text-ink-green-7 font-weight-bold">${fmtNum(creditTotal)}</div>` : ''}
 				${advTotal ? `
-					<div class="mt-3">${secTitle('➕ Lebihan belum agih',
+					<div class="mt-3">${secTitle('➕ Unallocated Advances',
 						'Payment Entry unallocated — advance/overpayment')}</div>
 					<div class="font-weight-bold ${toneText(C.orange)}">${fmtNum(advTotal)}
 						<span class="text-muted text-small">(${advances.length} payment entry)</span></div>` : ''}
@@ -452,7 +452,7 @@
 		const custBookingsCardHtml = (d) => {
 			const rows = (d.bookings || []).map((b) => `
 				<tr class="tm-cust-bk-row pointer" data-booking="${esc(b.name)}"
-					title="Buka booking dalam Booking Manager">
+					title="Open booking in Booking Manager">
 					<td class="text-nowrap font-weight-bold">${esc(b.booking_number || b.name)}</td>
 					<td>${esc(b.trip_title || b.trip_name || '—')}</td>
 					<td class="text-nowrap">${esc(b.departure_date ? webFmtDate(b.departure_date) : '—')}</td>
@@ -465,10 +465,10 @@
 					<td class="text-right">${custBalancesHtml(b, 'outstanding')}</td>
 				</tr>`).join('');
 			return card(12,
-				`📋 BOOKINGS <span class="text-muted">(${d.bookings_total ?? (d.bookings || []).length} — 50 terkini)</span>`,
+				`📋 BOOKINGS <span class="text-muted">(${d.bookings_total ?? (d.bookings || []).length} — 50 most recent)</span>`,
 				tmTable(['Booking', 'Trip', 'Departure', 'Channel', 'Pax', 'Status',
 					'Payment', 'Outstanding'], rows,
-					'Tiada booking untuk customer ini (customer ATAU end-customer B2B).'));
+					'No bookings for this customer (customer OR B2B end-customer).'));
 		};
 
 		// ── Kad PAYMENTS & INVOICES ──
@@ -488,15 +488,15 @@
 					<td class="text-right">${fmtNum(pe.paid_amount)}</td>
 					<td class="text-right ${toneText(C.orange)}">${fmtNum(pe.unallocated_amount)}</td></tr>`).join('');
 			return card(12, '🧾 PAYMENTS & INVOICES', `
-				${secTitle('Sales Invoice', '20 terkini')}
+				${secTitle('Sales Invoice', '20 most recent')}
 				${tmTable(['Invoice', 'Date', 'Total', 'Outstanding'], invRows,
-					'Tiada invois rasmi lagi — invois auto-dicipta bila SO fully paid.')}
+					'No official invoices yet — invoices are auto-created when the SO is fully paid.')}
 				${secTitle('Credit Note (is_return)', '', 'mt-3')}
-				${tmTable(['Credit Note', 'Date', 'Jumlah'], cnRows,
-					'Tiada credit note bagi customer ini.')}
-				${secTitle('Payment Entry — lebihan belum agih', '', 'mt-3')}
+				${tmTable(['Credit Note', 'Date', 'Total'], cnRows,
+					'No credit notes for this customer.')}
+				${secTitle('Payment Entry — unallocated advances', '', 'mt-3')}
 				${tmTable(['Payment', 'Date', 'Paid', 'Unallocated'], peRows,
-					'Tiada lebihan/advance belum agih.')}
+					'No unallocated excess/advances.')}
 			`);
 		};
 
@@ -521,10 +521,10 @@
 					${field('Contact Email', esc(b2b.contact_email || '—'), 'col-md-4 col-6')}
 					${field('Booking Split (partner)', custChannelChips(b2b.channel_split), 'col-12')}
 				`)}
-				${secTitle('Partner Users', 'log masuk portal & tempah atas nama pelanggan akhir', 'mt-3')}
-				${tmTable(['User', 'Access Level'], userRows, 'Tiada user partner.')}
-				${secTitle('Net Rate per Pakej', '', 'mt-3')}
-				${tmTable(['Package Offer', 'Discount'], pkgRows, 'Tiada diskaun pakej khusus — net rate default digunakan.')}
+				${secTitle('Partner Users', 'portal login & booking on behalf of end customers', 'mt-3')}
+				${tmTable(['User', 'Access Level'], userRows, 'No partner users.')}
+				${secTitle('Net Rate per Package', '', 'mt-3')}
+				${tmTable(['Package Offer', 'Discount'], pkgRows, 'No package-specific discounts — default net rate applies.')}
 				`);
 		};
 
@@ -543,7 +543,7 @@
 					label: 'Customer Type',
 					options: ['Individual', 'Company'].join('\n'),
 					default: c.customer_type || 'Individual',
-					description: 'Manager sahaja (gate server). Customer B2B = Company.' },
+					description: 'Manager only (server-gated). B2B Customer = Company.' },
 				// Customer Group = SELECT (bukan Link): DocPerm Customer
 				// Group ERPNext tiada row System Manager (role Sales
 				// sahaja) — medan Link akan trigger validate_link_and_
@@ -553,8 +553,8 @@
 					label: 'Customer Group',
 					options: (custDetail?.customer_groups || []).join('\n'),
 					default: c.customer_group || '',
-					description: 'Manager sahaja (gate server). Group "B2B" = '
-						+ 'Billing Customer partner B2B.' },
+					description: 'Manager only (server-gated). Group "B2B" = '
+						+ 'billing customer of the B2B partner.' },
 			];
 			if (c.rc_display_currency !== undefined) {
 				fields.push({ fieldname: 'rc_display_currency', fieldtype: 'Link',
@@ -570,17 +570,17 @@
 						.concat((custDetail?.sales_persons || []).map((sp) => sp.name))
 						.join('\n'),
 					default: c.custom_sales_person || '',
-					description: 'Pemilik akaun customer. Di-stamp automatik '
-						+ 'daripada booking pertama yang beratribusi; pilihan di '
-						+ 'sini mengatasi (manager sahaja — gate server).' });
+					description: 'Customer account owner. Stamped automatically '
+						+ 'from the first attributed booking; the selection here '
+						+ 'overrides it (manager only — server-gated).' });
 			}
 			fields.push({ fieldname: 'disabled', fieldtype: 'Check',
 				label: 'Disabled', default: c.disabled ? 1 : 0,
-				description: 'Manager sahaja (gate server).' });
+				description: 'Manager only (server-gated).' });
 			const d = new frappe.ui.Dialog({
 				title: `✏️ Edit Customer — ${esc(c.name)}`,
 				fields,
-				primary_action_label: '💾 Simpan',
+				primary_action_label: '💾 Save',
 				primary_action: (values) => {
 					const args = { name: c.name,
 						customer_name: (values.customer_name || '').trim(),
@@ -599,7 +599,7 @@
 					cst('save_customer_info', { values: JSON.stringify(args) })
 						.then(() => {
 							d.hide();
-							frappe.show_alert({ message: `Customer ${c.name} disimpan`,
+							frappe.show_alert({ message: `Customer ${c.name} saved`,
 								indicator: 'green' });
 							custReloadDetail();
 						}).catch(() => { /* frappe already shows it */ })
@@ -620,14 +620,14 @@
 				fields: [
 					{ fieldname: 'email', fieldtype: 'Data', label: 'Email (primary)',
 						default: curEmail,
-						description: 'Row email lama KEKAL (nyah-primary) — login '
-							+ 'portal & resolusi booking tidak putus. Akaun login '
-							+ 'portal (User) TIDAK ditukar.' },
+						description: 'Old email row is KEPT (unmarked as primary) — portal '
+							+ 'login & booking resolution stay intact. The '
+							+ 'portal login account (User) is NOT changed.' },
 					{ fieldname: 'phone', fieldtype: 'Data', label: 'Phone (primary)',
 						default: curPhone,
-						description: 'Dinormalisakan ke format +60-xxx (Frappe).' },
+						description: 'Normalized to the +60-xxx format (Frappe).' },
 				],
-				primary_action_label: '💾 Simpan',
+				primary_action_label: '💾 Save',
 				primary_action: (values) => {
 					const $btn = d.get_primary_btn().prop('disabled', true);
 					cst('save_customer_contact', {
@@ -636,7 +636,7 @@
 						phone: (values.phone || '').trim(),
 					}).then(() => {
 						d.hide();
-						frappe.show_alert({ message: 'Contact dikemas kini',
+						frappe.show_alert({ message: 'Contact updated',
 							indicator: 'green' });
 						custReloadDetail();
 					}).catch(() => { /* frappe already shows it */ })
@@ -665,10 +665,10 @@
 						default: billing?.pincode || '' },
 					{ fieldname: 'country', fieldtype: 'Link', options: 'Country',
 						reqd: 1, label: 'Country', default: billing?.country || 'Malaysia',
-						description: 'Resolusi case-insensitive di server — negara '
-							+ 'tidak dikenali menggagalkan simpanan.' },
+						description: 'Case-insensitive resolution on the server — an '
+							+ 'unrecognized country fails the save.' },
 				],
-				primary_action_label: '💾 Simpan',
+				primary_action_label: '💾 Save',
 				primary_action: (values) => {
 					const $btn = d.get_primary_btn().prop('disabled', true);
 					cst('save_customer_address', {
@@ -682,8 +682,8 @@
 						}),
 					}).then(() => {
 						d.hide();
-						frappe.show_alert({ message: 'Alamat billing disimpan '
-							+ '(sebaran booking oleh hook)', indicator: 'green' });
+						frappe.show_alert({ message: 'Billing address saved '
+							+ '(propagated to bookings by hook)', indicator: 'green' });
 						custReloadDetail();
 					}).catch(() => { /* frappe already shows it */ })
 						.always(() => $btn.prop('disabled', false));

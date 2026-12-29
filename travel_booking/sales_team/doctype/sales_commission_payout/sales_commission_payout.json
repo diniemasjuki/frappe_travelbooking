@@ -1,0 +1,399 @@
+{
+ "actions": [],
+ "autoname": "SCP-.YYYY.-.#####",
+ "creation": "2026-12-27 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "payout_section",
+  "sales_person",
+  "period",
+  "posting_date",
+  "column_break_payout",
+  "paying_company",
+  "payout_currency",
+  "evaluation_currency",
+  "party_section",
+  "party_type",
+  "party",
+  "column_break_party",
+  "commission_account",
+  "payable_account",
+  "cost_center",
+  "payment_section",
+  "paid_from",
+  "mode_of_payment",
+  "reference_no",
+  "reference_date",
+  "column_break_payment",
+  "journal_entry",
+  "payment_entry",
+  "totals_section",
+  "row_count",
+  "gross_amount",
+  "deduction_amount",
+  "net_amount",
+  "net_amount_company",
+  "je_amount",
+  "column_break_totals",
+  "gross_amount_hq",
+  "deduction_amount_hq",
+  "net_amount_hq",
+  "items_section",
+  "items",
+  "company_split_section",
+  "company_split",
+  "notes_section",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "payout_section",
+   "fieldtype": "Section Break",
+   "label": "Payout"
+  },
+  {
+   "fieldname": "sales_person",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Sales Person",
+   "options": "Sales Person",
+   "reqd": 1
+  },
+  {
+   "description": "Bulan komisen (YYYY-MM) — mesti period yang sudah ditutup (Tutup Bulan).",
+   "fieldname": "period",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Period (YYYY-MM)",
+   "length": 7,
+   "reqd": 1
+  },
+  {
+   "fieldname": "posting_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Posting Date",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_payout",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Syarikat berdaftar sales person — mengeluarkan tunai payout dan membukukan peruntukan komisen (Journal Entry).",
+   "fieldname": "paying_company",
+   "fieldtype": "Link",
+   "label": "Paying Company",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "fieldname": "payout_currency",
+   "fieldtype": "Link",
+   "label": "Payout Currency",
+   "options": "Currency",
+   "reqd": 1
+  },
+  {
+   "fieldname": "evaluation_currency",
+   "fieldtype": "Link",
+   "label": "Evaluation Currency",
+   "options": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "party_section",
+   "fieldtype": "Section Break",
+   "label": "Payable To"
+  },
+  {
+   "fieldname": "party_type",
+   "fieldtype": "Select",
+   "label": "Party Type",
+   "options": "Employee\nSupplier",
+   "reqd": 1
+  },
+  {
+   "fieldname": "party",
+   "fieldtype": "Dynamic Link",
+   "in_list_view": 1,
+   "label": "Party",
+   "options": "party_type",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_party",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Akaun belanja komisen (bahagian jualan syarikat pembayar sendiri).",
+   "fieldname": "commission_account",
+   "fieldtype": "Link",
+   "label": "Commission Expense Account",
+   "options": "Account",
+   "reqd": 1
+  },
+  {
+   "description": "Akaun payable penerima (Creditors / Employee Advances) — dikreditkan pada Journal Entry dan debit semasa Payment Entry.",
+   "fieldname": "payable_account",
+   "fieldtype": "Link",
+   "label": "Payable Account",
+   "options": "Account",
+   "reqd": 1
+  },
+  {
+   "fieldname": "cost_center",
+   "fieldtype": "Link",
+   "label": "Cost Center",
+   "options": "Cost Center"
+  },
+  {
+   "fieldname": "payment_section",
+   "fieldtype": "Section Break",
+   "label": "Payment"
+  },
+  {
+   "description": "Akaun bank / tunai syarikat pembayar (mata wang = payout currency). Diisi semasa \"Rekod Bayaran\".",
+   "fieldname": "paid_from",
+   "fieldtype": "Link",
+   "label": "Paid From (Bank / Cash Account)",
+   "options": "Account"
+  },
+  {
+   "fieldname": "mode_of_payment",
+   "fieldtype": "Link",
+   "label": "Mode of Payment",
+   "options": "Mode of Payment"
+  },
+  {
+   "fieldname": "reference_no",
+   "fieldtype": "Data",
+   "label": "Reference No"
+  },
+  {
+   "fieldname": "reference_date",
+   "fieldtype": "Date",
+   "label": "Reference Date"
+  },
+  {
+   "fieldname": "column_break_payment",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "journal_entry",
+   "fieldtype": "Link",
+   "label": "Journal Entry (Accrual)",
+   "no_copy": 1,
+   "options": "Journal Entry",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payment_entry",
+   "fieldtype": "Link",
+   "label": "Payment Entry",
+   "no_copy": 1,
+   "options": "Payment Entry",
+   "read_only": 1
+  },
+  {
+   "fieldname": "totals_section",
+   "fieldtype": "Section Break",
+   "label": "Totals"
+  },
+  {
+   "fieldname": "row_count",
+   "fieldtype": "Int",
+   "label": "Rows",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "gross_amount",
+   "fieldtype": "Currency",
+   "label": "Gross Commission",
+   "options": "payout_currency",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "description": "Clawback / Cost Charge / Advance Recovery / Adjustment negatif.",
+   "fieldname": "deduction_amount",
+   "fieldtype": "Currency",
+   "label": "Deductions",
+   "options": "payout_currency",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "description": "Purata bersih dibayar kepada sales person (payout currency).",
+   "fieldname": "net_amount",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Net Payable",
+   "options": "payout_currency",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "description": "Amaun bersih dalam mata wang syarikat pembayar — amaun Payment Entry.",
+   "fieldname": "net_amount_company",
+   "fieldtype": "Currency",
+   "label": "Net Payable (Company Currency)",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "description": "Amaun dikreditkan pada akaun payable penerima melalui Journal Entry (komisen + tolakan baris period ini, SEBELUM tolakan baki hutang terdahulu) — mata wang syarikat pembayar.",
+   "fieldname": "je_amount",
+   "fieldtype": "Currency",
+   "label": "Accrual Amount (Company Currency)",
+   "no_copy": 1,
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_totals",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "gross_amount_hq",
+   "fieldtype": "Currency",
+   "label": "Gross (HQ)",
+   "options": "evaluation_currency",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "fieldname": "deduction_amount_hq",
+   "fieldtype": "Currency",
+   "label": "Deductions (HQ)",
+   "options": "evaluation_currency",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "fieldname": "net_amount_hq",
+   "fieldtype": "Currency",
+   "label": "Net (HQ)",
+   "options": "evaluation_currency",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "fieldname": "items_section",
+   "fieldtype": "Section Break",
+   "label": "Commission Rows"
+  },
+  {
+   "fieldname": "items",
+   "fieldtype": "Table",
+   "label": "Commission Rows",
+   "options": "Sales Commission Payout Item",
+   "read_only": 1
+  },
+  {
+   "fieldname": "company_split_section",
+   "fieldtype": "Section Break",
+   "label": "Cost Bearer by Company (for Journal Entry & Inter-company Recharge)"
+  },
+  {
+   "fieldname": "company_split",
+   "fieldtype": "Table",
+   "label": "Cost by Revenue Company",
+   "options": "Sales Commission Payout Company",
+   "read_only": 1
+  },
+  {
+   "fieldname": "notes_section",
+   "fieldtype": "Section Break",
+   "label": "Notes"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes"
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "is_submittable": 1,
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-27 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Sales Team",
+ "name": "Sales Commission Payout",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "cancel": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "cancel": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Tour Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "cancel": 1,
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager",
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Sales Manager"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Tour Operator"
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

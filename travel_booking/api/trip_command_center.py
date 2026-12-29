@@ -600,6 +600,13 @@ def get_cruise_schedules(trip_name: str) -> dict:
 		if not trip_name or not trip_name.strip():
 			return {'schedules': []}
 
+		# [v76] Trip Cruise Schedule.trip_link dibuang — schedule milik trip
+		# kini melalui Travel Date.cruise_schedule.
+		sched_names = [s for s in frappe.get_all(
+			'Travel Date', filters={'trip': trip_name.strip()}, pluck='cruise_schedule') if s]
+		if not sched_names:
+			return {'schedules': []}
+
 		schedules = frappe.get_all(
 			'Trip Cruise Schedule',
 			fields=[
@@ -607,7 +614,7 @@ def get_cruise_schedules(trip_name: str) -> dict:
 				'sail_start', 'sail_end', 'port_start', 'port_end',
 				'total_days', 'cruise_line_company'
 			],
-			filters={'trip_link': trip_name},
+			filters={'name': ['in', sched_names]},
 			order_by='sail_start'
 		)
 

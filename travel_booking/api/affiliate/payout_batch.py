@@ -6,6 +6,10 @@ from frappe.utils import add_months, cint, flt, get_first_day, get_last_day, get
 
 from travel_booking.api.affiliate.commission_sync import generate_unique_bill_no, get_unpaid_out_commissions_by_currency
 from travel_booking.api.affiliate.currency_exchange import get_company_currency
+from travel_booking.api.trip_command_center import (
+	TRIP_COMMAND_CENTER_WRITE_ROLES,
+	_check_command_center_roles,
+)
 
 # How a payout came into existence - stored on Affiliate Payout.source so
 # admins can filter the monthly batch's output from the affiliates' own
@@ -294,7 +298,13 @@ def mark_payout_paid(payout_name: str) -> dict:
 	Paid and refreshing the affiliate's cached totals, the same as it
 	would if an admin instead made this change by editing the Status
 	field directly on the Payout form in Desk.
+
+	Gate: System Manager / Tour Manager. This endpoint flips money
+	status with ignore_permissions, so it must never be callable by
+	portal roles (Affiliate) or plain desk users.
 	"""
+	_check_command_center_roles(
+		TRIP_COMMAND_CENTER_WRITE_ROLES, "Affiliate Payout action")
 	payout = frappe.get_doc("Affiliate Payout", payout_name)
 
 	if payout.status == "Paid":

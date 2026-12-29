@@ -47,7 +47,7 @@
 		const days = frappe.datetime.get_diff(t.passport_expiry,
 			frappe.datetime.get_today());
 		const tone = days < 0 ? C.red : (days <= 90 ? C.orange : '');
-		const warn = days < 0 ? ' (luput)' : (days <= 90 ? ` (${days} hari)` : '');
+		const warn = days < 0 ? ' (expired)' : (days <= 90 ? ` (${days} days)` : '');
 		return `<span class="text-nowrap${tone ? ' ' + toneText(tone) : ''}">${esc(webFmtDate(t.passport_expiry))}${warn ? esc(warn) : ''}</span>`;
 	};
 
@@ -64,11 +64,11 @@
 		const statusCount = (s) => tvdRows.filter((r) => (r.status || '') === s).length;
 		return summaryStrip([
 			{ label: 'Traveller', value: truncated ? `${shown} / ${tvdTotal}` : shown },
-			{ label: 'Berpasport', value: withPassport },
+			{ label: 'With Passport', value: withPassport },
 			{ label: 'Verified', value: statusCount('Verified'), tone: C.green },
-			{ label: 'Menunggu verify', value: statusCount('Pending Verification'), tone: C.orange },
-			...(expiring ? [{ label: 'Pasport ≤ 90 hari', value: expiring, tone: C.orange }] : []),
-			...(truncated ? [{ value: `⚠ Paparan terhad ${shown} (cap 1000) — gunakan carian`,
+			{ label: 'Awaiting Verification', value: statusCount('Pending Verification'), tone: C.orange },
+			...(expiring ? [{ label: 'Passport ≤ 90 days', value: expiring, tone: C.orange }] : []),
+			...(truncated ? [{ value: `⚠ Limited to ${shown} (cap 1000) — use search`,
 				tone: C.orange }] : []),
 		]);
 	};
@@ -81,15 +81,15 @@
 	// Kelas .pointer + data-name pada <tr> dibawa ke kad telefon (tmDataTable).
 	const tvdRowHtml = (t) => `
 		<tr class="tm-tvd-row pointer" data-name="${esc(t.name)}"
-			title="Buka profil traveller">
+			title="Open traveller profile">
 			<td>
 				<div class="font-weight-bold">${esc(t.full_name || [t.first_name, t.last_name].filter(Boolean).join(' ') || t.name)}
 					${badge(t.status, TVD_STATUS_COLORS[t.status])}</div>
-				<div class="text-muted text-small">${esc(t.email || 'tiada emel')}</div>
+				<div class="text-muted text-small">${esc(t.email || 'no email')}</div>
 			</td>
 			<td>
 				<div class="text-nowrap">${esc(t.ic_number || '—')}</div>
-				<div class="text-muted text-small text-nowrap">${esc(t.passport_no || 'tiada pasport')}</div>
+				<div class="text-muted text-small text-nowrap">${esc(t.passport_no || 'no passport')}</div>
 			</td>
 			<td>${tvdPassportCell(t)}</td>
 			<td>${esc(t.nationality || '—')}</td>
@@ -158,11 +158,11 @@
 		const $footer = $dlg.find('.modal-footer');
 		const $del = $(`<button type="button" class="btn btn-default">🗑 ${esc(__('Delete'))}</button>`);
 		$del.on('click', () => {
-			frappe.confirm(__('Padam profil traveller ini secara kekal? Booking '
-				+ 'berpaut menyekat pemadaman — reassign dahulu.'), async () => {
+			frappe.confirm(__('Permanently delete this traveller profile? Linked '
+				+ 'bookings block deletion — reassign first.'), async () => {
 				try {
 					await tva('delete_traveller', { name: t.name });
-					frappe.show_alert({ message: __('Traveller dipadam'), indicator: 'green' });
+					frappe.show_alert({ message: __('Traveller deleted'), indicator: 'green' });
 					frappe.msg_dialog.hide();
 					load_traveller_dir();
 				} catch (e) { /* frappe already shows it */ }
@@ -193,7 +193,7 @@
 				{ fieldname: 'first_name', fieldtype: 'Data', label: 'First Name', reqd: 1 },
 				{ fieldname: 'last_name', fieldtype: 'Data', label: 'Last Name', reqd: 1 },
 				{ fieldname: 'ic_number', fieldtype: 'Data', label: 'IC Number', reqd: 1,
-					description: __('Menjadi ID Traveller — mesti unik.') },
+					description: __('Becomes the Traveller ID — must be unique.') },
 				{ fieldname: 'gender', fieldtype: 'Select', label: 'Gender',
 					options: 'Male\nFemale' },
 				{ fieldname: 'date_of_birth', fieldtype: 'Date', label: 'Date of Birth' },
@@ -206,14 +206,14 @@
 					options: 'Email' },
 				{ fieldname: 'phone', fieldtype: 'Phone', label: 'Phone' },
 			],
-			primary_action_label: '＋ Cipta Traveller',
+			primary_action_label: '＋ Create Traveller',
 			primary_action: (values) => {
 				const $btn = d.get_primary_btn().prop('disabled', true);
 				tva('create_traveller', { values })
 					.then((out) => {
 						d.hide();
 						frappe.show_alert({
-							message: __('Traveller dijumpai: {0}', [out?.full_name || out?.name]),
+							message: __('Traveller created: {0}', [out?.full_name || out?.name]),
 							indicator: 'green',
 						});
 						// Terus ke page suntingan — lengkapkan profil penuh.
@@ -257,9 +257,9 @@
 			pageSize: 25,
 			pageSizeOptions: [10, 25, 50, 100],
 			headers: [
-				'Traveller', 'IC / Pasport', { text: 'Pasport Luput' },
-				'Kewarganegaraan', 'Jantina', { text: 'Umur', cls: 'text-center' },
-				{ text: 'Booking', cls: 'text-center' }, 'Booking Terkini', 'Dicipta',
+				'Traveller', 'IC / Passport', { text: 'Passport Expiry' },
+				'Nationality', 'Gender', { text: 'Age', cls: 'text-center' },
+				{ text: 'Bookings', cls: 'text-center' }, 'Last Booking', 'Created',
 			],
 			rowHtml: tvdRowHtml,
 			serverSearch: (q) => tva('get_travellers_directory',
@@ -271,8 +271,8 @@
 					return tvdRows;
 				}),
 			persistKey: 'tm-tvd-cols',
-			searchPlaceholder: 'Search nama / IC / pasport / emel / telefon…',
-			emptyMsg: 'Tiada traveller dijumpai.',
+			searchPlaceholder: 'Search name / IC / passport / email / phone…',
+			emptyMsg: 'No travellers found.',
 			filters: [
 				{ key: 'status', label: 'All status', of: (r) => r.status || '' },
 				{ key: 'nationality', label: 'All nationalities', of: (r) => r.nationality || '' },
@@ -316,7 +316,7 @@ async function load_traveller_profile(name) {
 	const back = `<button type="button" class="btn btn-default btn-sm" id="tm-tvp-back">← All Travellers</button>`;
 	if (!t) {
 		$body.html(`${back}
-			<div class="tblk-empty mt-2">${esc(__('Traveller tidak dijumpai — mungkin telah dipadam.'))}</div>`);
+			<div class="tblk-empty mt-2">${esc(__('Traveller not found — may have been deleted.'))}</div>`);
 		$body.find('#tm-tvp-back').on('click',
 			() => frappe.set_route('travel-manager', 'traveller'));
 		return;
@@ -363,7 +363,7 @@ async function load_traveller_profile(name) {
 		{ fieldname: 'cb1', fieldtype: 'Column Break' },
 		F({ fieldname: 'ic_number', fieldtype: 'Data', label: 'IC Number (ID Traveller)',
 			read_only: 1,
-			description: 'ID traveller — tidak boleh diubah selepas cipta.' }),
+			description: 'Traveller ID — cannot be changed after creation.' }),
 		F({ fieldname: 'passport_no', fieldtype: 'Data', label: 'Passport No' }),
 		F({ fieldname: 'passport_expiry', fieldtype: 'Date', label: 'Passport Expiry' }),
 		F({ fieldname: 'nationality', fieldtype: 'Link', label: 'Nationality',
@@ -371,14 +371,14 @@ async function load_traveller_profile(name) {
 		{ fieldname: 'sb_status', fieldtype: 'Section Break', label: 'Status' },
 		F({ fieldname: 'status', fieldtype: 'Select', label: 'Status',
 			options: 'Incomplete\nPending Verification\nVerified\nOpen for Update\nExpired',
-			description: 'Perubahan status = Tour Manager / System Manager (disemak di server).' }),
+			description: 'Status change = Tour Manager / System Manager (validated on server).' }),
 		{ fieldname: 'sb_contact', fieldtype: 'Section Break', label: 'Contact' },
 		F({ fieldname: 'email', fieldtype: 'Data', label: 'Email', options: 'Email' }),
 		F({ fieldname: 'phone', fieldtype: 'Phone', label: 'Phone' }),
 		{ fieldname: 'sb_emg', fieldtype: 'Section Break', label: 'Emergency Contact' },
-		F({ fieldname: 'emergency_contact_name', fieldtype: 'Data', label: 'Nama' }),
-		F({ fieldname: 'emergency_contact_phone', fieldtype: 'Phone', label: 'Telefon' }),
-		F({ fieldname: 'emergency_contact_relationship', fieldtype: 'Data', label: 'Hubungan' }),
+		F({ fieldname: 'emergency_contact_name', fieldtype: 'Data', label: 'Name' }),
+		F({ fieldname: 'emergency_contact_phone', fieldtype: 'Phone', label: 'Phone' }),
+		F({ fieldname: 'emergency_contact_relationship', fieldtype: 'Data', label: 'Relationship' }),
 		{ fieldname: 'sb_addr', fieldtype: 'Section Break', label: 'Address' },
 		F({ fieldname: 'address_line1', fieldtype: 'Small Text', label: 'Street Address' }),
 		F({ fieldname: 'city', fieldtype: 'Data', label: 'City' }),
@@ -408,7 +408,7 @@ async function load_traveller_profile(name) {
 		const $btn = $body.find('#tm-tvp-save').prop('disabled', true);
 		try {
 			await tva('save_traveller', { name, values });
-			frappe.show_alert({ message: __('Profil traveller disimpan'), indicator: 'green' });
+			frappe.show_alert({ message: __('Traveller profile saved'), indicator: 'green' });
 			load_traveller_profile(name);
 		} catch (e) {
 			$btn.prop('disabled', false);
@@ -418,11 +418,11 @@ async function load_traveller_profile(name) {
 	// Delete — confirm dahulu; server menolak bila booking berpaut
 	// (papar ralat oleh frappe).
 	$body.find('#tm-tvp-del').on('click', () => {
-		frappe.confirm(__('Padam profil traveller ini secara kekal? Booking '
-			+ 'berpaut menyekat pemadaman — reassign dahulu.'), async () => {
+		frappe.confirm(__('Permanently delete this traveller profile? Linked '
+			+ 'bookings block deletion — reassign first.'), async () => {
 			try {
 				await tva('delete_traveller', { name });
-				frappe.show_alert({ message: __('Traveller dipadam'), indicator: 'green' });
+				frappe.show_alert({ message: __('Traveller deleted'), indicator: 'green' });
 				frappe.set_route('travel-manager', 'traveller');
 			} catch (e) { /* frappe already shows it */ }
 		});
@@ -438,17 +438,17 @@ async function load_traveller_profile(name) {
 
 	// Ringkasan booking berpaut (bacaan) di bawah borang.
 	if (bookings.length) {
-		$body.find('#tm-tvp-form').after(secTitle('Bookings Dipaut', String(bookings.length), 'mt-3')
+		$body.find('#tm-tvp-form').after(secTitle('Linked Bookings', String(bookings.length), 'mt-3')
 			+ tmTable(['Booking', 'Trip', 'Departure', 'Status', 'Payment'],
 				bookings.map((b) => `
 				<tr class="tm-tvp-bk pointer" data-bk="${esc(b.name)}"
-					title="Buka booking ini">
+					title="Open this booking">
 					<td><strong>${esc(b.booking_number || b.name)}</strong></td>
 					<td>${esc(b.trip_title || '—')}</td>
 					<td>${b.departure_date ? esc(webFmtDate(b.departure_date)) : '—'}</td>
 					<td>${badge(b.status || '—', BKG_COLOR[b.status] || C.gray)}</td>
 					<td>${badge(b.payment_status || '—', C.gray)}</td>
 				</tr>`).join(''),
-				'Tiada booking berpaut.'));
+				'No linked bookings.'));
 	}
 }

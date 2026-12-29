@@ -54,12 +54,12 @@
 							${r.mandatory ? 'checked' : ''}></td>
 						<td><button class="btn btn-xs btn-danger tm-dc-del" data-i="${i}">✕</button></td>
 					</tr>`).join('') || `<tr><td colspan="7" class="text-muted text-center p-3">
-						Tiada baris — komponen default menentukan pra-isi pakej baharu.</td></tr>`);
+						No rows — default components pre-fill new packages.</td></tr>`);
 			}
 			d.$body.html(`
 				<p class="text-muted small mb-2">
-					Senarai ini di-<strong>copy</strong> ke setiap pakej baharu trip ini semasa wizard
-					(kemudian boleh diubah per pakej). Tidak menjejaskan pakej sedia ada.</p>
+					This list is <strong>copied</strong> to every new package of this trip during the wizard
+					(adjustable per package afterwards). Does not affect existing packages.</p>
 				<table id="tm-dc-table" class="table table-sm mb-0">
 					<thead><tr><th>Type</th><th style="width:240px">Reference</th><th>For</th>
 						<th>Selection</th><th>Qty</th><th class="text-center">Required</th><th></th></tr></thead>
@@ -207,7 +207,7 @@
 				+ ' → ' + esc(webFmtDate(data.date && data.date.return_date));
 			const infoCard = card(12, `📦 PACKAGE INFO
 				<button class="btn btn-default btn-xs ml-auto" id="tm-pk-edit-info"
-					title="Edit nama pakej, currency & status">✏️ Edit</button>`, `
+					title="Edit package name, currency & status">✏️ Edit</button>`, `
 					<div class="row align-items-center">
 					<div class="col min-w-0">
 						<!-- pl-0: elak pad kolum berganda dalam .col — tajuk
@@ -240,7 +240,7 @@
 				<div id="tm-pk-terms-grid" class="row no-gutters align-items-center">
 					${field('Deposit %', `<input class="form-control form-control-sm" id="tm-pk-deposit" type="number"
 						min="0" max="100" style="width:100px" value="${o.deposit_percent || 0}">`, 'col-6 col-lg-3')}
-					${field('Final Payment (hari sebelum berlepas)', `<input class="form-control form-control-sm" id="tm-pk-final" type="number"
+					${field('Final Payment (days before departure)', `<input class="form-control form-control-sm" id="tm-pk-final" type="number"
 						min="0" style="width:100px" value="${o.final_payment_days || 0}">`, 'col-6 col-lg-3')}
 					${field('Sale Mode', `<select class="form-control form-control-sm" id="tm-pk-sale-mode" style="width:140px">
 						${['Public', 'Group Block', 'Full Charter', 'Private'].map((m) =>
@@ -257,16 +257,16 @@
 					${o.deposit_percent > 0
 						? `Deposit offer: <strong>${o.deposit_percent}%</strong>`
 						: `Deposit offer: <strong>${o.deposit_percent || 0}%</strong>
-							→ guna default Travel Settings <strong>${o.deposit_percent_default ?? '?'}%</strong>`}
+							→ using Travel Settings default <strong>${o.deposit_percent_default ?? '?'}%</strong>`}
 					· ${o.final_payment_days > 0
-						? `Final payment offer: <strong>${o.final_payment_days} hari</strong>`
-						: `Final payment offer: <strong>${o.final_payment_days || 0} hari</strong>
-							→ guna default <strong>${o.final_payment_days_default ?? '?'} hari</strong>`}
-					· Nilai berkesan booking kini: <strong>${(o.deposit_percent_effective != null ? o.deposit_percent_effective : (o.deposit_percent || 0))}% /
-					${(o.final_payment_days_effective != null ? o.final_payment_days_effective : (o.final_payment_days || 0))} hari</strong></p>
+						? `Final payment offer: <strong>${o.final_payment_days} days</strong>`
+						: `Final payment offer: <strong>${o.final_payment_days || 0} days</strong>
+							→ using default <strong>${o.final_payment_days_default ?? '?'} days</strong>`}
+					· Effective booking values now: <strong>${(o.deposit_percent_effective != null ? o.deposit_percent_effective : (o.deposit_percent || 0))}% /
+					${(o.final_payment_days_effective != null ? o.final_payment_days_effective : (o.final_payment_days || 0))} days</strong></p>
 				<p id="tm-pk-terms-note" class="text-muted small mt-1 mb-0">
-					0 = guna default global Travel Settings. Booking dalam tetingkap final = bayar penuh serta-merta.
-					Sale Mode: Public = FIT; Group Block = kod kontrak kumpulan; Full Charter / Private = jualan terbatas.</p>`);
+					0 = use global Travel Settings default. Bookings within the final window = pay in full immediately.
+					Sale Mode: Public = FIT; Group Block = group contract code; Full Charter / Private = restricted sale.</p>`);
 
 			// ── Import source rows (schedule rates) — baris jadual modal
 			// DIBINA DALAM tmOpenImportModal() (sync checkbox dengan jadual
@@ -276,7 +276,7 @@
 			const schedCurs = [...new Set(srcS.map((r) => r.currency).filter(Boolean))];
 			const convNote = (schedCurs.length && o.currency &&
 				!schedCurs.every((c) => c === o.currency))
-				? `kurs auto ${schedCurs.join('/')} → ${o.currency}` : '';
+				? `auto rate ${schedCurs.join('/')} → ${o.currency}` : '';
 
 			const MCOLS = [
 				['price_adult', 'Adult'], ['price_adult_single', 'Single'],
@@ -313,7 +313,7 @@
 							<td><button class="btn btn-xs btn-default tm-pk-mx-del"
 								data-code="${esc(p.category_code || '')}"
 								data-base="${isBase ? 1 : 0}"
-								title="Buang baris kategori ini daripada matrix">✕</button></td>
+								title="Remove this category row from the matrix">✕</button></td>
 						</tr>`;
 			// ── PAGE TABS v4 (Nov 2026): 5 tab DALAM SATU URL pkg/<offer> —
 			// ℹ️ Package Info, 🗓️ Itinerary, 💰 Product Prices, ➕ Add
@@ -353,12 +353,12 @@
 					}).join('')}
 				</tr>`).join('');
 			if (!finalRowsHtml) finalRowsHtml = `<tr><td colspan="7"
-				class="text-muted text-center p-3">Tiada variant Room Category
-				— tambah di tab Product Prices.</td></tr>`;
+				class="text-muted text-center p-3">No Room Category variants
+				— add them in the Product Prices tab.</td></tr>`;
 			const finalPriceHtml = `
 				<div class="d-flex align-items-baseline mb-2">
 					<strong>💰 FINAL PRICE — PER VARIANT</strong>
-					<span class="text-muted text-small ml-2">paparan customer (base + Σ addons)</span>
+					<span class="text-muted text-small ml-2">customer view (base + Σ addons)</span>
 				</div>
 				<div class="overflow-auto">
 				<table class="table table-sm mb-0">
@@ -368,10 +368,10 @@
 					<tbody>${finalRowsHtml}</tbody>
 				</table></div>
 				<p class="text-muted small mt-2 mb-0">
-					Harga final setiap variant = base Room Category (product cost)
-					+ Σ addons (Flight · Hotel · Transport · Meal) — formula sama
-					dengan paparan portal customer. Harga kosong = slot tak dijual.
-					${o.currency ? `Mata wang: <strong>${esc(o.currency)}</strong>` : ''}</p>`;
+					Final price per variant = Room Category base (product cost)
+					+ Σ addons (Flight · Hotel · Transport · Meal) — same formula
+					as the customer portal view. Empty price = slot not for sale.
+					${o.currency ? `Currency: <strong>${esc(o.currency)}</strong>` : ''}</p>`;
 
 			// ── Grid matrix satu seksi (+ Extract & Import utk Cabin) ──
 			const mxSectionHtml = (sec, withImport) => {
@@ -392,9 +392,9 @@
 				const addArea = secOpts.length ? `
 				<div id="tm-pk-add-area-base" class="tm-pk-add-area d-flex flex-wrap align-items-center">
 					<input class="form-control form-control-sm tm-pk-addsel"
-						data-section="${esc(sec)}" placeholder="Taip untuk cari kategori..."
+						data-section="${esc(sec)}" placeholder="Type to search categories..."
 						autocomplete="off">
-					<button class="btn btn-xs btn-default tm-pk-add" data-section="${esc(sec)}">+ Tambah</button>
+					<button class="btn btn-xs btn-default tm-pk-add" data-section="${esc(sec)}">+ Add</button>
 				</div>` : '';
 				// [Nov 2026] TIADA layout kad — kandungan terus dalam pane
 				// (arahan pemilik; corak pane halaman tarikh). Butang
@@ -406,11 +406,11 @@
 				<div class="tm-pk-panel">
 				<div class="d-flex align-items-center mb-2">
 					<strong>${isBase
-						? `🛏️ ROOM CATEGORY LIST (${rows.length} kategori)`
-						: `💰 PRICE MATRIX | ${sec} (${rows.length} kategori)`}</strong>
+						? `🛏️ ROOM CATEGORY LIST (${rows.length} categories)`
+						: `💰 PRICE MATRIX | ${sec} (${rows.length} categories)`}</strong>
 					${isBase && isCruise ? `
 					<button class="btn btn-default btn-sm ml-auto" id="tm-pk-import-open"
-						title="Import kategori kadar sailing daripada Cruise Schedule tarikh ini">⬆ Import from Cruise Schedule</button>` : ''}
+						title="Import sailing rates from this date's Cruise Schedule">⬆ Import from Cruise Schedule</button>` : ''}
 				</div>
 				${addArea}
 				<div class="overflow-auto">
@@ -420,12 +420,12 @@
 						<th></th></tr></thead>
 					<tbody>${rows.map((r) => mxRowHtml(r, true)).join('') ||
 						`<tr><td colspan="8" class="text-muted text-center p-2">
-							Tiada baris — tambah daripada master${withImport ? ' atau guna Import from Cruise Schedule' : ''}.</td></tr>`}</tbody>
+							No rows — add from master${withImport ? ' or use Import from Cruise Schedule' : ''}.</td></tr>`}</tbody>
 				</table></div>
 				<div id="tm-pk-save-area-base" class="mt-2">
-					<span class="text-muted small d-block mb-1">1 baris = 1 kategori · Adult (twin/share), Single (solo),
-					Upper (extra bed), Children (5-11), Toddler (2-4), Infant (0-23 bln). Harga kosong = slot tak dijual.
-					${o.currency ? `Mata wang: <strong>${esc(o.currency)}</strong>` : ''}</span>
+					<span class="text-muted small d-block mb-1">1 row = 1 category · Adult (twin/share), Single (solo),
+					Upper (extra bed), Children (5-11), Toddler (2-4), Infant (0-23 mo). Empty price = slot not for sale.
+					${o.currency ? `Currency: <strong>${esc(o.currency)}</strong>` : ''}</span>
 					<div class="text-right">
 						<button class="btn btn-primary btn-sm tm-pk-save-btn"
 							data-base="${isBase ? 1 : 0}">Save Price</button>
@@ -443,8 +443,8 @@
 			// + kurs auto (schedule → offer currency).
 			const tmOpenImportModal = () => {
 				if (!srcS.length) {
-					frappe.msgprint('Invoice schedule ini tiada kategori kadar '
-						+ '(cabin_rates) ATAU tarikh bukan cruise.');
+					frappe.msgprint('This schedule invoice has no rate categories '
+						+ '(cabin_rates) or the date is not a cruise.');
 					return;
 				}
 				const d = new frappe.ui.Dialog({
@@ -462,11 +462,11 @@
 					<tr${taken ? ' class="text-muted"' : ''}>
 						<td><input type="checkbox" class="tm-imp-check" data-sched="1"
 							data-i="${i}"${taken
-								? ' disabled title="Kategori ini sudah dalam Additional Elements — buang daripada jadual untuk import semula"'
+								? ' disabled title="This category is already in Additional Elements — remove it from the table to re-import"'
 								: ''}></td>
 						<td><strong>${esc(r.category_code)}</strong>
 							<span class="text-muted text-small">${esc(r.category_name || '')}</span>
-							${taken ? ' <span class="es-badge text-small" data-theme="gray">dalam Add. Elements</span>' : ''}</td>
+							${taken ? ' <span class="es-badge text-small" data-theme="gray">in Add. Elements</span>' : ''}</td>
 						<td class="text-right">${r.price_adult}</td>
 						<td class="text-right">${r.price_adult_single || '—'}</td>
 						<td class="text-right">${r.price_upperberth || '—'}</td>
@@ -480,7 +480,7 @@
 					<div class="table-responsive">
 					<table class="table table-sm mb-0">
 						<thead><tr><th><input type="checkbox" id="tm-imp-all-sched"
-								title="Pilih semua baris schedule"></th><th>Category</th>
+								title="Select all schedule rows"></th><th>Category</th>
 							<th class="text-right">Adult</th><th class="text-right">Single</th>
 							<th class="text-right">Upper</th><th class="text-right">Children</th>
 							<th class="text-right">Toddler</th><th class="text-right">Infant</th>
@@ -491,7 +491,7 @@
 						<input class="form-control form-control-sm" id="tm-pk-markup"
 							type="number" min="0" max="100" step="0.1" style="width:110px"
 							placeholder="Markup %"
-							title="Markup % digunakan pada semua nilai diimport (selepas penukaran kurs). Hasil dibundarkan KE ATAS ke integer. Kosong = harga terus.">
+							title="Markup % applied to all imported values (after currency conversion). Results are rounded UP to an integer. Empty = price as-is.">
 						${convNote ? `<span class="text-ink-green-7 small">💱 ${esc(convNote)}</span>` : ''}
 					</div>`);
 				// Check-all baris schedule — checkbox ENABLED sahaja (baris
@@ -516,7 +516,7 @@
 								price_infant: r.price_infant });
 						});
 					if (!sel.length) {
-						frappe.msgprint('Tanda baris sumber dahulu.');
+						frappe.msgprint('Please tick source rows first.');
 						return;
 					}
 					const markup = d.$body.find('#tm-pk-markup').val();
@@ -525,13 +525,13 @@
 							{ offer: offerName, rows: JSON.stringify(sel),
 							  markup_percent: markup || '0' });
 						const ratesTxt = res.rates && Object.keys(res.rates).length
-							? ' · kurs ' + Object.entries(res.rates)
+							? ' · rate ' + Object.entries(res.rates)
 								.map(([k, v]) => `${k} = ${v}`).join(', ') : '';
 						const markTxt = res.markup_percent
 							? ` · markup +${res.markup_percent}%` : '';
 						frappe.show_alert({
-							message: `Import selesai — ${res.updated} dikemas kini, `
-								+ `${res.added} ditambah${ratesTxt}${markTxt}`,
+							message: `Import complete — ${res.updated} updated, `
+								+ `${res.added} added${ratesTxt}${markTxt}`,
 							indicator: 'green' });
 						d.hide();
 						load_travel_package_admin(trip, dateName, offerName, pkgName);
@@ -553,14 +553,14 @@
 				<div class="tm-pk-panel">
 				<div class="d-flex align-items-center mb-2">
 					<strong>🧩 ADDITIONAL ELEMENTS (${addonRows.length} element)</strong>
-					${!addonRows.length ? `<span class="ml-2" title="Seksi aktif tetapi tiada baris harga — isi sebelum jual (amaran readiness)">⚠️</span>` : ''}
+					${!addonRows.length ? `<span class="ml-2" title="Section active but no price rows — fill in before selling (readiness warning)">⚠️</span>` : ''}
 				</div>
 				${addonOpts.length ? `
 				<div id="tm-pk-add-area-addon" class="tm-pk-add-area d-flex flex-wrap align-items-center">
 					<input class="form-control form-control-sm tm-pk-addon-sel"
-						placeholder="Taip untuk cari element addon..."
+						placeholder="Type to search addon elements..."
 						autocomplete="off">
-					<button class="btn btn-xs btn-default tm-pk-addon-add">+ Tambah</button>
+					<button class="btn btn-xs btn-default tm-pk-addon-add">+ Add</button>
 				</div>` : ''}
 				<div class="overflow-auto tm-pk-addon-scroll">
 				<table class="table table-sm mb-0">
@@ -569,12 +569,12 @@
 						<th></th></tr></thead>
 					<tbody>${addonRows.map((r) => mxRowHtml(r, false)).join('') ||
 						`<tr><td colspan="8" class="text-muted text-center p-2">
-							Tiada addon — tambah daripada master.</td></tr>`}</tbody>
+							No addons — add from master.</td></tr>`}</tbody>
 				</table></div>
 				<div id="tm-pk-save-area-addon" class="mt-2">
 					<span class="text-muted small d-block mb-1">
-						Semua addon (Flight · Hotel · Transport · Meal) disimpan sekali —
-						total pakej = base + Σ addons.</span>
+						All addons (Flight · Hotel · Transport · Meal) are saved together —
+						package total = base + Σ addons.</span>
 					<div class="text-right">
 						<button class="btn btn-primary btn-sm tm-pk-save-btn"
 							data-base="0">Save Price</button>
@@ -601,7 +601,7 @@
 				comps.length
 					? `<div id="tm-pk-comp-scroll" class="overflow-auto">${tmTable(
 						['Type', 'Reference', 'For', 'Selection', 'Required', 'Qty', 'Price Impact'], compRows)}</div>`
-					: '<p class="text-muted small">Tiada komponen — edit di pakej (Edit di kad PACKAGES peringkat trip).</p>');
+					: '<p class="text-muted small">No components — edit at the package (Edit in the PACKAGES card at trip level).</p>');
 
 			// ── Kad ITINERARY (warisan Travel Date ← override offer ini) —
 			// editor "reuse + checkbox overwrite" (Nov 2026), dipasang pada
@@ -655,16 +655,16 @@
 					<div class="d-flex align-items-center gap-2">
 						<button class="btn btn-default btn-sm" id="tm-pk-prev"
 							${prevOffer ? '' : 'disabled'}
-							title="${prevOffer ? esc(prevOffer.offer_name || prevOffer.name) : 'Offer pertama'}">‹ Prev</button>
+							title="${prevOffer ? esc(prevOffer.offer_name || prevOffer.name) : 'First offer'}">‹ Prev</button>
 						<span class="text-muted text-nowrap text-small">Offer ${idx + 1} / ${offersList.length}</span>
 						<button class="btn btn-default btn-sm" id="tm-pk-next"
 							${nextOffer ? '' : 'disabled'}
-							title="${nextOffer ? esc(nextOffer.offer_name || nextOffer.name) : 'Offer terakhir'}">Next ›</button>
+							title="${nextOffer ? esc(nextOffer.offer_name || nextOffer.name) : 'Last offer'}">Next ›</button>
 					</div>
 					<div class="flex-fill min-w-0 text-right">
 						${isManager ? `
 						<button class="btn btn-danger btn-sm" id="tm-pk-delete"
-							title="Padam offer ini (pakej pada tarikh ini)">🗑 Delete Offer</button>` : ''}
+							title="Delete this offer (package on this date)">🗑 Delete Offer</button>` : ''}
 					</div>
 				</div>`;
 			// Tabs nav — toggle DALAM SATU URL (Nov 2026 — arahan pemilik):
@@ -767,27 +767,27 @@
 					[
 						{
 							fieldname: 'confirm_name', fieldtype: 'Data',
-							label: `Taip <strong>${esc(offerName)}</strong> untuk sahkan pemadaman`,
+							label: `Type <strong>${esc(offerName)}</strong> to confirm deletion`,
 							reqd: 1,
-							description: `Akan DIPADAM SELAMANYA: offer ${esc(o.package_name || offerName)} `
-								+ `pada tarikh ini beserta harga & komponennya. Travel date dan `
-								+ `offer lain kekal. Booking aktif akan MENYEKAT pemadaman.`,
+							description: `Will be DELETED PERMANENTLY: offer ${esc(o.package_name || offerName)} `
+								+ `on this date along with its prices & components. The travel date `
+								+ `and other offers remain. Active bookings will BLOCK deletion.`,
 						},
 					],
 					(values) => {
 						if ((values.confirm_name || '').trim() !== offerName) {
-							frappe.msgprint('Nama offer tidak sepadan — pemadaman dibatalkan.');
+							frappe.msgprint('Offer name does not match — deletion cancelled.');
 							return;
 						}
 						api('delete_package_offer', { offer: offerName }).then(() => {
 							frappe.show_alert({
-								message: `Offer ${offerName} dipadam`,
+								message: `Offer ${offerName} deleted`,
 								indicator: 'red',
 							});
 							frappe.set_route('travel-manager', 'trip', trip, 'date', dateName);
 						}).catch(() => { /* frappe already shows it */ });
 					},
-					__('🗑 Delete Offer — tidak boleh dibatalkan'),
+					__('🗑 Delete Offer — cannot be undone'),
 				);
 			});
 
@@ -833,7 +833,7 @@
 						v === '' ? null : parseFloat(v);
 				});
 				if (!Object.keys(byCode).length) {
-					frappe.msgprint('Tiada baris untuk disimpan.');
+					frappe.msgprint('No rows to save.');
 					return;
 				}
 				try {
@@ -842,9 +842,9 @@
 						  rows: JSON.stringify(Object.values(byCode)),
 						  addon: isAddon });
 					const skipTxt = res.skipped && res.skipped.length
-						? ` · ${res.skipped.length} ditolak (jenis salah jadual: ${res.skipped.join(', ')})` : '';
+						? ` · ${res.skipped.length} rejected (wrong table type: ${res.skipped.join(', ')})` : '';
 					frappe.show_alert({
-						message: `Price info saved (${res.upserted} kategori → ${res.table === 'addon_price_matrix' ? 'addon' : 'base'})${skipTxt}`,
+						message: `Price info saved (${res.upserted} categories → ${res.table === 'addon_price_matrix' ? 'addon' : 'base'})${skipTxt}`,
 						indicator: res.skipped && res.skipped.length ? 'orange' : 'green' });
 					// Refresh — jadual semua tab papar data tersimpan.
 					load_travel_package_admin(trip, dateName, offerName, pkgName);
@@ -863,7 +863,7 @@
 							options: 'Currency', default: o.currency || 'MYR', reqd: 1 },
 						{ fieldname: 'status_editorial', fieldtype: 'Select', label: 'Editorial Status',
 							options: 'Draft\nActive\nCancelled', default: o.status_editorial || 'Draft',
-							description: isManager ? '' : 'Active/Cancelled perlukan Tour Manager' },
+							description: isManager ? '' : 'Active/Cancelled requires Tour Manager' },
 					],
 					primary_action_label: 'Save',
 				});
@@ -911,13 +911,13 @@
 				const sel = $(this).closest('.tm-pk-panel').find('.tm-pk-addsel');
 				// Autocomplete: kod daripada label terpilih "(CODE)".
 				const code = sel.data('chosen') || parseCode(sel.val());
-				if (!code) { frappe.msgprint('Pilih kategori dahulu.'); return; }
+				if (!code) { frappe.msgprint('Select a category first.'); return; }
 				// Larang duplikasi — kategori sudah ada dalam senarai.
 				const existing = bySection['Room Category'] || [];
 				if (existing.some((r) => r.category_code === code
 						|| r.pricing_for_class === code)) {
 					frappe.msgprint(
-						`Kategori ${code} sudah wujud dalam Room Category List.`);
+						`Category ${code} already exists in Room Category List.`);
 					return;
 				}
 				// Room Category = base; Flight/Hotel/Transport/Meal = addon.
@@ -929,7 +929,7 @@
 						addon: isAddon,
 					});
 					frappe.show_alert({
-						message: `Kategori ditambah ke seksi ${sec}`,
+						message: `Category added to ${sec} section`,
 						indicator: 'green' });
 					load_travel_package_admin(trip, dateName, offerName, pkgName);
 				} catch (e) { /* frappe already shows it */ }
@@ -941,7 +941,7 @@
 				// buang baris BASE tersalah ke jadual addon — tak berkesan).
 				const isAddon = $(this).data('base') === 0 ? 1 : 0;
 				if (!code) return;
-				frappe.confirm(`Buang kategori ${code} daripada Price Matrix?`,
+				frappe.confirm(`Remove category ${code} from Price Matrix?`,
 					async () => {
 						try {
 							await api('save_offer_price_matrix', {
@@ -951,7 +951,7 @@
 								addon: isAddon,
 							});
 							frappe.show_alert({
-								message: `Kategori ${code} dibuang`,
+								message: `Category ${code} removed`,
 								indicator: 'orange' });
 							load_travel_package_admin(trip, dateName, offerName, pkgName);
 						} catch (e) { /* frappe already shows it */ }
@@ -963,12 +963,12 @@
 			$body.find('.tm-pk-addon-add').on('click', async function () {
 				const sel = $(this).closest('.tm-pk-panel').find('.tm-pk-addon-sel');
 				const code = sel.data('chosen') || parseCode(sel.val());
-				if (!code) { frappe.msgprint('Pilih element dahulu.'); return; }
+				if (!code) { frappe.msgprint('Select an element first.'); return; }
 				// Larang duplikasi — element sudah ada dalam jadual addon.
 				if (addonRows.some((r) => r.category_code === code
 						|| r.pricing_for_class === code)) {
 					frappe.msgprint(
-						`Element ${code} sudah wujud dalam Additional Elements.`);
+						`Element ${code} already exists in Additional Elements.`);
 					return;
 				}
 				try {
@@ -978,7 +978,7 @@
 						addon: 1,
 					});
 					frappe.show_alert({
-						message: `Addon element ditambah`,
+						message: `Addon element added`,
 						indicator: 'green' });
 					load_travel_package_admin(trip, dateName, offerName, pkgName);
 				} catch (e) { /* frappe already shows it */ }
@@ -1087,7 +1087,7 @@
 									placeholder="${esc(dateExample)}"
 									value="${esc(existing?.departure_date ? fmtWebDate(existing.departure_date) : '')}">
 								<button type="button" class="tm-td-pick" data-for="tm-td-dep"
-									title="Pilih tarikh" aria-label="Pilih tarikh Departure">📅</button>
+									title="Pick a date" aria-label="Pick Departure date">📅</button>
 							</div>
 						</div>
 						<div style="flex:1;min-width:170px">
@@ -1097,7 +1097,7 @@
 									placeholder="${esc(dateExample)}"
 									value="${esc(existing?.return_date ? fmtWebDate(existing.return_date) : '')}">
 								<button type="button" class="tm-td-pick" data-for="tm-td-ret"
-									title="Pilih tarikh" aria-label="Pilih tarikh Return">📅</button>
+									title="Pick a date" aria-label="Pick Return date">📅</button>
 							</div>
 						</div>
 						<input class="tm-td-native" id="tm-td-range-native" type="text"
@@ -1120,18 +1120,18 @@
 							<label class="control-label" for="tm-td-dest">Destination</label>
 							<input class="form-control form-control-sm" id="tm-td-dest"
 								type="text" autocomplete="off"
-								placeholder="cth: Istanbul, Turki"
+								placeholder="e.g.: Istanbul, Turkey"
 								value="${esc(existing?.destination || '')}">
 						</div>
 					</div>
-					<div class="text-muted text-small mt-1">Total Day/Night kosong →
-						auto kira daripada Departure/Return</div>
+						<div class="text-muted text-small mt-1">Total Day/Night empty →
+							auto-calculated from Departure/Return</div>
 					${isCruise ? `
 					<div id="tm-td-sched-field" class="mt-3">
 						<label class="control-label" for="tm-td-sched-name">Selected Cruise Schedule</label>
 						<div class="d-flex gap-2 align-items-center">
 							<input class="form-control" id="tm-td-sched-name" readonly
-								placeholder="— belum dipilih —"
+								placeholder="— not selected —"
 								value="${esc(existing?.cruise_schedule || '')}">
 							<button type="button" class="btn btn-default btn-sm text-nowrap"
 								id="tm-td-sched-clear" title="Clear cruise schedule"
@@ -1144,20 +1144,20 @@
 						<div class="tm-sched-search d-flex align-items-center gap-2 p-2 border-bottom">
 							<span class="text-muted text-small text-nowrap">Search:</span>
 							<input class="form-control form-control-sm" id="tm-td-sched-q" type="text"
-								placeholder="ship code atau tarikh pelayaran (YYYY-MM-DD)…">
+								placeholder="ship code or sailing date (YYYY-MM-DD)…">
 						</div>
 						<div id="tm-td-sched-hint" class="text-muted small px-2 pt-1" style="display:none"></div>
 						<div id="tm-td-sched-rows"></div>
 					</div>` : ''}
 					<div id="tm-td-closure-field" class="mt-3">
-						<label class="control-label" for="tm-td-closure">Closure (hari)</label>
+						<label class="control-label" for="tm-td-closure">Closure (days)</label>
 						<div class="d-flex flex-wrap align-items-center gap-2">
 							<input class="form-control form-control-sm" id="tm-td-closure"
 								type="number" min="0" step="1" style="max-width:150px"
 								value="${existing?.days_before_closure ?? ''}"
-								placeholder="— tiada —">
-							<span class="text-muted text-small">Hari sebelum tarikh tutup
-								tempahan (≈ Departure − N hari); kosong = tiada</span>
+								placeholder="— none —">
+						<span class="text-muted text-small">Days before the booking closure
+							date (≈ Departure − N days); empty = none</span>
 						</div>
 					</div>
 					<div id="tm-td-cat-field" class="mt-3">
@@ -1165,10 +1165,10 @@
 						<div class="d-flex flex-wrap align-items-center gap-2">
 							<select class="form-control form-control-sm" id="tm-td-cat"
 								style="max-width:220px" aria-label="Trip Category">
-								<option value="">— tiada kategori —</option>
+								<option value="">— no category —</option>
 							</select>
-							<span class="text-muted text-small">Master Trip Category —
-								selenggara di Desk (/app/trip-category)</span>
+						<span class="text-muted text-small">Master Trip Category —
+							maintain in Desk (/app/trip-category)</span>
 						</div>
 					</div>
 					${isEdit ? `
@@ -1177,12 +1177,12 @@
 						<div class="d-flex flex-wrap align-items-center gap-2">
 							<select class="form-control form-control-sm" id="tm-td-status-sel"
 								style="max-width:150px" aria-label="Editorial status"
-								${isManager ? '' : 'title="Active/Cancelled perlukan Tour Manager"'}>
+								${isManager ? '' : 'title="Active/Cancelled requires Tour Manager"'}>
 								${TD_STATUSES.map((s) => `
 									<option value="${s}" ${s === curStatus ? 'selected' : ''}${(!isManager && GATED_STATUS.includes(s)) ? ' disabled' : ''}>${s}</option>`).join('')}
 							</select>
 							${isManager ? '' : `
-							<span class="text-muted text-small">Active/Cancelled — Tour Manager sahaja</span>`}
+							<span class="text-muted text-small">Active/Cancelled — Tour Manager only</span>`}
 						</div>
 					</div>` : ''}
 				`);
@@ -1201,14 +1201,14 @@
 				if (curCatObj && !scopedCats.some((c) => c.name === curCat)) {
 					scopedCats.push(curCatObj);
 				}
-				$catSel.empty().append('<option value="">— tiada kategori —</option>');
+				$catSel.empty().append('<option value="">— no category —</option>');
 				scopedCats.forEach((c) => $catSel.append($('<option>', {
 					value: c.name,
 					// Nilai di luar skop ditandakan — isyarat ketidakpadanan.
 					text: (c.category_name || c.name)
-						+ (c === curCatObj && !catInScope(c)
-							? ' (kategori ' + (isCruise ? 'darat' : 'cruise') + ')'
-							: ''),
+							+ (c === curCatObj && !catInScope(c)
+								? ' (category ' + (isCruise ? 'land' : 'cruise') + ')'
+								: ''),
 				})));
 				$catSel.val(curCat);
 				// Baca medan tarikh → ISO (TANPA ubah apa user taip; null
@@ -1310,10 +1310,10 @@
 					const $hint = d.$body.find('#tm-td-sched-hint');
 					let hint = '';
 					if (dep && ret) {
-						hint += `sailing dalam lingkungan ${fmtWebDate(dep)} `
+						hint += `sailing within ${fmtWebDate(dep)} `
 							+ `→ ${fmtWebDate(ret)} · `;
 					}
-					hint += `${rows.length} daripada ${total + (addedCur ? 1 : 0)} schedule (Active & hadapan)`;
+					hint += `${rows.length} of ${total + (addedCur ? 1 : 0)} schedules (Active & upcoming)`;
 					$hint.text(hint).show();
 					d.$body.find('#tm-td-sched-rows').html(rows.length ? `
 						<table class="table table-sm mb-0 table-hover">
@@ -1321,12 +1321,12 @@
 							<tbody>${rows.map((s) => `
 								<tr class="tm-td-sched pointer ${s.name === curLinked ? 'table-primary' : ''}"
 									data-name="${esc(s.name)}"
-									title="${esc(s.ship_name || '')} · ${esc(s.status || '')}${s.name === curLinked ? ' · (semasa dipaut)' : ''}">
+									title="${esc(s.ship_name || '')} · ${esc(s.status || '')}${s.name === curLinked ? ' · (currently linked)' : ''}">
 									<td><strong>${esc(s.ship_code || s.schedule_code || s.name)}</strong></td>
 									<td>${esc(fmtWebDate(s.sail_start))} → ${esc(fmtWebDate(s.sail_end))}</td>
 								</tr>`).join('')}</tbody>
 						</table>`
-						: '<p class="text-muted small p-2 mb-0">Tiada schedule Active dalam lingkungan ini.</p>');
+						: '<p class="text-muted small p-2 mb-0">No Active schedules within this range.</p>');
 				};
 				// Sync: schedule dipilih → senarai DISEMBUNYIKAN + butang Clear
 				// dipapar + nota kecil tarikh pelayaran (start → end, format
@@ -1466,10 +1466,10 @@
 					};
 					if (fillDates) {
 						frappe.confirm(
-							'Tarikh Pergi/Pulang masih kosong. Memilih cruise schedule '
-							+ 'akan MENGISI Departure & Return daripada tarikh pelayaran '
-							+ 'schedule DAN MENULIS-GANTI maklumat sailing (kapal, tarikh '
-							+ 'pelayaran, port) pada travel date ini. Teruskan?',
+							'Departure/Return dates are still empty. Selecting a cruise schedule '
+							+ 'will FILL Departure & Return from the sailing dates of the '
+							+ 'schedule AND OVERWRITE sailing details (ship, sailing '
+							+ 'dates, port) on this travel date. Continue?',
 							() => pick());
 					} else pick();
 				});
@@ -1514,13 +1514,13 @@
 					const ret = valISO('#tm-td-ret');
 					// ── VALIDASI format tarikh ──
 					if (depRaw && !dep) {
-						frappe.msgprint(`Departure "${depRaw}" bukan tarikh sah `
-							+ `(contoh format: ${dateExample}).`);
+						frappe.msgprint(`Departure "${depRaw}" is not a valid date `
+							+ `(format example: ${dateExample}).`);
 						return;
 					}
 					if (retRaw && !ret) {
-						frappe.msgprint(`Return "${retRaw}" bukan tarikh sah `
-							+ `(contoh format: ${dateExample}).`);
+						frappe.msgprint(`Return "${retRaw}" is not a valid date `
+							+ `(format example: ${dateExample}).`);
 						return;
 					}
 					if (!dep) {
@@ -1533,23 +1533,23 @@
 					// Trip cruise WAJIB ada schedule (selari validate()
 					// controller Travel Date — elak error mentah server).
 					if (isCruise && !schedName) {
-						frappe.msgprint('Cruise Schedule diperlukan untuk '
-							+ 'travel date trip cruise — pilih dari senarai.');
+						frappe.msgprint('Cruise Schedule is required for '
+							+ 'cruise trip travel dates — select from the list.');
 						return;
 					}
 					// ── VALIDASI lingkungan tarikh ──
 					if (dep && ret && ret < dep) {
-						frappe.msgprint(`Return (${fmtWebDate(ret)}) tidak boleh `
-							+ `sebelum Departure (${fmtWebDate(dep)}).`);
+						frappe.msgprint(`Return (${fmtWebDate(ret)}) cannot be `
+							+ `before Departure (${fmtWebDate(dep)}).`);
 						return;
 					}
 					if (sched && dep && ret) {
 						const ss = String(sched.sail_start || '');
 						const se = String(sched.sail_end || '');
 						if (dep > ss || se > ret) {
-							frappe.msgprint(`Lingkungan tarikh tidak sah — sailing `
-								+ `schedule ${fmtWebDate(ss)} → ${fmtWebDate(se)} mesti `
-								+ `berada DI DALAM lingkungan Departure → Return `
+							frappe.msgprint(`Invalid date range — schedule sailing `
+								+ `${fmtWebDate(ss)} → ${fmtWebDate(se)} must fall `
+								+ `within the Departure → Return range `
 								+ `(${fmtWebDate(dep)} → ${fmtWebDate(ret)}).`);
 							return;
 						}
@@ -1656,9 +1656,9 @@
 							`${esc(webFmtDate(dt.departure_date))} → ${esc(webFmtDate(dt.return_date))}`)}
 						${field('Group Date', `<span class="font-weight-normal">${esc(dt.travel_date_name || dt.name)}</span>`, 'col-6 col-lg-3')}
 						${field('Travel Date ID', `<span class="text-monospace">${esc(dt.name)}</span>`, 'col-6 col-lg-3')}
-						${field('Closure', `<strong>${dt.days_before_closure ? dt.days_before_closure + ' hari' : '—'}</strong>`, 'col-6 col-lg-3')}
+						${field('Closure', `<strong>${dt.days_before_closure ? dt.days_before_closure + ' days' : '—'}</strong>`, 'col-6 col-lg-3')}
 						${field('Status', `<span data-dim-status>${badge(dt.status, DEP_COLOR[dt.status] || C.gray)}</span>`, 'col-6 col-lg-3')}
-						${field('Durasi', `<strong>${esc(tmDurTxt(dt))}</strong>`, 'col-6 col-lg-3')}
+						${field('Duration', `<strong>${esc(tmDurTxt(dt))}</strong>`, 'col-6 col-lg-3')}
 						${field('Destination', esc(dt.destination || '—'), 'col-6 col-lg-3')}
 						${isCruise ? h3Date('Sailing Date',
 							`${esc(webFmtDate(dt.sailing_start))} → ${esc(webFmtDate(dt.sailing_end))}`) : ''}
@@ -1694,7 +1694,7 @@
 								<td>${badge(o.status_operational, OPE_COLOR[o.status_operational] || C.gray)}</td>
 								<td class="text-right">${o.sold_pax || 0}</td>
 							</tr>`).join('')}</tbody>
-					</table></div>` : '<p class="text-muted small">Tiada pakej pada tarikh ini.</p>'}
+					</table></div>` : '<p class="text-muted small">No packages on this date.</p>'}
 				`);
 			};
 			// Footer (arahan pemilik): Close paling KIRI · Edit · Open
@@ -1705,7 +1705,7 @@
 					<div class="ml-auto d-flex gap-2">
 						${isManager ? `
 						<button class="btn btn-danger btn-sm tm-dim-btn" data-act="delete"
-							title="Padam group date ini beserta SEMUA offer di bawahnya">🗑 Delete Date</button>` : ''}
+							title="Delete this group date along with ALL offers under it">🗑 Delete Date</button>` : ''}
 						<button class="btn btn-default btn-sm tm-dim-btn" data-act="edit">Edit</button>
 						<button class="btn btn-primary btn-sm tm-dim-btn" data-act="open">Open →</button>
 					</div>
@@ -1740,23 +1740,23 @@
 						[
 							{
 								fieldname: 'confirm_name', fieldtype: 'Data',
-								label: `Taip <strong>${esc(row.name)}</strong> untuk sahkan pemadaman`,
+								label: `Type <strong>${esc(row.name)}</strong> to confirm deletion`,
 								reqd: 1,
-								description: `Akan DIPADAM SELAMANYA: group date ${esc(row.name)} `
-									+ `(${esc(row.departure_date || '')}) beserta ${nOffers} offer(s) `
-									+ `dan harga/komponennya. Trip dan tarikh-tarikh lain kekal. `
-									+ `Booking aktif akan MENYEKAT pemadaman.`,
+								description: `Will be DELETED PERMANENTLY: group date ${esc(row.name)} `
+									+ `(${esc(row.departure_date || '')}) along with ${nOffers} offer(s) `
+									+ `and their prices/components. The trip and other dates remain. `
+									+ `Active bookings will BLOCK deletion.`,
 							},
 						],
 						(values) => {
 							if ((values.confirm_name || '').trim() !== row.name) {
-								frappe.msgprint('Nama tarikh tidak sepadan — pemadaman dibatalkan.');
+								frappe.msgprint('Date name does not match — deletion cancelled.');
 								return;
 							}
 							api('delete_travel_date', { travel_date: row.name })
 								.then((res) => {
 									frappe.show_alert({
-										message: `Group date ${row.name} dipadam `
+										message: `Group date ${row.name} deleted `
 											+ `(${res.deleted.offers} offers)`,
 										indicator: 'red',
 									});
@@ -1765,7 +1765,7 @@
 								})
 								.catch(() => { /* frappe already shows it */ });
 						},
-						__('🗑 Delete Date Group — tidak boleh dibatalkan'),
+						__('🗑 Delete Date Group — cannot be undone'),
 					);
 				}
 			});

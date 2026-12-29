@@ -53,12 +53,12 @@
 			{ key: 'sale_mode', label: 'Sale Mode',
 				fieldtype: 'Select', options: OFF_SALE_MODES },
 			{ key: 'offer_name', label: 'Offer Name', fieldtype: 'Data',
-				description: 'Nama SAMA diletak pada SEMUA offer dipilih — '
-					+ 'menggantikan nama auto-jana "{trip} : {tarikh}".' },
+				description: 'The SAME name is applied to ALL selected offers — '
+					+ 'replaces the auto-generated "{trip} : {date}" name.' },
 			{ key: 'flight', label: 'Charter Flight',
 				fieldtype: 'Link', options: 'Flight',
-				description: 'Penerbangan charter offer — mesti rekod Flight '
-					+ 'yang wujud (disemak di server).' },
+				description: 'Charter flight for the offer — must be an existing Flight '
+					+ 'record (validated on server).' },
 		];
 		// Kebenaran (selari gate server): tulis = Manager/Operator,
 		// padam = Tour Manager/System Manager sahaja.
@@ -95,10 +95,10 @@
 			return summaryStrip([
 				{ label: 'Offer', value: truncated ? `${shown} / ${poTotal}` : shown },
 				{ label: 'Active', value: bySt('Active'), tone: C.green },
-				{ label: 'Draf', value: bySt('Draft'), tone: C.gray },
-				{ label: 'Dibatalkan', value: bySt('Cancelled'), tone: C.red },
-				{ label: 'Pax dijual', value: soldTotal },
-				...(truncated ? [{ value: `⚠ Paparan terhad ${shown} (cap 1000) — gunakan carian`,
+				{ label: 'Draft', value: bySt('Draft'), tone: C.gray },
+				{ label: 'Cancelled', value: bySt('Cancelled'), tone: C.red },
+				{ label: 'Sold Pax', value: soldTotal },
+				...(truncated ? [{ value: `⚠ Limited to ${shown} (cap 1000) — use search`,
 					tone: C.orange }] : []),
 			]);
 		};
@@ -165,7 +165,7 @@
 		// Date | Offer | Currency | Status | Sold | aksi).
 		const poGroupHeaderHtml = (g, firstRow, count) => `
 			<tr class="tm-off-group table-light" data-trip="${esc(g)}"
-				title="Klik untuk runtuh/buka kumpulan trip ini">
+				title="Click to collapse/expand this trip group">
 				<td colspan="7">
 					<span class="tm-off-grp-caret text-muted"
 						aria-hidden="true">${poCollapsed.has(g) ? '▸' : '▾'}</span>
@@ -174,7 +174,7 @@
 							class="tm-off-trip font-weight-bold"
 							data-trip="${esc(firstRow.trip)}">${esc(firstRow.trip_label || firstRow.trip)}</a>
 							<span class="text-muted text-small text-monospace">${esc(firstRow.trip)}</span>`
-						: '<strong class="text-muted">Tanpa trip</strong>'}
+						: '<strong class="text-muted">No Trip</strong>'}
 					${firstRow.trip && firstRow.is_a_cruise_trip
 						? ` ${badge('Cruise', C.blue)}` : ''}
 					<span class="text-muted text-small ml-2">${count} offer${count === 1 ? '' : 's'}</span>
@@ -190,7 +190,7 @@
 				data-name="${esc(o.name)}">
 				<td class="text-center"><input type="checkbox" class="tm-off-sel"
 					data-name="${esc(o.name)}" ${poSel.has(o.name) ? 'checked' : ''}
-					title="Pilih offer utk bulk edit/padam"/></td>
+					title="Select offer for bulk edit/delete"/></td>
 				<td class="text-nowrap">
 					<div class="font-weight-bold">${esc(webFmtDate(o.departure_date))}</div>
 					<div class="text-muted text-small text-monospace">${esc(o.travel_date || '—')}</div>
@@ -212,7 +212,7 @@
 						data-name="${esc(o.name)}" title="Edit offer">✏️</button>` : ''}
 					${poCanDelete ? `<button type="button"
 						class="btn btn-xs btn-danger tm-off-del"
-						data-name="${esc(o.name)}" title="Padam offer">🗑</button>` : ''}
+						data-name="${esc(o.name)}" title="Delete offer">🗑</button>` : ''}
 				</td>
 			</tr>`;
 
@@ -345,14 +345,14 @@
 							disabled>✏️ Bulk Edit</button>` : ''}
 						${poCanDelete ? `<button type="button"
 							class="btn btn-default btn-xs" id="tm-off-bulk-del" disabled
-							title="Padam offer dipilih">🗑</button>` : ''}
+							title="Delete selected offers">🗑</button>` : ''}
 					</div>` : ''}`,
 				pageSize: 10,
 				pageSizeOptions: [10, 25, 50, 100],
 				headers: [
 					// EXT {raw} — HTML mentah (checkbox select-all header).
 					{ raw: `<input type="checkbox" id="tm-off-selall"
-						title="Pilih semua baris dipaparkan"/>` },
+							title="Select all visible rows"/>` },
 					'Travel Date', 'Package Offer', 'Currency',
 					'Status', { text: 'Sold', cls: 'text-center' }, '',
 				],
@@ -424,12 +424,12 @@
 					<div class="input-group input-group-sm">
 						<input type="text" autocomplete="off"
 							class="form-control tm-off-trip-input"
-							placeholder="Filter by trip — taip untuk cari nama / ID trip…"
+							placeholder="Filter by trip — type to search name / trip ID…"
 							aria-label="Filter by trip">
 						<div class="input-group-append">
 							<button type="button"
 								class="btn btn-outline-secondary tm-off-trip-clear d-none"
-								title="Buang penapis trip">✕</button>
+								title="Clear trip filter">✕</button>
 						</div>
 					</div>
 					<div class="dropdown-menu tm-off-trip-list w-100"
@@ -454,13 +454,13 @@
 						class="dropdown-item tm-off-trip-opt${i === 0 ? ' active' : ''}"
 						data-label="${esc(t.label)}">
 						${t.label === '—'
-							? '<strong class="text-muted">Tanpa trip</strong>'
+							? '<strong class="text-muted">No Trip</strong>'
 							: `<span class="font-weight-bold">${esc(t.label)}</span>`}
 						${t.id ? `<span class="text-muted text-small text-monospace">${esc(t.id)}</span>` : ''}
 						${t.cruise ? ` ${badge('Cruise', C.blue)}` : ''}
 						<span class="text-muted text-small ml-2">${t.count} offer${t.count === 1 ? '' : 's'}</span>
 					</button>`).join('')
-				: '<div class="dropdown-item text-muted text-small">Tiada trip sepadan.</div>');
+				: '<div class="dropdown-item text-muted text-small">No matching trips.</div>');
 				$tripList.addClass('show');
 			};
 			const tripCloseList = () => $tripList.removeClass('show');
@@ -531,17 +531,17 @@
 				fields: [
 					{ fieldname: 'offer_name', fieldtype: 'Data',
 						label: 'Offer Name', default: o.offer_name || '',
-						description: 'Auto-jana "{trip} : {tarikh}" — boleh diperibadikan.' },
+						description: 'Auto-generated "{trip} : {date}" — can be customized.' },
 					{ fieldname: 'currency', fieldtype: 'Link',
 						options: 'Currency', label: 'Currency',
 						reqd: 1, default: o.currency || 'MYR' },
 					{ fieldname: 'status_editorial', fieldtype: 'Select',
 						label: 'Editorial Status',
 						options: OFF_STATUSES.join('\n'), default: curStatus,
-						description: 'Active/Cancelled perlukan Tour Manager '
-							+ '(disemak di server).' },
+						description: 'Active/Cancelled requires Tour Manager '
+							+ '(validated on server).' },
 				],
-				primary_action_label: '💾 Simpan',
+				primary_action_label: '💾 Save',
 				primary_action: (values) => {
 					const args = {
 						offer: o.name,
@@ -560,7 +560,7 @@
 						renderPoTable();
 						poRefreshMeta();
 						frappe.show_alert({
-							message: `Offer ${o.name} disimpan`, indicator: 'green' });
+							message: `Offer ${o.name} saved`, indicator: 'green' });
 					}).catch(() => { /* frappe already shows it */ })
 						.always(() => $btn.prop('disabled', false));
 				},
@@ -576,14 +576,14 @@
 			frappe.prompt(
 				[{
 					fieldname: 'confirm_name', fieldtype: 'Data', reqd: 1,
-					label: `Taip <strong>${esc(name)}</strong> untuk sahkan pemadaman`,
-					description: `Offer <strong>${esc(name)}</strong> dipadam
-						selama-lamanya. Pemadaman DISEKAT bila masih ada booking
-						aktif atau pax terjual — mesej sistem menyatakan sebabnya.`,
+					label: `Type <strong>${esc(name)}</strong> to confirm deletion`,
+					description: `Offer <strong>${esc(name)}</strong> is deleted
+						permanently. Deletion is BLOCKED when there are active
+						bookings or sold pax — the system message states the reason.`,
 				}],
 				(values) => {
 					if ((values.confirm_name || '').trim() !== name) {
-						frappe.msgprint('Nama offer tidak sepadan — pemadaman dibatalkan.');
+						frappe.msgprint('Offer name does not match — deletion cancelled.');
 						return;
 					}
 					api('delete_package_offer', { offer: name }).then(() => {
@@ -592,11 +592,11 @@
 						poSel.delete(name);
 						poTotal = Math.max(poRows.length, poTotal - 1);
 						renderPoTable(); poUpdateButtons(); poRefreshMeta();
-						frappe.show_alert({ message: `Offer ${name} dipadam`,
+						frappe.show_alert({ message: `Offer ${name} deleted`,
 							indicator: 'red' });
 					}).catch(() => { /* frappe already shows it */ });
 				},
-				__('🗑 Delete Offer — tidak boleh dibatalkan'),
+				__('🗑 Delete Offer — cannot be undone'),
 			);
 		}
 
@@ -634,8 +634,8 @@
 			});
 			d.$body.html(`
 				<div class="tm-off-bulk">
-					<div class="text-muted text-small mb-1">Pilih medan untuk dikemas
-						kini pada semua offer dipilih:</div>
+					<div class="text-muted text-small mb-1">Select a field to update
+						on all selected offers:</div>
 					<select class="form-control tm-off-bulk-field">
 						<option value="">— Select Field —</option>
 						${OFF_BULK_FIELDS.map((f) =>
@@ -647,8 +647,8 @@
 							class="btn btn-primary btn-sm tm-off-bulk-apply" disabled>
 							Apply to All</button>
 					</div>
-					<div class="text-muted text-small mt-2">Status Active/Cancelled
-						memerlukan Tour Manager (gate server). Nilai kosong ditolak.</div>
+					<div class="text-muted text-small mt-2">Active/Cancelled status
+						requires Tour Manager (server-side gate). Empty values are rejected.</div>
 				</div>`);
 			let fg = null;
 			const $val = d.$body.find('.tm-off-bulk-value');
@@ -726,10 +726,10 @@
 		function po_bulk_delete_dialog() {
 			const names = [...poSel];
 			frappe.confirm(
-				`Padam <strong>${names.length}</strong> offer terpilih? Tindakan ini
-					<b>tidak boleh dibatalkan</b>.<br>
-					<small class="text-muted">Offer yang masih dipaut booking aktif
-					atau pax terjual akan dilangkau (skipped) dan dilaporkan.</small>`,
+				`Delete <strong>${names.length}</strong> selected offers? This action
+					<b>cannot be undone</b>.<br>
+					<small class="text-muted">Offers still linked to active bookings
+					or sold pax will be skipped and reported.</small>`,
 				() => {
 					api('bulk_delete_offers', { offers: names }).then((out) => {
 						const deleted = out?.deleted || [];

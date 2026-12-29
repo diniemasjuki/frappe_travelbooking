@@ -67,7 +67,7 @@ def _get_owned_booking(booking_number):
     _user, customer_name, managed = _portal_access()
     booking = frappe.db.get_value(
         "Booking", {"booking_number": booking_number},
-        ["name", "customer", "package_offer", "trip_package", "travel_date",
+        ["name", "customer", "package_offer", "travel_date",
          "status", "affiliate", "booking_channel", "end_customer"], as_dict=True
     )
     if not booking or not _booking_action_allowed(booking, customer_name, managed, "Docs"):
@@ -806,8 +806,10 @@ def _create_addon_order(booking, validated_lines, payment_method="Online Payment
                 })
 
         # Create Booking Addon (header) BEFORE the Sales Order so the SO
-        # can carry custom_booking_addon as a reverse link. sales_order is
-        # set after SO submit via db_set. package_offer/travel_date (repo
+        # can carry custom_booking_addon as a reverse link. [v76] kolom
+        # Booking Addon.sales_order dibuang — pautan SO ↔ order hanya
+        # custom_booking_addon + registri Booking Sales Order (Addon).
+        # package_offer/travel_date (repo
         # RECONDITION Nov 2026) = keterkaitan konteks booking — dipetakan
         # ke rekod baharu walaupun booking warisan (rujuk
         # _booking_offer_context); view group addon (manage-booking-app)
@@ -859,8 +861,8 @@ def _create_addon_order(booking, validated_lines, payment_method="Online Payment
         # memiliki senarai SO-nya; idempotent).
         _link_booking_sales_order(booking.name, so.name, "Addon")
 
-        # Reverse link: set sales_order on the header after SO is submitted.
-        order.db_set("sales_order", so.name)
+        # [v76] Booking Addon.sales_order dibuang — tiada reverse write;
+        # pautan SO ↔ order = SO.custom_booking_addon + registri di atas.
 
         # Create Booking Addon Item rows (scope-aware)
         for l in validated_lines:
@@ -920,7 +922,13 @@ def _create_addon_order(booking, validated_lines, payment_method="Online Payment
         # on_payment_entry_submit → refresh_payment_status → Booking
         # Addon Pending → Confirmed.
         pe_name = None
-        if payment_method == "Manual Transfer":
+        # ITEM 5: wizard portal (/booknow) hantar Manual Transfer TANPA resit/
+        # ref — customer belum bayar lagi pada Step 4. PE addon atas resit +
+        # ref yang sebenar dicipta oleh submit_wizard_manual_payment
+        # (portal_payment) menerusi token sesi yang sama. Tanpa guard ni, PE
+        # draft TANPA resit (ref fallback = nama SO) tercicir di sini dan
+        # berganda dengan PE dari /manual-payment.
+        if payment_method == "Manual Transfer" and (receipt or bank_transfer_ref):
             try:
                 pe_name = _create_manual_payment_entry(
                     so_name           = so.name,
@@ -1144,9 +1152,20 @@ def get_booking_addons(booking_number: str):
         "Booking Addon",
         filters={"booking": booking.name},
         fields=["name", "status", "payment_status", "currency", "total_amount",
-                "sales_order", "order_date"],
+                "order_date"],
         order_by="order_date desc",
     )
+    # [v76] kolom Booking Addon.sales_order dibuang — SO setiap order
+    # dibaca melalui reverse link Sales Order.custom_booking_addon.
+    so_by_order = {}
+    if orders:
+        for so in frappe.get_all(
+                "Sales Order",
+                filters={"custom_booking_addon": ["in", [o.name for o in orders]]},
+                fields=["name", "custom_booking_addon"], order_by="creation asc"):
+            so_by_order[so.custom_booking_addon] = so.name
+    for o in orders:
+        o["sales_order"] = so_by_order.get(o.name)
 
     # Batch-fetch addon_package_name for all lines across all orders
     all_pkg_names = set()

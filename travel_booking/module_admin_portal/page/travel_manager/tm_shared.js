@@ -405,7 +405,7 @@
 					     klik-luar diurus Bootstrap JS. -->
 						<div class="dropdown tblk-cols">
 							<button type="button" class="btn btn-default btn-xs" data-toggle="dropdown"
-								aria-haspopup="true" aria-expanded="false" title="Pilih kolum paparan">
+								aria-haspopup="true" aria-expanded="false" title="Choose visible columns">
 								${icon('columns-3')}<span class="d-none d-lg-inline">Columns</span>${icon('chevron-down')}
 							</button>
 							<div class="dropdown-menu tblk-cols-menu" role="menu"></div>
@@ -532,7 +532,7 @@
 				const on = st.sortKey === sc.key;
 				const arrow = !on ? '↕' : (st.sortDir === 1 ? '↑' : '↓');
 				return `<th class="tblk-sort${on ? ' is-sorted' : ''}${item.cls ? ' ' + item.cls : ''}"
-					data-key="${esc(sc.key)}" title="Klik untuk susun">${esc(item.text)}
+					data-key="${esc(sc.key)}" title="Click to sort">${esc(item.text)}
 					<span class="tblk-sort-ico" aria-hidden="true">${arrow}</span></th>`;
 			}).join('');
 
@@ -755,14 +755,14 @@
 		// perubahan; Simpan → callback re-render. ──
 		const itineraryDayDialog = (row, onSave) => {
 			const d = new frappe.ui.Dialog({
-				title: row._is_new ? '＋ Hari Itinerary Baharu'
-					: `✏️ Sunting Hari ${row.day ?? ''}`,
+				title: row._is_new ? '＋ New Itinerary Day'
+					: `✏️ Edit Day ${row.day ?? ''}`,
 				fields: [
 					{ fieldname: 'day', fieldtype: 'Int', label: 'Day', reqd: 1,
 						// [FIX Nov 2026] papar nilai hari sedia ada semasa sunting
 						// (dahulunya medan kosong — pengguna terpaksa taip semula)
 						default: row.day ?? '',
-						description: 'Nombor hari (integer) — senarai dipapar mengikut turutan hari.' },
+						description: 'Day number (integer) — the list is shown in day order.' },
 					{ fieldname: 'day_title', fieldtype: 'Data', label: 'Day Title',
 						reqd: 1, default: row.day_title || '' },
 					{ fieldname: 'destination_point', fieldtype: 'Link',
@@ -770,7 +770,7 @@
 						options: 'Trip Destination Point',
 						default: row.destination_point || '' },
 					{ fieldname: 'meals', fieldtype: 'Data', label: 'Meals',
-						description: 'Sertakan dengan koma, cth: Breakfast, Lunch, Dinner',
+						description: 'Comma-separated, e.g.: Breakfast, Lunch, Dinner',
 						default: row.meals || '' },
 					// [Nov 2026] Day Image — medan Attach Image doctype Trip
 					// Itinerary yang tertinggal pada dialog (state & whitelist
@@ -787,7 +787,7 @@
 					{ fieldname: 'description', fieldtype: 'Text Editor',
 						label: 'Description', default: row.description || '' },
 				],
-				primary_action_label: row._is_new ? 'Tambah' : 'Simpan',
+				primary_action_label: row._is_new ? 'Add' : 'Save',
 				primary_action: (values) => {
 					Object.assign(row, values);
 					delete row._is_new;
@@ -853,22 +853,22 @@
 			// dari Travel Date"; selainnya → "Salin dari Trip". cfg.copyLabel
 			// kekal sebagai fallback (payload lama tanpa parent_source).
 			const copyLabel = () => st.parentSrc === 'travel_date'
-				? 'Salin dari Travel Date'
-				: (cfg.copyLabel || 'Salin dari Trip');
+				? 'Copy from Travel Date'
+				: (cfg.copyLabel || 'Copy from Trip');
 
 			// Baris senarai ringkas (Day + Day Title sahaja) — sunting penuh
 			// melalui modal itineraryDayDialog.
 			const editRow = (r, i) => `
 				<tr data-i="${i}">
-					<td class="tm-itin-drag" title="Seret untuk susun semula">⠿</td>
+					<td class="tm-itin-drag" title="Drag to reorder">⠿</td>
 					<td style="width:70px" class="text-muted">${esc(r.day ?? '')}</td>
 					<td>${esc(r.day_title || '')}${r.day_image
-						? ' <span title="Ada imej hari">🖼️</span>' : ''}</td>
+						? ' <span title="Has day image">🖼️</span>' : ''}</td>
 					<td class="text-nowrap" style="width:90px">
 						<button class="btn btn-xs btn-default tm-itin-ov-edit" data-i="${i}"
-							title="Sunting hari">✏️</button>
+							title="Edit day">✏️</button>
 						<button class="btn btn-xs btn-danger tm-itin-ov-del" data-i="${i}"
-							title="Buang baris">✕</button>
+							title="Remove row">✕</button>
 					</td>
 				</tr>`;
 
@@ -881,7 +881,7 @@
 					<td style="width:30px"></td>
 					<td style="width:70px">${r.day ?? ''}</td>
 					<td>${esc(r.day_title || '')}${r.day_image
-						? ' <span title="Ada imej hari">🖼️</span>' : ''}</td>
+						? ' <span title="Has day image">🖼️</span>' : ''}</td>
 					<td></td>
 				</tr>`;
 
@@ -908,22 +908,22 @@
 				const srcLabel = () => st.source === 'travel_date' ? 'Travel Date'
 					: st.source === 'package_offer' ? 'Package Offer' : 'Trip';
 				const srcCaption = cfg.showSource
-					? `<p class="text-muted text-small mt-2 mb-0">${rows.length} hari · ${
-						editing ? 'senarai sendiri (overwrite)'
-						: `asas itinerary daripada ${esc(srcLabel())}`}</p>`
+					? `<p class="text-muted text-small mt-2 mb-0">${rows.length} days · ${
+						editing ? 'own list (overwrite)'
+						: `base itinerary from ${esc(srcLabel())}`}</p>`
 					: '';
 				return `
 					${editing && !st.own.length
-						? `<p class="text-ink-yellow-7 small mb-2">⚠️ Switch aktif tetapi tiada baris —
-							warisan ${esc(cfg.parentLabel)} masih diguna. Klik "${esc(copyLabel())}"
-							untuk pra-isi.</p>` : ''}
+						? `<p class="text-ink-yellow-7 small mb-2">⚠️ Switch is on but the list is empty —
+							inheriting ${esc(cfg.parentLabel)} is still in effect. Click "${esc(copyLabel())}"
+							to pre-fill.</p>` : ''}
 					<div class="table-responsive">
 					<table class="table table-sm mb-0">
 						<thead><tr><th style="width:30px"></th><th style="width:70px">Day</th><th>Day Title</th><th></th></tr></thead>
 						<tbody>${rows.map(editing ? editRow : prevRow).join('')
-							|| `<tr><td colspan="4" class="text-muted small">Tiada baris${editing
-								? ` — klik "${esc(copyLabel())}" untuk pra-isi daripada ${esc(cfg.parentLabel)}.`
-								: ` pada ${esc(cfg.parentLabel)}.`}</td></tr>`}</tbody>
+							|| `<tr><td colspan="4" class="text-muted small">No rows${editing
+								? ` — click "${esc(copyLabel())}" to pre-fill from ${esc(cfg.parentLabel)}.`
+								: ` on ${esc(cfg.parentLabel)}.`}</td></tr>`}</tbody>
 						<tfoot><tr><td colspan="4">${footerInner()}</td></tr></tfoot>
 					</table></div>${srcCaption}`;
 			};
@@ -941,16 +941,16 @@
 							<input type="checkbox" class="custom-control-input" id="tm-itin-ov-sw"
 								${st.overwrite ? 'checked' : ''}>
 							<label class="custom-control-label" for="tm-itin-ov-sw">Overwrite —
-								guna senarai ini mengatasi ${esc(cfg.parentLabel)}</label>
+								use this list instead of ${esc(cfg.parentLabel)}</label>
 						</div>
 						<div class="d-flex flex-wrap align-items-center gap-2 ml-auto">
 							${editing ? `
 							<button class="btn btn-outline btn-outline-primary btn-sm" id="tm-itin-ov-copy">📋 ${esc(copyLabel())}</button>
 							<button class="btn btn-outline btn-outline-primary btn-sm" id="tm-itin-ov-addfrom"
-								title="Pilih baris daripada ${esc(copyLabel().replace('Salin dari ', ''))} untuk ditambah sebagai hari baharu">➕ Add from…</button>
-							<button class="btn btn-outline btn-outline-primary btn-sm" id="tm-itin-ov-add">+ Hari</button>`
-								: '<span class="text-muted small">Aktifkan switch untuk edit senarai sendiri.</span>'}
-							<button class="btn btn-primary btn-sm" id="tm-itin-ov-save">💾 Simpan Itinerary</button>
+								title="Pick rows from ${esc(copyLabel().replace('Copy from ', ''))} to add as new days">➕ Add from…</button>
+							<button class="btn btn-outline btn-outline-primary btn-sm" id="tm-itin-ov-add">+ Day</button>`
+								: '<span class="text-muted small">Turn on the switch to edit your own list.</span>'}
+							<button class="btn btn-primary btn-sm" id="tm-itin-ov-save">💾 Save Itinerary</button>
 						</div>
 					</div>`;
 			};
@@ -972,7 +972,7 @@
 				if (st.overwrite) wireItinSortable($root.find('tbody'), st.own,
 					() => render($root));
 				$scope.find('#tm-itin-ov-count')
-					.text((st.overwrite ? st.own.length : st.effective.length) + ' hari');
+					.text((st.overwrite ? st.own.length : st.effective.length) + ' days');
 				$scope.find('#tm-itin-ov-badge').html(srcBadge());
 				$scope.find('#tm-itin-ov-sw').on('change', function () {
 					st.overwrite = $(this).is(':checked');
@@ -996,8 +996,8 @@
 				// Nombor hari disusun semula berurutan selepas tambah.
 				$scope.find('#tm-itin-ov-addfrom').on('click', () => {
 					if (!st.parent.length) {
-						frappe.msgprint(`Tiada itinerary pada sumber (${esc(copyLabel()
-							.replace('Salin dari ', ''))}) untuk ditambah.`);
+						frappe.msgprint(`No itinerary on the source (${esc(copyLabel()
+							.replace('Copy from ', ''))}) to add.`);
 						return;
 					}
 					// Checkbox DIBUNGKUS dalam <label> (implicit labeling —
@@ -1016,13 +1016,13 @@
 							</span>
 						</label>`).join('');
 					const daf = new frappe.ui.Dialog({
-						title: '➕ Add from ' + copyLabel().replace('Salin dari ', '')
-							+ ' — pilih hari untuk ditambah',
+						title: '➕ Add from ' + copyLabel().replace('Copy from ', '')
+							+ ' — pick days to add',
 						fields: [{
 							fieldname: 'pick', fieldtype: 'HTML',
 							options: `<div style="max-height:320px;overflow:auto">${listHtml}</div>`,
 						}],
-						primary_action_label: 'Tambah Dipilih',
+						primary_action_label: 'Add Selected',
 						primary_action: () => {
 							const picked = daf.$body.find('input:checked')
 								.map(function () { return st.parent[$(this).data('i')]; })
@@ -1068,7 +1068,7 @@
 							overwrite_itinerary: st.overwrite ? 1 : 0,
 							itinerary: JSON.stringify(st.own),
 						});
-						frappe.show_alert({ message: 'Itinerary disimpan', indicator: 'green' });
+						frappe.show_alert({ message: 'Itinerary saved', indicator: 'green' });
 						if (cfg.onSaved) cfg.onSaved();
 					} catch (e) { /* frappe already shows it */ }
 					$btn.prop('disabled', false);
@@ -1172,19 +1172,19 @@
 			const showFooter = !sub || ['website', 'sales'].includes(sub);
 			const dirActive = (sub === 'website' || sub === 'sales') ? sub : 'detail';
 			const dirBtn = (dir, label, tip) => `
-				<button type="button" class="btn btn-sm flex-fill tm-dir-${dir}"
-					data-trip="${esc(trip)}" ${dirActive === dir
-						? 'disabled title="Halaman semasa"' : `title="${tip}"`}>${label}</button>`;
+					<button type="button" class="btn btn-sm flex-fill tm-dir-${dir}"
+						data-trip="${esc(trip)}" ${dirActive === dir
+							? 'disabled title="Current page"' : `title="${tip}"`}>${label}</button>`;
 			const footerHtml = !showFooter ? '' : `
 				<div class="btn-group w-100" role="group" aria-label="Trip directory">
 					${dirBtn('detail', '📄 Details', 'Trip directory')}
-					${dirBtn('website', '🌐 Website', 'Kandungan website trip')}
-					${dirBtn('sales', '💰 Sales', 'Senarai booking trip ini')}
+					${dirBtn('website', '🌐 Website', 'Trip website content')}
+					${dirBtn('sales', '💰 Sales', 'Bookings for this trip')}
 				</div>`;
 			const headerTitle = `
 				<span class="tm-trip-info-toggle pointer d-flex align-items-center w-100"
 					data-target="tm-trip-info-body"
-					title="Klik untuk buka/tutup panel">🧭 TRIP INFORMATION
+					title="Click to expand/collapse panel">🧭 TRIP INFORMATION
 					<span class="tm-collapse-caret ml-auto text-muted"
 						aria-hidden="true">${tmTripInfoCollapsed ? '▸' : '▾'}</span>
 				</span>`;
@@ -1245,7 +1245,7 @@
 				days = nights + 1;
 			}
 			return (days || nights)
-				? `${days || '—'} Hari · ${nights ?? '—'} Malam` : '';
+				? `${days || '—'} Days · ${nights ?? '—'} Nights` : '';
 		};
 		// groupInfoCardHtml(date, withActions, extraInner): maklumat GROUP
 		// DATE — dipaparkan pada date directory (butang Edit pada
@@ -1293,7 +1293,7 @@
 			// (arahan pemilik).
 			const headerTitle = `🧭 GROUP INFO${withActions ? `
 				<button class="btn btn-outline btn-outline-primary btn-sm ml-auto" id="tm-edit-date"
-					title="Kemaskini tarikh / schedule group ini">✎ Edit Date</button>` : ''}`;
+					title="Update this group's date / schedule">✎ Edit Date</button>` : ''}`;
 			return card(12, headerTitle, `
 				<div id="tm-grp-info" class="row">
 					<div class="col-12">
@@ -1306,12 +1306,12 @@
 					${field('Travel Date ID', esc(date.name), 'col-12 col-md-3', true)}
 					${field('Trip Category', esc(date.trip_category || '—'),
 						'col-12 col-md-2', true)}
-					${field('Closure', `${date.days_before_closure ? date.days_before_closure + ' hari' : '—'}
+					${field('Closure', `${date.days_before_closure ? date.days_before_closure + ' days' : '—'}
 						${estClosure ? `<span class="d-block text-muted text-small font-weight-normal">${esc(estClosure)}</span>` : ''}`,
 						'col-12 col-md-2', true)}
 					${field('Status', badge(date.status, DEP_COLOR[date.status] || C.gray),
 						'col-12 col-md-2', true)}
-					${field('Durasi', esc(durTxt || '—'), 'col-12 col-md-3', true)}
+					${field('Duration', esc(durTxt || '—'), 'col-12 col-md-3', true)}
 					${field('Destination', esc(date.destination || '—'),
 						'col-12 col-md-3', true)}
 					${isCruise ? field('Sailing Date',
@@ -1361,17 +1361,17 @@
 					<div class="d-flex align-items-center gap-2">
 						<button class="btn btn-default btn-sm" id="tm-trip-prev"
 							${prevTrip ? '' : 'disabled'}
-							title="${prevTrip ? esc(prevTrip.trip_name || prevTrip.name) : 'Trip pertama'}">‹ Prev</button>
+							title="${prevTrip ? esc(prevTrip.trip_name || prevTrip.name) : 'First trip'}">‹ Prev</button>
 						<span class="text-muted text-nowrap text-small">Trip ${(n.tripIdx ?? -1) + 1} / ${(n.allTrips || []).length}</span>
 						<button class="btn btn-default btn-sm" id="tm-trip-next"
 							${nextTrip ? '' : 'disabled'}
-							title="${nextTrip ? esc(nextTrip.trip_name || nextTrip.name) : 'Trip terakhir'}">Next ›</button>
+							title="${nextTrip ? esc(nextTrip.trip_name || nextTrip.name) : 'Last trip'}">Next ›</button>
 					</div>
 					<div class="flex-fill min-w-0 text-right">
 						${extraRight || ''}
 						${isManager ? `
 						<button class="btn btn-danger btn-sm" id="tm-delete-trip"
-							title="Padam trip ini dan SEMUA maklumat berkaitan (group dates, offers, flight arrangement)">
+							title="Delete this trip and ALL related information (group dates, offers, flight arrangement)">
 							🗑 Delete Trip</button>` : ''}
 					</div>
 				</div>`;
@@ -1392,17 +1392,18 @@
 				nOffers = rows.reduce((n, x) => n + (x.packages_count || 0), 0);
 			}
 			frappe.confirm(
-				`Padam Trip <strong>${esc(trip)}</strong> beserta SEMUA maklumat
-					berkaitan?<br>
-					<span class="text-muted text-small">Akan dipadam selama-lamanya:
-					${nDates} travel date(s), ${nOffers} offer(s) beserta harga &
-					komponen, flight arrangement trip dan rekod Trip itu sendiri.</span><br>
-					<b>Tindakan ini tidak boleh dibatalkan.</b>
-					<br><small class="text-muted">Booking aktif akan MENYEKAT pemadaman.</small>`,
+				`Delete Trip <strong>${esc(trip)}</strong> together with ALL related
+					information?<br>
+					<span class="text-muted text-small">Will be deleted permanently:
+					${nDates} travel date(s), ${nOffers} offer(s) with prices &
+					components, the trip's flight arrangement and the Trip record
+					itself.</span><br>
+					<b>This action cannot be undone.</b>
+					<br><small class="text-muted">Active bookings will BLOCK deletion.</small>`,
 				() => {
 					api('delete_trip_archive', { trip }).then((res) => {
 						frappe.show_alert({
-							message: `Trip ${trip} dipadam (${res.deleted.travel_dates} tarikh, `
+							message: `Trip ${trip} deleted (${res.deleted.travel_dates} dates, `
 								+ `${res.deleted.offers} offers)`,
 							indicator: 'red',
 						});

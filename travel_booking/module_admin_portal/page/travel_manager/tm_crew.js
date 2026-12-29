@@ -37,7 +37,7 @@
 			value: crewTotal ? `${crewRows.length} / ${crewTotal}` : crewRows.length },
 		...Object.entries(crewByStatus).filter(([, n]) => n)
 			.map(([st, n]) => ({ label: st, value: n })),
-		{ label: 'Slot akan datang (senarai)',
+		{ label: 'Upcoming Slots (list)',
 			value: fmtNum(crewRows.reduce((s, r) => s + (r.upcoming_slots || 0), 0)) },
 	]);
 
@@ -50,7 +50,7 @@
 			<td>${esc(r.grade || '—')}</td>
 			<td>${esc(r.role_position || '—')}</td>
 			<td>${esc(r.department || '—')}</td>
-			<td>${r.user ? esc(r.user) : '<span class="text-muted">tiada akaun</span>'}</td>
+			<td>${r.user ? esc(r.user) : '<span class="text-muted">no account</span>'}</td>
 			<td class="text-center">${r.slot_count || 0}</td>
 			<td class="text-center">
 				<strong class="${(r.upcoming_slots || 0) > 0 ? 'text-ink-green-7' : 'text-muted'}">
@@ -78,14 +78,14 @@
 			summary: crewSummaryHtml,
 			actions: `<button type="button" id="tm-crew-slots"
 				class="btn btn-xs btn-default"
-				title="Buka perancangan slot & Gantt crew (halaman sedia ada)">
+				title="Open crew slot & Gantt planning (existing page)">
 				🗓️ Slot & Gantt (/app/travel-resources)</button>`,
 			pageSize: 25,
 			pageSizeOptions: [10, 25, 50, 100],
 			headers: [
-				'Crew', 'Grade', 'Posisi', 'Jabatan', 'Akaun User',
-				{ text: 'Jumlah Slot', cls: 'text-center' },
-				{ text: 'Akan Datang', cls: 'text-center' }, 'Status',
+				'Crew', 'Grade', 'Position', 'Department', 'User Account',
+				{ text: 'Total Slots', cls: 'text-center' },
+				{ text: 'Upcoming', cls: 'text-center' }, 'Status',
 			],
 			rowHtml: crewRowHtml,
 			serverSearch: (q) => res('get_crew_directory', {
@@ -97,8 +97,8 @@
 				return crewRows;
 			}),
 			persistKey: 'tm-crew-cols',
-			searchPlaceholder: 'Search crew / emel / jabatan…',
-			emptyMsg: 'Tiada crew dijumpai.',
+			searchPlaceholder: 'Search crew / email / department…',
+			emptyMsg: 'No crew found.',
 			filters: [
 				{ key: 'status', label: 'All status', of: (r) => r.status || '' },
 				{ key: 'grade', label: 'All grades', of: (r) => r.grade || '' },

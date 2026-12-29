@@ -48,21 +48,21 @@
 		...Object.entries(rsvByStatus).filter(([, n]) => n)
 			.map(([st, n]) => ({ label: st, value: n })),
 		...(rsvPreflightFlight
-			? [{ label: 'Tapisan Flight', value: esc(rsvPreflightFlight),
+			? [{ label: 'Flight Filter', value: esc(rsvPreflightFlight),
 				tone: C.blue }] : []),
 	]);
 
 	const rsvRowHtml = (r) => `
 		<tr class="tm-rsv-row" data-bk="${esc(r.booking || '')}"
 			data-date="${esc(r.travel_date || '')}"
-			title="Booking No → buka Booking Info">
+			title="Booking No → open Booking Info">
 			<td>
 				<div class="font-weight-bold">${esc(r.name)}</div>
 				<div class="text-muted text-small">${esc(r.guest_label || '')}</div>
 			</td>
 			<td>
 				<a href="javascript:void(0)" class="tm-rsv-bklink font-weight-bold"
-					title="Buka Booking Info (L3)">${esc(r.booking_number || r.booking || '—')}</a>
+					title="Open Booking Info (L3)">${esc(r.booking_number || r.booking || '—')}</a>
 			</td>
 			<td>
 				<div>${esc(r.traveller_name || '—')}</div>
@@ -120,7 +120,7 @@
 			}),
 			persistKey: 'tm-rsv-cols',
 			searchPlaceholder: 'Search reservation / booking / traveller…',
-			emptyMsg: 'Tiada reservation dijumpai.',
+			emptyMsg: 'No reservations found.',
 			filters: [
 				{ key: 'status', label: 'All status', of: (r) => r.status || '' },
 				{ key: 'flight', label: 'All flights', of: (r) => r.flight || '' },
@@ -141,7 +141,7 @@
 		// kosongkan selepas dipaparkan supaya lawatan seterusnya semua.
 		if (rsvPreflightFlight) {
 			$body.find('#tm-rsv-count').attr('title',
-				'Ditapis ikut flight ' + rsvPreflightFlight);
+				'Filtered by flight ' + rsvPreflightFlight);
 			rsvPreflightFlight = '';
 		}
 	}
@@ -168,10 +168,10 @@
 			perCur[cur] = (perCur[cur] || 0) + (r.amount || 0);
 		});
 		return summaryStrip([
-			{ label: 'Baris',
+			{ label: 'Rows',
 				value: arsvTotal ? `${arsvRows.length} / ${arsvTotal}` : arsvRows.length },
 			...Object.entries(perCur).map(([cur, amt]) => ({
-				label: `Nilai ${cur}`, value: fmtNum(amt) })),
+				label: `Amount ${cur}`, value: fmtNum(amt) })),
 			...Object.entries(arsvByStatus).filter(([, n]) => n)
 				.map(([st, n]) => ({ label: st, value: n })),
 		]);
@@ -179,14 +179,14 @@
 
 	const arsvRowHtml = (r) => `
 		<tr class="tm-arsv-row" data-bk="${esc(r.booking || '')}"
-			title="Booking No → buka Booking Info">
+			title="Booking No → open Booking Info">
 			<td>
 				<div class="font-weight-bold">${esc(r.name)}</div>
 				<div class="text-muted text-small">${esc(r.scope || '')}</div>
 			</td>
 			<td>
 				<a href="javascript:void(0)" class="tm-rsv-bklink font-weight-bold"
-					title="Buka Booking Info (L3)">${esc(r.booking_number || r.booking || '—')}</a>
+					title="Open Booking Info (L3)">${esc(r.booking_number || r.booking || '—')}</a>
 				<div class="text-muted text-small">${esc(r.addon_order || '')}</div>
 			</td>
 			<td>
@@ -225,10 +225,10 @@
 			pageSize: 25,
 			pageSizeOptions: [10, 25, 50, 100],
 			headers: [
-				'Baris', 'Booking / Order', 'Addon / Traveller',
+				'Rows', 'Booking / Order', 'Addon / Traveller',
 				{ text: 'Qty', cls: 'text-center' },
-				{ text: 'Nilai', cls: 'text-right' },
-				'Status Baris', 'Status Order', 'Travel Date', 'Berangkat',
+				{ text: 'Amount', cls: 'text-right' },
+				'Line Status', 'Order Status', 'Travel Date', 'Departure',
 			],
 			rowHtml: arsvRowHtml,
 			serverSearch: (q) => rsv('get_addon_reservations', {
@@ -240,8 +240,8 @@
 				return arsvRows;
 			}),
 			persistKey: 'tm-arsv-cols',
-			searchPlaceholder: 'Search baris / booking / addon / traveller…',
-			emptyMsg: 'Tiada tempahan addon dijumpai.',
+			searchPlaceholder: 'Search line / booking / addon / traveller…',
+			emptyMsg: 'No addon bookings found.',
 			filters: [
 				{ key: 'item', label: 'All line status', of: (r) => r.item_status || '' },
 				{ key: 'order', label: 'All order status', of: (r) => r.order_status || '' },

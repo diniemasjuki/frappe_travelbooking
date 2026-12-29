@@ -51,8 +51,8 @@
 			...Object.entries(fltByStatus)
 				.filter(([, n]) => n)
 				.map(([st, n]) => ({ label: st, value: n })),
-			{ label: 'Kerusi terisi (senarai)', value: fmtNum(seats) },
-			{ label: 'Reservations (senarai)', value: fmtNum(resv) },
+			{ label: 'Seats Occupied (list)', value: fmtNum(seats) },
+			{ label: 'Reservations (list)', value: fmtNum(resv) },
 		]);
 	};
 
@@ -76,7 +76,7 @@
 			</td>
 			<td class="text-center">
 				<a href="javascript:void(0)" class="tm-flt-resv font-weight-bold"
-					title="Buka reservations ber-tapis flight ini">${r.reservation_count || 0}</a>
+					title="Open reservations filtered by this flight">${r.reservation_count || 0}</a>
 			</td>
 			<td>${fltBadge(r.status)}</td>
 		</tr>`;
@@ -104,20 +104,21 @@
 			title: '✈️ ' + name,
 			size: 'small',
 		});
-		d.$body.find('.modal-body').html(`
+		// Frappe v17: isi terus d.$body (lihat komen di tm_sales_team.js).
+		d.$body.html(`
 			${infoGrid('tm-flt-info', `
-				${field('Tajuk', esc(r.flight_title || '—'), 'col-12 col-md-6')}
+				${field('Title', esc(r.flight_title || '—'), 'col-12 col-md-6')}
 				${field('Airline', esc(r.airline_name || r.airline || '—'), 'col-12 col-md-6')}
-				${field('Laluan', esc((r.home_airport || '—') + ' → ' + (r.destination_airport || '—')), 'col-12 col-md-6')}
-				${field('Kelas', esc(r.flight_class || '—'), 'col-12 col-md-6')}
-				${field('Berangkat', esc(webFmtDate(r.departure_date)), 'col-12 col-md-6')}
-				${field('Tiba', esc(r.arrival_date ? webFmtDate(r.arrival_date) : '—'), 'col-12 col-md-6')}
-				${field('Jenis', esc(r.ticket_type || '—'), 'col-12 col-md-6')}
-				${field('Kerusi', r.max_seat ? `${r.seats_occupied || 0} / ${r.max_seat}` : '—', 'col-12 col-md-6')}
+				${field('Route', esc((r.home_airport || '—') + ' → ' + (r.destination_airport || '—')), 'col-12 col-md-6')}
+				${field('Class', esc(r.flight_class || '—'), 'col-12 col-md-6')}
+				${field('Departure', esc(webFmtDate(r.departure_date)), 'col-12 col-md-6')}
+				${field('Arrival', esc(r.arrival_date ? webFmtDate(r.arrival_date) : '—'), 'col-12 col-md-6')}
+				${field('Type', esc(r.ticket_type || '—'), 'col-12 col-md-6')}
+				${field('Seats', r.max_seat ? `${r.seats_occupied || 0} / ${r.max_seat}` : '—', 'col-12 col-md-6')}
 				${field('Status', fltBadge(r.status), 'col-12')}
 			`)}
 		`);
-		d.set_primary_action(__('Lihat Reservations'), () => {
+		d.set_primary_action(__('View Reservations'), () => {
 			d.hide();
 			// Tapis direktori reservations ikut flight (kongsi scope).
 			rsvPreflightFlight = name;
@@ -155,15 +156,15 @@
 			pageSize: 25,
 			pageSizeOptions: [10, 25, 50, 100],
 			headers: [
-				'PNR', 'Airline', 'Laluan', 'Berangkat', 'Tiba',
-				'Jenis', { text: 'Kerusi', cls: 'text-center' },
+				'PNR', 'Airline', 'Route', 'Departure', 'Arrival',
+				'Type', { text: 'Seats', cls: 'text-center' },
 				{ text: 'Resv', cls: 'text-center' }, 'Status',
 			],
 			rowHtml: fltRowHtml,
 			serverSearch: (q) => fltFetch(q),
 			persistKey: 'tm-flt-cols',
-			searchPlaceholder: 'Search PNR / tajuk / airline / lapangan terbang…',
-			emptyMsg: 'Tiada flight dijumpai.',
+			searchPlaceholder: 'Search PNR / title / airline / airport…',
+			emptyMsg: 'No flights found.',
 			filters: [
 				{ key: 'status', label: 'All status', of: (r) => r.status || '' },
 				{ key: 'airline', label: 'All airlines', of: (r) => r.airline_name || r.airline || '' },

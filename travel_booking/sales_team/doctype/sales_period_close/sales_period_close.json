@@ -1,0 +1,206 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:period",
+ "creation": "2026-12-27 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "period_section",
+  "period",
+  "closed_by",
+  "closed_on",
+  "evaluation_currency",
+  "summary_section",
+  "groups_closed",
+  "base_rows",
+  "column_break_summary",
+  "tier_bonus_hq",
+  "head_bonus_hq",
+  "adjustments_hq",
+  "groups_section",
+  "groups",
+  "notes_section",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "period_section",
+   "fieldtype": "Section Break",
+   "label": "Period"
+  },
+  {
+   "description": "Bulan yang ditutup (YYYY-MM). Nama dokumen = period.",
+   "fieldname": "period",
+   "fieldtype": "Data",
+   "label": "Period (YYYY-MM)",
+   "length": 7,
+   "read_only": 1,
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "closed_by",
+   "fieldtype": "Link",
+   "label": "Closed By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "closed_on",
+   "fieldtype": "Datetime",
+   "label": "Closed On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "evaluation_currency",
+   "fieldtype": "Link",
+   "label": "Evaluation Currency",
+   "options": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "summary_section",
+   "fieldtype": "Section Break",
+   "label": "Summary (HQ currency)"
+  },
+  {
+   "fieldname": "groups_closed",
+   "fieldtype": "Int",
+   "label": "Groups",
+   "read_only": 1
+  },
+  {
+   "description": "Bilangan baris Base diluluskan bagi period ini (semua group).",
+   "fieldname": "base_rows",
+   "fieldtype": "Int",
+   "label": "Approved Base Rows",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_summary",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "tier_bonus_hq",
+   "fieldtype": "Currency",
+   "label": "Tier Bonus",
+   "options": "evaluation_currency",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "fieldname": "head_bonus_hq",
+   "fieldtype": "Currency",
+   "label": "Head of Sales Bonus",
+   "options": "evaluation_currency",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "description": "Jumlah baris Adjustment (selisih baris bonus yang sudah dibayar semula) bagi period ini.",
+   "fieldname": "adjustments_hq",
+   "fieldtype": "Currency",
+   "label": "Adjustments",
+   "options": "evaluation_currency",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "fieldname": "groups_section",
+   "fieldtype": "Section Break",
+   "label": "Groups"
+  },
+  {
+   "fieldname": "groups",
+   "fieldtype": "Table",
+   "label": "Groups",
+   "options": "Sales Period Close Group",
+   "read_only": 1
+  },
+  {
+   "fieldname": "notes_section",
+   "fieldtype": "Section Break",
+   "label": "Notes"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-27 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Sales Team",
+ "name": "Sales Period Close",
+ "naming_rule": "By Fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Tour Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager"
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User"
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Tour Operator"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Sales Manager"
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

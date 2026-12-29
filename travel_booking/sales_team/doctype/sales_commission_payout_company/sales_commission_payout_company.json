@@ -1,0 +1,80 @@
+{
+ "actions": [],
+ "creation": "2026-12-27 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "company",
+  "inter_company",
+  "account",
+  "column_break_company",
+  "amount_payout",
+  "amount_hq",
+  "note"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Revenue Company (Cost Bearer)",
+   "options": "Company",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "description": "Syarikat hasil berbeza daripada syarikat pembayar — beban kos ditanggung syarikat ini melalui akaun antara syarikat (cas semula bulanan).",
+   "fieldname": "inter_company",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Inter-company",
+   "read_only": 1
+  },
+  {
+   "description": "Akaun yang didebit pada Journal Entry bagi bahagian syarikat ini.",
+   "fieldname": "account",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Debit Account",
+   "options": "Account",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_company",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "amount_payout",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Amount (Payout Currency)",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "fieldname": "amount_hq",
+   "fieldtype": "Currency",
+   "label": "Amount (HQ)",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "fieldname": "note",
+   "fieldtype": "Data",
+   "label": "Note",
+   "read_only": 1
+  }
+ ],
+ "istable": 1,
+ "modified": "2026-12-27 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Sales Team",
+ "name": "Sales Commission Payout Company",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

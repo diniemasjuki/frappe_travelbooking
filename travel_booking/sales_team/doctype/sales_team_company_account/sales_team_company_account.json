@@ -1,0 +1,66 @@
+{
+ "actions": [],
+ "creation": "2026-12-27 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "company",
+  "commission_account",
+  "column_break_accounts",
+  "payable_account",
+  "inter_company_account"
+ ],
+ "fields": [
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "description": "Akaun belanja komisen sales person. Kosong = Company.default_expense_account, atau akaun bernama \"Commission on Sales\" milik syarikat.",
+   "fieldname": "commission_account",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Commission Expense Account",
+   "link_filters": "[[\"Account\",\"is_group\",\"=\",0]]",
+   "options": "Account"
+  },
+  {
+   "fieldname": "column_break_accounts",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Akaun payable penerima payout. Kosong = akaun party standard ERPNext (Creditors) bagi Employee / Supplier.",
+   "fieldname": "payable_account",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Payable Account",
+   "link_filters": "[[\"Account\",\"is_group\",\"=\",0],[\"Account\",\"account_type\",\"=\",\"Payable\"]]",
+   "options": "Account"
+  },
+  {
+   "description": "Akaun antara syarikat (Due From / Receivable) bagi komisen yang dibayar syarikat ini tetapi kosnya ditanggung syarikat hasil lain. Kosong = akaun syarikat yang mengandungi \"inter\" / \"due from\".",
+   "fieldname": "inter_company_account",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Inter-company Receivable Account",
+   "link_filters": "[[\"Account\",\"is_group\",\"=\",0],[\"Account\",\"account_type\",\"not in\",[\"Receivable\",\"Payable\",\"Bank\",\"Cash\"]]]",
+   "options": "Account"
+  }
+ ],
+ "istable": 1,
+ "modified": "2026-12-27 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Sales Team",
+ "name": "Sales Team Company Account",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

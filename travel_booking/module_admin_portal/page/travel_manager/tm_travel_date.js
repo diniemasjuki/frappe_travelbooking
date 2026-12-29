@@ -67,16 +67,16 @@
 					<div class="d-flex align-items-center gap-2">
 						<button class="btn btn-default btn-sm" id="tm-td-prev"
 							${prevDate ? '' : 'disabled'}
-							title="${prevDate ? esc(prevDate.departure_date || prevDate.name) : 'Tarikh pertama'}">‹ Prev</button>
+							title="${prevDate ? esc(prevDate.departure_date || prevDate.name) : 'First date'}">‹ Prev</button>
 						<span class="text-muted text-nowrap text-small">Date ${dIdx + 1} / ${datesList.length}</span>
 						<button class="btn btn-default btn-sm" id="tm-td-next"
 							${nextDate ? '' : 'disabled'}
-							title="${nextDate ? esc(nextDate.departure_date || nextDate.name) : 'Tarikh terakhir'}">Next ›</button>
+							title="${nextDate ? esc(nextDate.departure_date || nextDate.name) : 'Last date'}">Next ›</button>
 					</div>
 					<div class="flex-fill min-w-0 text-right">
 						${isManager ? `
 						<button class="btn btn-danger btn-sm" id="tm-delete-date"
-							title="Padam group date ini dan offer-offer di dalamnya">
+							title="Delete this group date and the offers inside it">
 							🗑 Delete Date</button>` : ''}
 					</div>
 				</div>`;
@@ -102,7 +102,7 @@
 							data-catname="${esc(r.category_name)}"
 							data-code="${esc(r.category_code)}"
 							data-sold="${r.sold || 0}" data-avail="${r.available ?? '—'}"
-							title="Klik untuk maklumat kategori penuh">
+							title="Click for full category details">
 							<td><strong>${esc(r.category_name || r.category_code)}</strong>
 								<span class="text-muted text-small">${esc(r.category_code || '')}</span></td>
 							<td class="text-right">${r.sold || 0}</td>
@@ -153,7 +153,7 @@
 				sortVal: (o) => o.package_name || '',
 				rowHtml: (o) => `
 					<tr class="tm-pkg-row pointer" data-offer="${esc(o.name)}"
-						title="Buka admin pakej (payment terms, price matrix, components)">
+						title="Open package admin (payment terms, price matrix, components)">
 						<td><strong>${esc(o.package_name || '')}</strong></td>
 						<td>${o.offer_type === 'Mixed'
 							? badge(`Mixed (${o.addon_count ?? 0})`, C.blue)
@@ -169,7 +169,7 @@
 			pkgInner += `
 				<div id="tm-add-offer" class="d-flex flex-wrap gap-2 align-items-center mt-2">
 					<input class="form-control form-control-sm" id="tm-add-offer-name"
-						placeholder="Offer name — cth: Cruise Only MYR" style="max-width:300px">
+							placeholder="Offer name — e.g. Cruise Only MYR" style="max-width:300px">
 					<div id="tm-add-offer-cur" class="tm-add-offer-cur" style="width:150px"></div>
 					<button class="btn btn-primary btn-sm" id="tm-add-pkg-btn">+ Add Offer</button>
 				</div>`;
@@ -281,7 +281,7 @@
 			// booking/<name> page penuh, mengganti manage-booking-app).
 			const bkRowHtml = (b) => `
 				<tr class="tm-bk-row pointer" data-bk="${esc(b.name)}"
-					title="Buka booking dalam Manage Booking App">
+					title="Open booking in Manage Booking App">
 					<td><strong>${esc(b.name)}</strong>
 						<div class="text-muted text-small">${esc(b.booking_number || '')}</div></td>
 					<td>${esc(b.customer_name || b.customer || '—')}
@@ -325,9 +325,9 @@
 			// (pautan sama digunakan panel traveller Manage Booking App).
 			const tvRowHtml = (t) => `
 				<tr class="tm-tv-row pointer" data-rsv="${esc(t.reservation)}"
-					title="Buka Booking Reservation">
+					title="Open Booking Reservation">
 					<td><strong>${esc(t.traveller_name || '—')}</strong>
-						${t.traveller ? '' : `<div class="text-muted text-small">slot guest — tiada rekod Traveller</div>`}</td>
+						${t.traveller ? '' : `<div class="text-muted text-small">guest slot — no Traveller record</div>`}</td>
 					<td class="text-nowrap">${esc(t.reservation || '')}
 						<div class="text-muted text-small">${esc(t.booking || '')}</div></td>
 					<td>${esc(t.pax_type || t.guest_label || '—')}
@@ -449,28 +449,28 @@
 					[
 						{
 							fieldname: 'confirm_name', fieldtype: 'Data',
-							label: `Taip <strong>${esc(dateName)}</strong> untuk sahkan pemadaman`,
+							label: `Type <strong>${esc(dateName)}</strong> to confirm deletion`,
 							reqd: 1,
-							description: `Akan DIPADAM SELAMANYA: group date ${esc(dateName)} `
-								+ `(${esc(date.departure_date || '')}) beserta ${nOffers} offer(s) `
-								+ `dan harga/komponennya. Trip dan tarikh-tarikh lain kekal. `
-								+ `Booking aktif akan MENYEKAT pemadaman.`,
+							description: `Will be DELETED PERMANENTLY: group date ${esc(dateName)} `
+								+ `(${esc(date.departure_date || '')}) along with ${nOffers} offer(s) `
+								+ `and their prices/components. The trip and other dates remain. `
+								+ `Active bookings will BLOCK deletion.`,
 						},
 					],
 					(values) => {
 						if ((values.confirm_name || '').trim() !== dateName) {
-							frappe.msgprint('Nama tarikh tidak sepadan — pemadaman dibatalkan.');
+							frappe.msgprint('Date name does not match — deletion cancelled.');
 							return;
 						}
 						api('delete_travel_date', { travel_date: dateName }).then((res) => {
 							frappe.show_alert({
-								message: `Group date ${dateName} dipadam (${res.deleted.offers} offers)`,
+								message: `Group date ${dateName} deleted (${res.deleted.offers} offers)`,
 								indicator: 'red',
 							});
 							frappe.set_route('travel-manager', 'trip', trip);
 						}).catch(() => { /* frappe already shows it */ });
 					},
-					__('🗑 Delete Date Group — tidak boleh dibatalkan'),
+					__('🗑 Delete Date Group — cannot be undone'),
 				);
 			});
 			// [BUANG Nov 2026] butang Link/Change Cruise Schedule + dialog
@@ -507,7 +507,7 @@
 					try {
 						await api('add_offer_to_date', { travel_date: dateName,
 							values: JSON.stringify({ offer_name: name, currency: cur }) });
-						frappe.show_alert({ message: 'Offer added — isi Price Matrix di dalam', indicator: 'green' });
+						frappe.show_alert({ message: 'Offer added — fill in the Price Matrix inside', indicator: 'green' });
 						load_travel_date(trip, dateName);
 					} catch (e) { /* frappe already shows it */ }
 				});
@@ -574,7 +574,7 @@
 					<tr class="tm-kv-sep"><td></td><td></td></tr>
 				<tr><td>Schedule</td><td>${esc(avail.schedule || '—')}</td></tr>
 				<tr><td>Ship</td><td>${esc(avail.ship || '—')}</td></tr>
-				<tr><td>Availability (sailing ini)</td><td>
+				<tr><td>Availability (this sailing)</td><td>
 					Sold <strong>${avail.sold ?? 0}</strong> ·
 					Available <strong>${avail.available ?? 0}</strong></td></tr>
 				</table>
@@ -609,7 +609,7 @@
 						{ fieldname: 'max_capacity', fieldtype: 'Int',
 							label: 'Max Capacity', default: info.max_capacity ?? null },
 						{ fieldname: 'gred', fieldtype: 'Rating',
-							label: 'Grade (gred)', default: info.gred ?? null },
+							label: 'Grade', default: info.gred ?? null },
 						{ fieldname: 'sec1', fieldtype: 'Section Break' },
 						{ fieldname: 'description', fieldtype: 'Small Text',
 							label: 'Description', default: info.description || '' },
@@ -618,13 +618,13 @@
 						{ fieldname: 'youtube_url', fieldtype: 'Data',
 							label: 'YouTube URL', default: info.youtube_url || '' },
 					],
-					primary_action_label: 'Simpan',
+					primary_action_label: 'Save',
 					primary_action: async (values) => {
 						const $btn = ed.get_primary_btn().prop('disabled', true);
 						try {
 							await tmg('save_room_category', { name: info.name, values });
 							frappe.show_alert({
-								message: 'Room category dikemaskini',
+								message: 'Room category updated',
 								indicator: 'green' });
 							ed.hide();
 							d.hide();

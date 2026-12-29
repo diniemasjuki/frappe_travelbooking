@@ -47,7 +47,7 @@
 		|| frappe.user.has_role('System Manager');
 
 	const ccxSummaryHtml = () => summaryStrip([
-		{ label: 'Permohonan',
+		{ label: 'Requests',
 			value: ccxTotal ? `${ccxRows.length} / ${ccxTotal}` : ccxRows.length },
 		{ label: 'Booking', value: ccxByType.Booking || 0 },
 		{ label: 'Addon', value: ccxByType.Addon || 0 },
@@ -58,14 +58,14 @@
 	const ccxRowHtml = (r) => `
 		<tr class="tm-ccx-row" data-req="${esc(r.name)}"
 			data-bk="${esc(r.booking || '')}"
-			title="${r.status === 'Requested' ? 'Klik → dialog keputusan' : 'Klik Booking No → Booking Info'}">
+			title="${r.status === 'Requested' ? 'Click → decision dialog' : 'Click Booking No → Booking Info'}">
 			<td>
 				<div class="font-weight-bold">${esc(r.name)}</div>
 				<div class="text-muted text-small">${esc(webFmtDate(r.requested_at))}</div>
 			</td>
 			<td>
 				<a href="javascript:void(0)" class="tm-ccx-bklink font-weight-bold"
-					title="Buka Booking Info (L3)">${esc(r.booking_number || r.booking || '—')}</a>
+					title="Open Booking Info (L3)">${esc(r.booking_number || r.booking || '—')}</a>
 			</td>
 			<td>${esc(r.customer || '—')}</td>
 			<td>${(r.request_type || 'Booking') === 'Addon'
@@ -85,7 +85,7 @@
 			<td class="text-nowrap">
 				${r.status === 'Requested' && ccxCanDecide()
 					? `<button type="button" class="btn btn-xs btn-primary tm-ccx-decide"
-						data-req="${esc(r.name)}">Keputusan</button>`
+						data-req="${esc(r.name)}">Decision</button>`
 					: `<div class="text-muted text-small">${esc(r.decided_by || '')}</div>
 					   <div class="text-muted text-small break-words">${esc(r.decision_reason || '')}</div>`}
 			</td>
@@ -118,27 +118,28 @@
 	const ccxDecideDialog = (r) => {
 		const isAddon = (r.request_type || 'Booking') === 'Addon';
 		const d = new frappe.ui.Dialog({
-			title: 'Keputusan Pembatalan — ' + r.name,
+			title: 'Cancellation Decision — ' + r.name,
 			size: 'small',
 		});
-		d.$body.find('.modal-body').html(`
+		// Frappe v17: isi terus d.$body (lihat komen di tm_sales_team.js).
+		d.$body.html(`
 			${infoGrid('tm-ccx-info', `
-				${field('Jenis', isAddon ? 'Addon — ' + esc(r.booking_addon || '')
+				${field('Type', isAddon ? 'Addon — ' + esc(r.booking_addon || '')
 					: 'Booking — ' + esc(r.booking_number || r.booking || ''))}
-				${isAddon ? field('Nilai order',
+				${isAddon ? field('Order Value',
 					`${esc(r.currency || '')} ${fmtNum(r.total_amount)} · ${esc(r.payment_status || '')}`)
 					: ''}
-				${field('Sebab customer',
+				${field('Customer Reason',
 					`<span class="break-words">${esc(r.reason || '—')}</span>`, 'col-12')}
 			`)}
 			${isAddon && (r.payment_status || 'Pending') !== 'Pending'
-				? `<div class="alert alert-warning my-2">Order ini sudah ada bayaran
-					(${esc(r.payment_status)}) — kelulusan MEMBATALKAN order dan
-					refund kekal diproses manual.</div>` : ''}
+				? `<div class="alert alert-warning my-2">This order already has a payment
+					(${esc(r.payment_status)}) — approval CANCELS the order and
+					any refund must still be processed manually.</div>` : ''}
 			<div class="form-group">
-				<label class="text-muted d-block">Sebab keputusan / nota</label>
+				<label class="text-muted d-block">Decision Reason / Notes</label>
 				<textarea id="tm-ccx-reason" class="form-control" rows="2"
-					placeholder="Pilihan — dicatat pada permohonan"></textarea>
+					placeholder="Optional — recorded on the request"></textarea>
 			</div>
 		`);
 		d.set_primary_action(__('Approve'), () => {
@@ -160,8 +161,8 @@
 			dlg && dlg.hide();
 			if (res?.success) {
 				frappe.show_alert({
-					message: `Permohonan ${name}: ${res.status}` +
-						(res.refund_needed ? ' — REFUND PERLU (manual)' : ''),
+					message: `Request ${name}: ${res.status}` +
+						(res.refund_needed ? ' — REFUND REQUIRED (manual)' : ''),
 					indicator: res.refund_needed ? 'orange' : 'green',
 				});
 			}
@@ -181,7 +182,7 @@
 		$body.find('#tm-ccx-tbody').html(
 			ccxRows.map(ccxRowHtml).join('')
 			|| `<tr><td colspan="9" class="text-muted text-center py-3">
-				Tiada permohonan ${esc(ccxType.toLowerCase())}.</td></tr>`);
+				No ${esc(ccxType.toLowerCase())} requests.</td></tr>`);
 	});
 
 	// Dipanggil shell handle_route() untuk kata kunci 'cancellation-requests'.
@@ -211,7 +212,7 @@
 							🎁 Addon <strong>(${ccxByType.Addon || 0})</strong></button></li>
 					</ul>
 					<select id="tm-ccx-status" class="form-control form-control-sm w-auto ml-auto"
-						aria-label="Penapis status">
+						aria-label="Status filter">
 						<option value="">All status</option>
 						${['Requested', 'Approved', 'Rejected', 'Withdrawn', 'Closed']
 							.map((s) => `<option value="${s}">${s}</option>`).join('')}
@@ -226,9 +227,9 @@
 						<table class="table table-sm table-hover mb-0">
 							<thead><tr>
 								<th>Request</th><th>Booking No</th><th>Customer</th>
-								<th>Jenis</th><th class="text-right">Nilai Addon</th>
-								<th>Sebab</th><th>Dimohon</th><th>Status</th>
-								<th>Keputusan</th>
+								<th>Type</th><th class="text-right">Addon Value</th>
+								<th>Reason</th><th>Requested</th><th>Status</th>
+								<th>Decision</th>
 							</tr></thead>
 							<tbody id="tm-ccx-tbody"></tbody>
 						</table>
@@ -245,5 +246,5 @@
 		$body.find('#tm-ccx-tbody').html(
 			ccxRows.map(ccxRowHtml).join('')
 			|| `<tr><td colspan="9" class="text-muted text-center py-3">
-				Tiada permohonan ${esc(ccxType.toLowerCase())}.</td></tr>`);
+				No ${esc(ccxType.toLowerCase())} requests.</td></tr>`);
 	}

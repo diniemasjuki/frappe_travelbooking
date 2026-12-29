@@ -719,8 +719,8 @@ const cur_sub_line = (a, cur, field) => {
 					<div class="tblk-section-title">🗂️ ${__('Booking Group')}
 						<span class="ml-auto d-flex flex-wrap align-items-center gap-2">
 							<button type="button" class="btn btn-default btn-sm mba-new-booking"
-								title="${__('Cipta booking baru bagi pihak pelanggan (wizard desk)')}">
-								+ ${__('Booking Baru')}
+								title="${__('Create new booking on behalf of the customer (desk wizard)')}">
+								+ ${__('New Booking')}
 							</button>
 						</span>
 					</div>

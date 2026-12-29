@@ -1,0 +1,357 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 1,
+ "allow_rename": 1,
+ "autoname": "SCM-.YYYY.-.#####",
+ "creation": "2026-12-27 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "recipient_section",
+  "sales_person",
+  "sales_group",
+  "commission_type",
+  "column_break_recipient",
+  "status",
+  "period",
+  "payout",
+  "sale_section",
+  "sales_order",
+  "booking",
+  "sales_invoice",
+  "company",
+  "currency",
+  "column_break_sale",
+  "paying_company",
+  "payout_currency",
+  "stacked_affiliate",
+  "sales_amount",
+  "rate_percent",
+  "commission_amount",
+  "hq_evaluation_section",
+  "fx_rate_to_hq",
+  "hq_currency",
+  "column_break_hq",
+  "sales_amount_hq",
+  "commission_amount_hq",
+  "invoices_section",
+  "sales_invoices",
+  "reversal_section",
+  "is_reversal",
+  "reverses",
+  "base_commission",
+  "clawback_ratio",
+  "notes_section",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "recipient_section",
+   "fieldtype": "Section Break",
+   "label": "Recipient"
+  },
+  {
+   "fieldname": "sales_person",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Sales Person",
+   "options": "Sales Person",
+   "reqd": 1
+  },
+  {
+   "description": "Snapshot group sales person SEMASA baris ini dicipta.",
+   "fieldname": "sales_group",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Sales Group",
+   "options": "Sales Group",
+   "read_only": 1
+  },
+  {
+   "fieldname": "commission_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Type",
+   "options": "Base\nTier Bonus\nHead of Sales Bonus\nClawback\nCost Charge\nAdvance Recovery\nAdjustment",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_recipient",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Provisional: order belum dibayar penuh. Approved: semua invois dibayar & meliputi order. In Payout / Paid: dikendalikan oleh Commission Payout (Fasa 2). Denied: order / booking dibatalkan atau atribusi dibuang.",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Status",
+   "options": "Provisional\nApproved\nIn Payout\nPaid\nDenied",
+   "read_only": 1
+  },
+  {
+   "description": "Bulan kelulusan (apabila status menjadi Approved) — asas pengiraan tier dan penyata payout bulanan.",
+   "fieldname": "period",
+   "fieldtype": "Data",
+   "label": "Period (YYYY-MM)",
+   "length": 7,
+   "read_only": 1
+  },
+  {
+   "description": "Commission Payout yang melanggan baris ini (status In Payout / Paid).",
+   "fieldname": "payout",
+   "fieldtype": "Link",
+   "label": "Payout",
+   "options": "Sales Commission Payout",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sale_section",
+   "fieldtype": "Section Break",
+   "label": "Sale"
+  },
+  {
+   "fieldname": "sales_order",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Sales Order",
+   "options": "Sales Order"
+  },
+  {
+   "fieldname": "booking",
+   "fieldtype": "Link",
+   "label": "Booking",
+   "options": "Booking"
+  },
+  {
+   "fieldname": "sales_invoice",
+   "fieldtype": "Link",
+   "label": "Sales Invoice (Primary)",
+   "options": "Sales Invoice",
+   "read_only": 1
+  },
+  {
+   "description": "Syarikat yang mengeluarkan Sales Order — menanggung beban kos komisen.",
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company (Revenue)",
+   "options": "Company",
+   "read_only": 1
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Order Currency",
+   "options": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_sale",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Syarikat berdaftar sales person — mengeluarkan tunai payout.",
+   "fieldname": "paying_company",
+   "fieldtype": "Link",
+   "label": "Paying Company (Registered)",
+   "options": "Company",
+   "read_only": 1
+  },
+  {
+   "fieldname": "payout_currency",
+   "fieldtype": "Link",
+   "label": "Payout Currency",
+   "options": "Currency",
+   "read_only": 1
+  },
+  {
+   "description": "Sales Partner (affiliate) yang dibawa Sales Order yang sama — komisen bertindih; dirujuk semasa payout.",
+   "fieldname": "stacked_affiliate",
+   "fieldtype": "Link",
+   "label": "Affiliate on Same Order",
+   "options": "Sales Partner",
+   "read_only": 1
+  },
+  {
+   "description": "Bahagian amount_eligible_for_commission Sales Order mengikut allocated_percentage.",
+   "fieldname": "sales_amount",
+   "fieldtype": "Currency",
+   "label": "Commission Base (order currency)",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rate_percent",
+   "fieldtype": "Float",
+   "label": "Rate (%)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "commission_amount",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Commission Amount",
+   "options": "currency",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "fieldname": "hq_evaluation_section",
+   "fieldtype": "Section Break",
+   "label": "HQ Currency Evaluation"
+  },
+  {
+   "description": "1 unit order currency = ? HQ currency. Anggaran semasa Provisional; ditetapkan semasa pada tutup bulan.",
+   "fieldname": "fx_rate_to_hq",
+   "fieldtype": "Float",
+   "label": "Rate to HQ Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "hq_currency",
+   "fieldtype": "Link",
+   "label": "HQ Currency",
+   "options": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_hq",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sales_amount_hq",
+   "fieldtype": "Currency",
+   "label": "Sales (HQ currency)",
+   "options": "hq_currency",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "fieldname": "commission_amount_hq",
+   "fieldtype": "Currency",
+   "label": "Commission (HQ currency)",
+   "options": "hq_currency",
+   "precision": 2,
+   "read_only": 1
+  },
+  {
+   "fieldname": "invoices_section",
+   "fieldtype": "Section Break",
+   "label": "Invoices"
+  },
+  {
+   "fieldname": "sales_invoices",
+   "fieldtype": "Table",
+   "label": "Sales Invoices",
+   "options": "Sales Commission Invoice"
+  },
+  {
+   "fieldname": "reversal_section",
+   "fieldtype": "Section Break",
+   "label": "Clawback / Reversal"
+  },
+  {
+   "fieldname": "is_reversal",
+   "fieldtype": "Check",
+   "label": "Is Reversal",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reverses",
+   "fieldtype": "Link",
+   "label": "Reverses Commission",
+   "options": "Sales Commission",
+   "read_only": 1
+  },
+  {
+   "description": "Bagi baris bonus (Tier Bonus): baris Base yang menjadi asasnya. Baris Base ditolak → bonus turut ditolak / clawback.",
+   "fieldname": "base_commission",
+   "fieldtype": "Link",
+   "label": "Base Commission",
+   "options": "Sales Commission",
+   "read_only": 1
+  },
+  {
+   "description": "Peratus clawback terhadap komisen asal (100 = penuh). Boleh diselaraskan sebelum tutup bulan untuk refund separa.",
+   "fieldname": "clawback_ratio",
+   "fieldtype": "Percent",
+   "label": "Clawback Ratio (%)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "notes_section",
+   "fieldtype": "Section Break",
+   "label": "Notes"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-27 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Sales Team",
+ "name": "Sales Commission",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Sales Manager"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Tour Manager"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Tour Operator"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

@@ -1,0 +1,169 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 1,
+ "allow_rename": 1,
+ "autoname": "field:group_name",
+ "creation": "2026-12-27 10:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "group_details",
+  "group_name",
+  "status",
+  "head_of_sales",
+  "column_break_group",
+  "sales_person_node",
+  "node_auto_created",
+  "evaluation_currency",
+  "base_rate_percent",
+  "head_bonus_percent",
+  "description",
+  "tiers_section",
+  "tiers"
+ ],
+ "fields": [
+  {
+   "fieldname": "group_details",
+   "fieldtype": "Section Break",
+   "label": "Group Details"
+  },
+  {
+   "description": "Nama neutral group (cth. Team Delta) — BUKAN nama Head of Sales, supaya sejarah group kekal apabila HoS bertukar.",
+   "fieldname": "group_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Group Name",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "default": "Active",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Status",
+   "options": "Active\nDisabled"
+  },
+  {
+   "description": "Sales Person yang mengetuai group. Menerima bonus bulanan % di bawah atas jumlah jualan keseluruhan group (bukan komisen ahli).",
+   "fieldname": "head_of_sales",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Head of Sales",
+   "options": "Sales Person"
+  },
+  {
+   "fieldname": "column_break_group",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Node GROUP dalam pokok Sales Person. Ahli = semua Sales Person (bukan group) di bawah node ini — keahlian diurus dengan cara standard ERPNext (ubah Parent pada Sales Person).",
+   "fieldname": "sales_person_node",
+   "fieldtype": "Link",
+   "label": "Sales Person Tree Node",
+   "options": "Sales Person"
+  },
+  {
+   "default": 0,
+   "description": "Node pokok Sales Person dicipta sekali dengan Sales Group ini (＋ Group Baharu). Hanya node sebegini ditukar namanya sekali apabila group dinamakan semula.",
+   "fieldname": "node_auto_created",
+   "fieldtype": "Check",
+   "label": "Tree Node Auto-Created",
+   "read_only": 1
+  },
+  {
+   "description": "Snapshot Sales Team Settings.evaluation_currency — rujukan pilihan Currency pada tier.",
+   "fieldname": "evaluation_currency",
+   "fieldtype": "Link",
+   "label": "Evaluation Currency",
+   "options": "Currency",
+   "read_only": 1
+  },
+  {
+   "description": "Kadar base komisen ahli group ini. Kosong = guna Default Base Rate dalam Sales Team Settings.",
+   "fieldname": "base_rate_percent",
+   "fieldtype": "Percent",
+   "label": "Base Rate (%)"
+  },
+  {
+   "default": "4",
+   "description": "Bonus bulanan HoS (% daripada jumlah jualan group).",
+   "fieldname": "head_bonus_percent",
+   "fieldtype": "Percent",
+   "label": "Head of Sales Bonus (%)"
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  },
+  {
+   "fieldname": "tiers_section",
+   "fieldtype": "Section Break",
+   "label": "Commission Tiers (by monthly group sales, HQ currency)"
+  },
+  {
+   "description": "Setiap baris: jualan group bulanan (HQ currency) MULA daripada Min Amount → kadar ahli Total. Baris dengan Min Amount terbesar yang ≤ jumlah jualan menang. Tier terakhir tidak berat atas (tiada siling).",
+   "fieldname": "tiers",
+   "fieldtype": "Table",
+   "label": "Tiers",
+   "options": "Sales Group Tier"
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "link_display_mode": "Search",
+ "links": [],
+ "modified": "2026-12-27 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Sales Team",
+ "name": "Sales Group",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "cancel": 0,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "submit": 0,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Tour Manager",
+   "write": 1
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Tour Operator"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

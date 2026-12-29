@@ -94,10 +94,10 @@
 		// checkbox pilih bulk (Dec 2026, corak senarai Trip) ──
 		const csRowHtml = (s) => `
 			<tr class="tm-cs-row pointer" data-name="${esc(s.name)}"
-				title="Buka detail schedule">
+				title="Open schedule detail">
 				<td class="text-center"><input type="checkbox" class="tm-cs-sel"
 					data-name="${esc(s.name)}" ${csSel.has(s.name) ? 'checked' : ''}
-					title="Pilih schedule utk bulk edit/padam"/></td>
+					title="Select schedule for bulk edit/delete"/></td>
 				<td>
 					<div class="font-weight-bold text-monospace">${esc(s.schedule_code || s.name)}</div>
 					<div class="text-muted text-small">${esc(s.trip_code || s.name)}</div>
@@ -116,9 +116,9 @@
 					<div class="text-muted text-small">${s.offers_count || 0} offer</div></td>
 				<td class="text-nowrap text-right">
 					${csCanWrite ? `<button type="button" class="btn btn-xs btn-default tm-cs-edit"
-						data-name="${esc(s.name)}" title="Sunting schedule">✏️</button>` : ''}
+						data-name="${esc(s.name)}" title="Edit schedule">✏️</button>` : ''}
 					${csCanDelete ? `<button type="button" class="btn btn-xs btn-danger tm-cs-del"
-						data-name="${esc(s.name)}" title="Padam schedule">🗑</button>` : ''}
+						data-name="${esc(s.name)}" title="Delete schedule">🗑</button>` : ''}
 				</td>
 			</tr>`;
 
@@ -209,7 +209,7 @@
 							disabled>✏️ Bulk Edit</button>` : ''}
 						${csCanDelete ? `<button type="button"
 							class="btn btn-default btn-xs" id="tm-cs-bulk-del" disabled
-							title="Padam schedule dipilih">🗑</button>` : ''}
+							title="Delete selected schedules">🗑</button>` : ''}
 					</div>` : '',
 				summary: () => {
 					const today = frappe.datetime.get_today();
@@ -217,14 +217,14 @@
 						{ label: 'Schedule', value: rows.length },
 						{ label: 'Active',
 							value: rows.filter((r) => r.status === 'Active').length, tone: C.green },
-						{ label: 'Sailing hadapan',
+						{ label: 'Upcoming Sailings',
 							value: rows.filter((r) => String(r.sail_end || '') >= today).length, tone: C.blue },
 					]);
 				},
 				headers: [
 					// EXT {raw} — HTML mentah (checkbox select-all header).
 					{ raw: `<input type="checkbox" id="tm-cs-selall"
-						title="Pilih semua schedule dipaparkan"/>` },
+						title="Select all displayed schedules"/>` },
 					'Schedule', 'Ship', 'Sailing', 'Dur.', 'Ports',
 					'Status', 'Cabins', 'Linked', '',
 				],
@@ -289,7 +289,7 @@
 			} catch (e) { /* frappe already shows it */ }
 			const s = detail?.schedule;
 			if (!s) {
-				frappe.show_alert({ message: `Schedule ${name} tidak dijumpai`,
+				frappe.show_alert({ message: `Schedule ${name} not found`,
 					indicator: 'red' });
 				frappe.set_route('travel-manager', 'cruise-schedule');
 				return;
@@ -315,11 +315,11 @@
 					<div class="d-flex align-items-center gap-2">
 						<button type="button" class="btn btn-default btn-sm" id="tm-cs-prev"
 							${prev ? '' : 'disabled'}
-							title="${prev ? esc(prev.schedule_code || prev.name) : 'Schedule pertama'}">‹ Prev</button>
+							title="${prev ? esc(prev.schedule_code || prev.name) : 'First schedule'}">‹ Prev</button>
 						<span class="text-muted text-nowrap text-small">Schedule ${idx + 1} / ${list.length}</span>
 						<button type="button" class="btn btn-default btn-sm" id="tm-cs-next"
 							${next ? '' : 'disabled'}
-							title="${next ? esc(next.schedule_code || next.name) : 'Schedule terakhir'}">Next ›</button>
+							title="${next ? esc(next.schedule_code || next.name) : 'Last schedule'}">Next ›</button>
 					</div>
 					<div class="d-flex flex-wrap gap-2 flex-fill min-w-0 justify-content-md-end">
 						${csCanWrite ? `
@@ -383,7 +383,7 @@
 				${tmTable(['Travel Date', 'Trip', 'Departure → Return', 'Status'],
 					dates.map((d) => `
 						<tr class="tm-cs-td pointer" data-trip="${esc(d.trip)}" data-td="${esc(d.name)}"
-							title="Buka halaman travel date">
+							title="Open travel date page">
 							<td class="font-weight-bold">${esc(d.name)}</td>
 							<td>${esc(d.trip || '—')}</td>
 							<td class="text-nowrap">${esc(webFmtDate(d.departure_date))} → ${esc(webFmtDate(d.return_date))}</td>
@@ -401,7 +401,7 @@
 					offers.map((o) => `
 						<tr class="tm-cs-offer pointer" data-trip="${esc(o.trip)}"
 							data-td="${esc(o.travel_date)}" data-offer="${esc(o.name)}"
-							title="Buka halaman offer">
+							title="Open offer page">
 							<td class="font-weight-bold">${esc(o.offer_name || o.name)}</td>
 							<td>${esc(o.travel_date || '—')}</td>
 							<td>${esc(o.trip || '—')}</td>
@@ -452,7 +452,7 @@
 					{ fieldname: 'ship_code', fieldtype: 'Select', label: 'Ship Code',
 						reqd: 1, options: 'AC01\nHV01',
 						default: existing?.ship_code || 'AC01',
-						description: 'Kod kapal — asas siri nama rekod (.ship_code.YY.#).' },
+						description: 'Ship code — basis of the record name series (.ship_code.YY.#).' },
 					{ fieldname: 'ship_name', fieldtype: 'Data', label: 'Ship Name',
 						default: existing?.ship_name || 'Aroya' },
 					{ fieldname: 'cruise_line_company', fieldtype: 'Link',
@@ -469,10 +469,10 @@
 						reqd: 1, default: existing?.sail_end },
 					{ fieldname: 'total_days', fieldtype: 'Int', label: 'Days',
 						default: existing?.total_days,
-						description: 'Kosong = dikira automatik daripada tarikh pelayaran.' },
+						description: 'Leave blank to auto-calculate from sailing dates.' },
 					{ fieldname: 'total_nights', fieldtype: 'Int', label: 'Nights',
 						default: existing?.total_nights,
-						description: 'Kosong = dikira automatik daripada tarikh pelayaran.' },
+						description: 'Leave blank to auto-calculate from sailing dates.' },
 					{ fieldname: 'port_start', fieldtype: 'Link', label: 'Start Port',
 						options: 'Trip Destination Point', reqd: 1,
 						default: existing?.port_start },
@@ -482,7 +482,7 @@
 					{ fieldname: 'status', fieldtype: 'Select', label: 'Status',
 						options: CS_STATUSES.join('\n'),
 						default: existing?.status || 'Pending Review',
-						description: 'Status boleh-jual (Active/Running/Sailing/Full/Closed) hanya semak offer aktif semasa MENUKAR status — edit maklumat lain bebas walaupun belum ada offer.' },
+						description: 'Sellable statuses (Active/Running/Sailing/Full/Closed) only verify active offers when CHANGING the status — other info can be edited freely even without offers.' },
 					{ fieldname: 'trip_code', fieldtype: 'Data',
 						label: 'Trip Code (by cruise company)',
 						default: existing?.trip_code },
@@ -492,13 +492,13 @@
 					{ fieldname: 'currency', fieldtype: 'Link', label: 'Currency',
 						options: 'Currency', default: existing?.currency || 'MYR' },
 				],
-				primary_action_label: isEdit ? '💾 Simpan' : '🚢 Cipta Schedule',
+				primary_action_label: isEdit ? '💾 Save' : '🚢 Create Schedule',
 				primary_action: (values) => {
 					// Pantas gagal: tarikh hujung mesti selepas mula (server
 					// juga mengesahkan — ini elak satu pusingan).
 					if (values.sail_start && values.sail_end
 							&& values.sail_end < values.sail_start) {
-						frappe.msgprint('Sailing End mesti sama atau selepas Sailing Start.');
+						frappe.msgprint('Sailing End must be the same as or after Sailing Start.');
 						return;
 					}
 					const $btn = d.get_primary_btn().prop('disabled', true);
@@ -507,7 +507,7 @@
 					}).then((res) => {
 						d.hide();
 						frappe.show_alert({
-							message: `Schedule ${res.name} ${isEdit ? 'disimpan' : 'dicipta'}`,
+							message: `Schedule ${res.name} ${isEdit ? 'saved' : 'created'}`,
 							indicator: 'green',
 						});
 						if (onDone) onDone(res);
@@ -541,15 +541,15 @@
 			];
 			const d = new frappe.ui.Dialog({
 				title: `💰 Cabin Rates — ${code}`,
-				primary_action_label: '💾 Simpan Rates',
+				primary_action_label: '💾 Save Rates',
 				primary_action: () => {
 					// Baris tanpa Class tidak bermakna (server buang senyap) —
 					// halang di sini dengan mesej jelas supaya tiada kadar
 					// hilang tanpa sedar.
 					const emptyClass = rates.filter((r) => !r.pricing_for_class).length;
 					if (emptyClass) {
-						frappe.msgprint(`${emptyClass} baris kadar belum ada <strong>Class</strong> —
-							isi kelas kabin (atau buang baris berkenaan) sebelum simpan.`);
+						frappe.msgprint(`${emptyClass} rate row(s) have no <strong>Class</strong> —
+							enter the cabin class (or remove the row) before saving.`);
 						return;
 					}
 					const clean = rates.filter((r) => r.pricing_for_class).map((r) => ({
@@ -564,7 +564,7 @@
 						values: JSON.stringify({ name: scheduleName, cabin_rates: clean }),
 					}).then(() => {
 						d.hide();
-						frappe.show_alert({ message: 'Cabin rates disimpan',
+						frappe.show_alert({ message: 'Cabin rates saved',
 							indicator: 'green' });
 						if (onDone) onDone();
 					}).catch(() => { /* frappe already shows it */ })
@@ -579,9 +579,9 @@
 			// TIDAK dipakai (max-height modal-body memotong senarai walaupun
 			// ada ruang skrin bawah modal) — dialog biar tumbuh ikut kandungan.
 			d.$body.html(`
-				<p class="text-muted small mb-2">Kadar &amp; allotment kabin bagi sailing ini.
-					Kelas = <strong>Trip Price Category</strong>. Occupancy &amp; availability
-					dikira semula automatik selepas simpan.</p>
+				<p class="text-muted small mb-2">Cabin rates &amp; allotment for this sailing.
+					Class = <strong>Trip Price Category</strong>. Occupancy &amp; availability
+					are recalculated automatically after saving.</p>
 				<div class="tm-csr-wrap">
 					<table class="table table-sm mb-0">
 						<thead><tr>
@@ -636,9 +636,9 @@
 							class="form-control form-control-sm tm-csr-num"
 							data-i="${i}" data-f="cabin_allotment" value="${r.cabin_allotment ?? ''}"></td>
 						<td><button type="button" class="btn btn-xs btn-danger tm-csr-del"
-							data-i="${i}" title="Buang baris">✕</button></td>
+							data-i="${i}" title="Remove row">✕</button></td>
 					</tr>`).join('')
-					: '<tr><td colspan="9" class="text-muted small py-2">Tiada baris — klik "+ Add Cabin Rate".</td></tr>');
+					: '<tr><td colspan="9" class="text-muted small py-2">No rows — click "+ Add Cabin Rate".</td></tr>');
 				$rows.find('tr[data-i]').each(function () {
 					const i = parseInt($(this).attr('data-i'), 10);
 					const ctrl = makeLink($(this).find('.tm-csr-class'), {
@@ -679,15 +679,15 @@
 		// rooming) — mesej rujukan dipaparkan frappe.
 		function cs_delete_dialog(schedule, code, onDone) {
 			frappe.confirm(
-				`Padam schedule <strong>${esc(code)}</strong>
+				`Delete schedule <strong>${esc(code)}</strong>
 					<span class="text-monospace text-small">(${esc(schedule)})</span>
-					selama-lamanya berserta kadar kabinnya?<br>
-					<small class="text-muted">Pemadaman DISEKAT bila schedule
-					masih dipautkan travel date / offer / reservasi aktif —
-					mesej sistem akan menyenaraikannya.</small>`,
+					permanently, including its cabin rates?<br>
+					<small class="text-muted">Deletion is BLOCKED while the schedule
+					is still linked to travel dates / offers / active reservations —
+					the system message will list them.</small>`,
 				() => {
 					csa('delete_cruise_schedule', { schedule }).then(() => {
-						frappe.show_alert({ message: `Schedule ${schedule} dipadam`,
+						frappe.show_alert({ message: `Schedule ${schedule} deleted`,
 							indicator: 'red' });
 						if (onDone) onDone();
 					}).catch(() => { /* frappe already shows it */ });
@@ -729,8 +729,8 @@
 			});
 			d.$body.html(`
 				<div class="tm-cs-bulk">
-					<div class="text-muted text-small mb-1">Pilih medan untuk dikemas
-						kini pada semua schedule dipilih:</div>
+					<div class="text-muted text-small mb-1">Select the field to update
+						on all selected schedules:</div>
 					<select class="form-control tm-cs-bulk-field">
 						<option value="">— Select Field —</option>
 						${CS_BULK_FIELDS.map((f) =>
@@ -742,11 +742,11 @@
 							class="btn btn-primary btn-sm tm-cs-bulk-apply" disabled>
 							Apply to All</button>
 					</div>
-					<div class="text-muted text-small mt-2">Status boleh-jual
-						(Active/Running/Sailing/Full/Closed) mesti terkait ≥1
-						offer aktif — disemak per rekod di server. Tarikh
-						pelayaran &amp; ship code diubah melalui dialog ✏️ per
-						baris. Nilai kosong ditolak.</div>
+						<div class="text-muted text-small mt-2">Sellable statuses
+							(Active/Running/Sailing/Full/Closed) must be linked to ≥1
+							active offer — verified per record on the server. Sailing
+							dates &amp; ship code are changed via the per-row ✏️
+							dialog. Empty values are rejected.</div>
 				</div>`);
 			let fg = null;
 			const $val = d.$body.find('.tm-cs-bulk-value');
@@ -824,12 +824,12 @@
 		function cs_bulk_delete_dialog() {
 			const names = [...csSel];
 			frappe.confirm(
-				`Padam <strong>${names.length}</strong> schedule terpilih
-					beserta kadar kabinnya? Tindakan ini
-					<b>tidak boleh dibatalkan</b>.<br>
-					<small class="text-muted">Schedule yang masih dipaut travel
-					date / offer / reservasi aktif / rooming akan dilangkau
-					(skipped) dan dilaporkan.</small>`,
+				`Delete <strong>${names.length}</strong> selected schedule(s)
+					along with their cabin rates? This action
+					<b>cannot be undone</b>.<br>
+					<small class="text-muted">Schedules still linked to travel
+					dates / offers / active reservations / rooming will be skipped
+					and reported.</small>`,
 				() => {
 					csa('bulk_delete_schedules', { schedules: names }).then((out) => {
 						const deleted = out?.deleted || [];

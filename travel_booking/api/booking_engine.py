@@ -482,12 +482,21 @@ def _confirm_booking_impl(travel_date: str, selections: str, billing: str,
                 title="Terms Version Outdated",
             )
 
-    if payment_method == "Manual Transfer" and not bank_transfer_ref:
+    if payment_method == "Manual Transfer" and receipt and not bank_transfer_ref:
         # Nombor rujukan transaksi DARI BANK CUSTOMER SENDIRI (bukan rujukan
         # booking kami) — perlu untuk admin padankan bayaran ni dengan
-        # penyata bank semasa verify manual. Wajib diisi di frontend
-        # (booking.html/js), tapi disahkan semula di sini supaya panggilan
-        # terus ke API (skip frontend) tak boleh langkau keperluan ni.
+        # penyata bank semasa verify manual. Wajib BILA resit disertakan
+        # sekali semasa booking (wizard Desk / panggilan API terus) — laluan
+        # tu terus cipta Payment Entry DRAFT atas ref ni (blok "Manual
+        # Transfer and receipt" di bawah), jadi disahkan semula di sini
+        # supaya panggilan terus ke API (skip frontend) tak boleh langkau
+        # keperluan ni.
+        # ITEM 5: wizard portal /booknow kini hantar Manual Transfer TANPA
+        # resit — customer belum bayar lagi pada Step 4; ref + resit
+        # dikumpul & diwajibkan di halaman /manual-payment
+        # (submit_wizard_manual_payment). Gate tanpa syarat `receipt` di
+        # sini pernah menyekat aliran itu sepenuhnya (throw sebelum
+        # cawangan token /manual-payment di bawah sempat dicapai).
         frappe.throw("Please enter your bank transfer reference number.")
 
     # PENTING: gate OTP ni MESTI konsisten dengan send_otp()'s logic
@@ -1550,7 +1559,11 @@ def _confirm_booking_impl(travel_date: str, selections: str, billing: str,
     if manual_payment_token:
         addon_so_name = None
         if addon_order_name and frappe.db.exists("DocType", "Booking Addon"):
-            addon_so_name = frappe.db.get_value("Booking Addon", addon_order_name, "sales_order")
+            # [v76] Booking Addon.sales_order dibuang — SO addon dibaca
+            # melalui reverse link Sales Order.custom_booking_addon.
+            addon_so_name = frappe.db.get_value(
+                "Sales Order", {"custom_booking_addon": addon_order_name}, "name",
+                order_by="creation desc")
         frappe.cache().set_value(
             "manual_pay_token_" + booking.booking_number,
             {

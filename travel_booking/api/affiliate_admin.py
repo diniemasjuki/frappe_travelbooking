@@ -1,38 +1,46 @@
 # travel_booking/api/affiliate_admin.py
 #
-# API DIREKTORI AFFILIATE (Travel Manager > Sales > Affiliates) — STAF
-# SAHAJA. BACAAN SAHAJA.
+# API DIREKTORI + URUS AFFILIATE (Travel Manager > Sales > Affiliates)
+# — STAF SAHAJA.
 #
 # [Dec 2026] Direktori SEMUA affiliate (Sales Partner + profil Affiliate
-# Profile) untuk admin Travel Manager. Feature affiliate KEMAS KINI
-# diuruskan oleh app 'affiliate' (doctypes Affiliate Profile / Commission
-# / Payout / Settings) — app ini MEMBACA sahaja untuk paparan direktori;
-# suntingan mengalir ke borang doctype standard (deep-link) sehingga
-# migrasi pemilikan ke travel_booking diluluskan (lihat cadangan migrasi).
+# Profile) untuk admin Travel Manager. Doctype feature affiliate
+# (Affiliate Profile / Commission / Payout / Settings) KINI dimiliki
+# modul 'Affiliate' dalam app ini (migrasi v79) — paparan direktori
+# kekal feature-detect app lama 'affiliate' untuk tapak legacy.
 #
 # DOKTRIN:
 #   • Bacaan = 4 role desk (TRIP_COMMAND_CENTER_ROLES) — data jualan
 #     (Sales Partner / komisen) dibaca Accounts User juga.
+#   • Tulis = TRIP_COMMAND_CENTER_WRITE_ROLES (System Manager / Tour
+#     Manager) — cipta affiliate & tanda payout paid dalam halaman;
+#     status komisen kekal auto-sync doc_events SO/SI/PE (tiada suntingan
+#     manual dari halaman).
 #   • Feature-detect app 'affiliate' (corak addon_manager membaca
 #     Affiliate Settings): bila app tiada, direktori tetap berfungsi
 #     atas Sales Partner sahaja (kolom profil kosong).
 #   • Agregat komisen SEKALI panggilan (GROUP BY) — bukan N+1.
-#   • TIADA tulis — integrasi penuh menyusul selepas migrasi.
 
 import frappe
 from frappe import _
-from frappe.utils import cint
+from frappe.utils import cint, flt, validate_email_address
 
 from travel_booking.api.trip_command_center import (
 	TRIP_COMMAND_CENTER_ROLES,
+	TRIP_COMMAND_CENTER_WRITE_ROLES,
 	_check_command_center_roles,
 )
 
 COMMISSION_STATUSES = ("Pending", "Invoiced", "Approved", "Paid", "Denied")
+PAYOUT_STATUSES = ("Pending", "Processing", "Paid")
 
 
 def _require_read():
 	_check_command_center_roles(TRIP_COMMAND_CENTER_ROLES, "Affiliate Directory")
+
+
+def _require_write():
+	_check_command_center_roles(TRIP_COMMAND_CENTER_WRITE_ROLES, "Affiliate change")
 
 
 def _affiliate_app_installed() -> bool:
@@ -123,30 +131,90 @@ def get_affiliates(search: str = "", status: str = "", limit: int = 500) -> dict
 		params,
 		as_dict=True,
 	)
+	for row in rows:
+		row["is_profile_only"] = 0
+
+	# Profil Affiliate TANPA Sales Partner (Pending Verification — ciptaan
+	# admin belum diverifikasi / belum tamat wizard) — mesti tetap muncul
+	# dalam direktori supaya admin boleh verify dari halaman ini. Kolum
+	# Sales Partner = NULL; `name` membawa NAMA PROFIL (AFF-…) — dialog
+	# detail menerima sama ada nama SP atau nama profil.
+	orphan_total = 0
+	if has_app:
+		o_conds = ["ap.sales_partner IS NULL"]
+		o_params: dict = {}
+		if (search or "").strip():
+			o_params["search"] = "%{}%".format(search.strip())
+			o_conds.append("""(ap.name LIKE %(search)s
+				OR IFNULL(ap.full_name, '') LIKE %(search)s
+				OR IFNULL(ap.email_id, '') LIKE %(search)s
+				OR IFNULL(ap.referral_code, '') LIKE %(search)s)""")
+		if (status or "").strip():
+			o_params["status"] = status.strip()
+			o_conds.append("ap.status = %(status)s")
+		o_where = "WHERE " + " AND ".join(o_conds)
+		rows.extend(frappe.db.sql(
+			"""
+			SELECT
+				ap.name,
+				NULL AS partner_name,
+				ap.referral_code,
+				ap.commission_rate,
+				NULL AS partner_type,
+				NULL AS territory,
+				ap.name AS profile,
+				ap.status AS profile_status,
+				ap.email_id,
+				ap.phone,
+				ap.user,
+				ap.default_currency,
+				ap.payout_mode,
+				ap.total_sales,
+				ap.total_commission,
+				ap.available_balance,
+				ap.modified,
+				1 AS is_profile_only
+			FROM `tabAffiliate Profile` ap
+			{o_where}
+			ORDER BY ap.modified DESC
+			""".format(o_where=o_where),
+			o_params,
+			as_dict=True,
+		))
+		orphan_total = frappe.db.sql(
+			"SELECT COUNT(*) AS c FROM `tabAffiliate Profile` ap {o_where}".format(o_where=o_where),
+			o_params,
+			as_dict=True,
+		)[0].c
 
 	# Agregat komisen (app affiliate sahaja) SEKALI panggilan per
-	# affiliate — pending/approved/paid + jumlah seumur hidup.
+	# AFFILIATE PROFILE — pending/approved/paid + jumlah seumur hidup.
+	# Commission.affiliate → nama profil (AFF-…), jadi petakan setiap
+	# baris ke nama profil (row.profile; SP baris menyambung via
+	# ap.sales_partner, baris profil sahaja membawa nama sendiri).
 	comm_by_affiliate: dict = {}
 	if has_app and rows:
-		for r in frappe.db.sql(
-			"""
-			SELECT affiliate,
-			       COUNT(*) AS total_count,
-			       SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END) AS pending_count,
-			       SUM(CASE WHEN status IN ('Approved','Invoiced') THEN 1 ELSE 0 END) AS approved_count,
-			       SUM(CASE WHEN status = 'Paid' THEN 1 ELSE 0 END) AS paid_count,
-			       SUM(CASE WHEN is_reversal = 1 THEN commission_amount ELSE 0 END) AS reversal_amount,
-			       SUM(CASE WHEN is_reversal = 0 THEN commission_amount ELSE 0 END) AS lifetime_amount
-			FROM `tabAffiliate Commission`
-			WHERE affiliate IN %(affiliates)s
-			GROUP BY affiliate
-			""",
-			{"affiliates": [r.name for r in rows]},
-			as_dict=True,
-		):
-			comm_by_affiliate[r.affiliate] = r
+		profile_names = [r.profile for r in rows if r.profile]
+		if profile_names:
+			for r in frappe.db.sql(
+				"""
+				SELECT affiliate,
+				       COUNT(*) AS total_count,
+				       SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END) AS pending_count,
+				       SUM(CASE WHEN status IN ('Approved','Invoiced') THEN 1 ELSE 0 END) AS approved_count,
+				       SUM(CASE WHEN status = 'Paid' THEN 1 ELSE 0 END) AS paid_count,
+				       SUM(CASE WHEN is_reversal = 1 THEN commission_amount ELSE 0 END) AS reversal_amount,
+				       SUM(CASE WHEN is_reversal = 0 THEN commission_amount ELSE 0 END) AS lifetime_amount
+				FROM `tabAffiliate Commission`
+				WHERE affiliate IN %(affiliates)s
+				GROUP BY affiliate
+				""",
+				{"affiliates": profile_names},
+				as_dict=True,
+			):
+				comm_by_affiliate[r.affiliate] = r
 	for row in rows:
-		c = comm_by_affiliate.get(row.name)
+		c = comm_by_affiliate.get(row.profile) if row.profile else None
 		row["commission_total_count"] = c.total_count if c else 0
 		row["commission_pending_count"] = c.pending_count if c else 0
 		row["commission_approved_count"] = c.approved_count if c else 0
@@ -154,11 +222,17 @@ def get_affiliates(search: str = "", status: str = "", limit: int = 500) -> dict
 		row["commission_lifetime_amount"] = c.lifetime_amount if c else 0
 		row["commission_reversal_amount"] = c.reversal_amount if c else 0
 
-	total = frappe.db.sql(
-		"SELECT COUNT(*) AS c FROM `tabSales Partner` sp {where}".format(where=where),
-		params,
-		as_dict=True,
-	)[0].c
+	total = (
+		# COUNT mesti sertai join profil juga — kondisi carian merujuk
+		# kolum ap (email) walaupun pada asas Sales Partner.
+		frappe.db.sql(
+			"SELECT COUNT(*) AS c FROM `tabSales Partner` sp {ap_join} {where}".format(
+				ap_join=ap_join, where=where),
+			params,
+			as_dict=True,
+		)[0].c
+		+ orphan_total
+	)
 	by_status: dict = {}
 	if has_app:
 		for r in frappe.db.sql(
@@ -185,30 +259,44 @@ def get_affiliates(search: str = "", status: str = "", limit: int = 500) -> dict
 def affiliate_info(partner: str) -> dict:
 	"""Maklumat PENUH satu affiliate untuk dialog detail halaman
 	Affiliates: profil, komisen terkini (10) + payout terkini (5).
-	BACAAN sahaja."""
-	_require_read()
-	if not frappe.db.exists("Sales Partner", partner):
-		frappe.throw(_("Sales Partner {0} not found.").format(partner))
 
-	sp = frappe.db.get_value(
-		"Sales Partner", partner,
-		["name", "partner_name", "referral_code", "commission_rate",
-		 "partner_type", "territory", "partner_website"],
-		as_dict=True,
-	)
+	`partner` menerima NAMA SALES PARTNER atau — untuk baris profil
+	yatim (Pending Verification, tiada SP) — NAMA AFFILIATE PROFILE
+	direct (kolum partner kosong). BACAAN sahaja."""
+	_require_read()
+	sp = None
 	profile = None
 	commissions = []
 	payouts = []
-	if _affiliate_app_installed():
+	if frappe.db.exists("Sales Partner", partner):
+		sp = frappe.db.get_value(
+			"Sales Partner", partner,
+			["name", "partner_name", "referral_code", "commission_rate",
+			 "partner_type", "territory", "partner_website"],
+			as_dict=True,
+		)
+		if _affiliate_app_installed():
+			profile = frappe.db.get_value(
+				"Affiliate Profile", {"sales_partner": partner},
+				["name", "status", "user", "email_id", "phone", "full_name",
+				 "referral_code", "commission_rate", "commission_base",
+				 "default_currency", "payout_mode", "total_sales",
+				 "total_commission", "available_balance"],
+				as_dict=True,
+			)
+	elif _affiliate_app_installed() and frappe.db.exists("Affiliate Profile", partner):
 		profile = frappe.db.get_value(
-			"Affiliate Profile", {"sales_partner": partner},
+			"Affiliate Profile", partner,
 			["name", "status", "user", "email_id", "phone", "full_name",
 			 "referral_code", "commission_rate", "commission_base",
 			 "default_currency", "payout_mode", "total_sales",
 			 "total_commission", "available_balance"],
 			as_dict=True,
 		)
-		if profile:
+	else:
+		frappe.throw(_("Sales Partner {0} not found.").format(partner))
+
+	if profile:
 			commissions = frappe.get_all(
 				"Affiliate Commission",
 				filters={"affiliate": profile.name},
@@ -232,26 +320,29 @@ def affiliate_info(partner: str) -> dict:
 	# manage_trip_booking). `total_amount` Booking ialah @property (tiada
 	# kolum DB) — guna snapshot stored `pre_discount_total` (alias
 	# total_amount, kontrak tm_affiliate.js). `currency` tiada pada
-	# tabBooking — ambil dari SO pertama registri booking.
-	bookings = frappe.db.sql(
-		"""
-		SELECT b.name, b.booking_number, b.status, b.payment_status,
-		       b.pre_discount_total AS total_amount,
-		       (SELECT so.currency
-		        FROM `tabBooking Sales Order` bso
-		        JOIN `tabSales Order` so
-		            ON so.name = bso.sales_order AND so.docstatus = 1
-		        WHERE bso.parent = b.name AND bso.parenttype = 'Booking'
-		        LIMIT 1) AS currency,
-		       b.creation
-		FROM `tabBooking` b
-		WHERE b.affiliate = %(partner)s
-		ORDER BY b.creation DESC
-		LIMIT 10
-		""",
-		{"partner": partner},
-		as_dict=True,
-	)
+	# tabBooking — ambil dari SO pertama registri booking. Profil yatim
+	# (tiada SP) tiada attribution — kosongkan.
+	bookings = []
+	if sp:
+		bookings = frappe.db.sql(
+			"""
+			SELECT b.name, b.booking_number, b.status, b.payment_status,
+			       b.pre_discount_total AS total_amount,
+			       (SELECT so.currency
+			        FROM `tabBooking Sales Order` bso
+			        JOIN `tabSales Order` so
+			            ON so.name = bso.sales_order AND so.docstatus = 1
+			        WHERE bso.parent = b.name AND bso.parenttype = 'Booking'
+			        LIMIT 1) AS currency,
+			       b.creation
+			FROM `tabBooking` b
+			WHERE b.affiliate = %(partner)s
+			ORDER BY b.creation DESC
+			LIMIT 10
+			""",
+			{"partner": sp.name},
+			as_dict=True,
+		)
 
 	return {
 		"partner": sp,
@@ -261,3 +352,306 @@ def affiliate_info(partner: str) -> dict:
 		"bookings": bookings,
 		"affiliate_app": _affiliate_app_installed(),
 	}
+
+
+# ══════════════════════════════════════════════
+# DIREKTORI KOMISEN — senarai Affiliate Commission
+# ══════════════════════════════════════════════
+
+def _commission_filters(search: str, status: str, affiliate: str,
+                        currency: str) -> tuple[str, dict]:
+	"""WHERE bersama untuk list_commissions / COUNT — carian merentas
+	ID komisen, profil (nama/email), Sales Partner, Booking dan SO."""
+	conds = []
+	params: dict = {}
+	if (search or "").strip():
+		params["search"] = "%{}%".format(search.strip())
+		conds.append("""(c.name LIKE %(search)s
+			OR IFNULL(ap.full_name, '') LIKE %(search)s
+			OR IFNULL(ap.email_id, '') LIKE %(search)s
+			OR IFNULL(sp.partner_name, '') LIKE %(search)s
+			OR IFNULL(c.booking, '') LIKE %(search)s
+			OR IFNULL(c.sales_order, '') LIKE %(search)s)""")
+	if (status or "").strip():
+		params["status"] = status.strip()
+		conds.append("c.status = %(status)s")
+	if (affiliate or "").strip():
+		params["affiliate"] = affiliate.strip()
+		conds.append("c.affiliate = %(affiliate)s")
+	if (currency or "").strip():
+		params["currency"] = currency.strip()
+		conds.append("c.currency = %(currency)s")
+	where = ("WHERE " + " AND ".join(conds)) if conds else ""
+	return where, params
+
+
+_COMMISSION_FROM = """
+FROM `tabAffiliate Commission` c
+LEFT JOIN `tabAffiliate Profile` ap ON ap.name = c.affiliate
+LEFT JOIN `tabSales Partner` sp ON sp.name = ap.sales_partner
+"""
+
+
+@frappe.whitelist()
+def list_commissions(search: str = "", status: str = "", affiliate: str = "",
+                     currency: str = "", limit: int = 500) -> dict:
+	"""Senarai SEMUA Affiliate Commission — halaman Affiliate Commissions
+	(Travel Manager, Dec 2026): datatable (carian SERVER-SIDE; filter
+	status/currency/affiliate; sort/pagination client-side tmDataTable).
+
+	Status kekal auto-sync doc_events SO/SI/PE (commission_sync) —
+	endpoint ini BACAAN sahaja; halaman membawa deep-link borang Desk
+	dan tindakan Regenerate Payout (payout_batch, System Manager)."""
+	_require_read()
+	limit = max(1, min(cint(limit) or 500, 1000))
+
+	where, params = _commission_filters(search, status, affiliate, currency)
+	params["limit"] = limit
+
+	rows = frappe.db.sql(
+		"""
+		SELECT
+			c.name,
+			c.affiliate,
+			ap.full_name AS affiliate_name,
+			ap.email_id,
+			ap.sales_partner,
+			sp.partner_name,
+			c.sales_order,
+			c.booking,
+			c.currency,
+			c.commission_amount,
+			c.commission_rate,
+			c.commission_base,
+			c.status,
+			c.is_reversal,
+			c.reverses,
+			c.creation,
+			c.modified
+		{_from}
+		{where}
+		ORDER BY c.creation DESC
+		LIMIT %(limit)s
+		""".format(_from=_COMMISSION_FROM, where=where),
+		params,
+		as_dict=True,
+	)
+
+	total = frappe.db.sql(
+		"SELECT COUNT(*) AS c {_from} {where}".format(_from=_COMMISSION_FROM, where=where),
+		params,
+		as_dict=True,
+	)[0].c
+	by_status = {
+		r.status: r.c
+		for r in frappe.db.sql(
+			"SELECT status, COUNT(*) AS c FROM `tabAffiliate Commission` "
+			"GROUP BY status",
+			as_dict=True,
+		)
+	}
+
+	return {
+		"rows": rows,
+		"total": total,
+		"truncated": total > len(rows),
+		"by_status": {s: by_status.get(s, 0) for s in COMMISSION_STATUSES},
+	}
+
+
+# ══════════════════════════════════════════════
+# DIREKTORI PAYOUT — senarai Affiliate Payout
+# ══════════════════════════════════════════════
+
+def _payout_filters(search: str, status: str, affiliate: str,
+                    currency: str) -> tuple[str, dict]:
+	"""WHERE bersama untuk list_payouts / COUNT — carian merentas
+	ID/bill_no, profil (nama/email) dan Sales Partner."""
+	conds = []
+	params: dict = {}
+	if (search or "").strip():
+		params["search"] = "%{}%".format(search.strip())
+		conds.append("""(p.name LIKE %(search)s
+			OR IFNULL(p.bill_no, '') LIKE %(search)s
+			OR IFNULL(ap.full_name, '') LIKE %(search)s
+			OR IFNULL(ap.email_id, '') LIKE %(search)s
+			OR IFNULL(sp.partner_name, '') LIKE %(search)s)""")
+	if (status or "").strip():
+		params["status"] = status.strip()
+		conds.append("p.status = %(status)s")
+	if (affiliate or "").strip():
+		params["affiliate"] = affiliate.strip()
+		conds.append("p.affiliate = %(affiliate)s")
+	if (currency or "").strip():
+		params["currency"] = currency.strip()
+		conds.append("p.currency = %(currency)s")
+	where = ("WHERE " + " AND ".join(conds)) if conds else ""
+	return where, params
+
+
+_PAYOUT_FROM = """
+FROM `tabAffiliate Payout` p
+LEFT JOIN `tabAffiliate Profile` ap ON ap.name = p.affiliate
+LEFT JOIN `tabSales Partner` sp ON sp.name = ap.sales_partner
+"""
+
+
+@frappe.whitelist()
+def list_payouts(search: str = "", status: str = "", affiliate: str = "",
+                 currency: str = "", limit: int = 500) -> dict:
+	"""Senarai SEMUA Affiliate Payout — halaman Affiliate Payouts
+	(Travel Manager, Dec 2026): datatable (carian SERVER-SIDE; filter
+	status/currency/affiliate; sort/pagination client-side tmDataTable).
+	Setiap baris dibawa bilangan komisen dalam payout (child table)."""
+	_require_read()
+	limit = max(1, min(cint(limit) or 500, 1000))
+
+	where, params = _payout_filters(search, status, affiliate, currency)
+	params["limit"] = limit
+
+	rows = frappe.db.sql(
+		"""
+		SELECT
+			p.name,
+			p.bill_no,
+			p.affiliate,
+			ap.full_name AS affiliate_name,
+			ap.email_id,
+			ap.sales_partner,
+			sp.partner_name,
+			p.status,
+			p.source,
+			p.payment_method,
+			p.currency,
+			p.amount,
+			p.generated_date,
+			p.period_start,
+			p.period_end,
+			(SELECT COUNT(*) FROM `tabAffiliate Payout Commission` pc
+			 WHERE pc.parent = p.name AND pc.parenttype = 'Affiliate Payout'
+			   AND pc.parentfield = 'commissions') AS commission_count,
+			p.modified
+		{_from}
+		{where}
+		ORDER BY p.generated_date DESC, p.creation DESC
+		LIMIT %(limit)s
+		""".format(_from=_PAYOUT_FROM, where=where),
+		params,
+		as_dict=True,
+	)
+
+	total = frappe.db.sql(
+		"SELECT COUNT(*) AS c {_from} {where}".format(_from=_PAYOUT_FROM, where=where),
+		params,
+		as_dict=True,
+	)[0].c
+	by_status = {
+		r.status: r.c
+		for r in frappe.db.sql(
+			"SELECT status, COUNT(*) AS c FROM `tabAffiliate Payout` GROUP BY status",
+			as_dict=True,
+		)
+	}
+
+	return {
+		"rows": rows,
+		"total": total,
+		"truncated": total > len(rows),
+		"by_status": {s: by_status.get(s, 0) for s in PAYOUT_STATUSES},
+	}
+
+
+# ══════════════════════════════════════════════
+# TULIS — cipta affiliate & tanda payout paid
+# ══════════════════════════════════════════════
+
+@frappe.whitelist(methods=["POST"])
+def create_affiliate(values: dict) -> dict:
+	"""Cipta affiliate baharu dari dialog halaman Affiliates (Travel
+	Manager, Dec 2026): User (role 'Affiliate') + Affiliate Profile dalam
+	satu unit — corak registration.register_affiliate tanpa login.
+
+	Status 'Verified' dilaksana dua save: insert "Pending Verification"
+	dulu, kemudian flip → rantai AffiliateProfile.on_update berlaku
+	(default commission rate dari Affiliate Settings, referral code,
+	Sales Partner + sync) — insert terus 'Verified' TIDAK tercetus kerana
+	_previous_status hanya ditrack untuk doc sedia ada.
+
+	Gate: System Manager / Tour Manager."""
+	_require_write()
+	values = values or {}
+
+	first_name = (values.get("first_name") or "").strip()
+	last_name = (values.get("last_name") or "").strip()
+	email = (values.get("email") or "").strip().lower()
+	status = values.get("status") or "Pending Verification"
+	if status not in ("Pending Verification", "Verified"):
+		frappe.throw(_("Invalid status {0}.").format(status))
+	if not first_name and not last_name:
+		frappe.throw(_("First name or last name is required."))
+	if not email:
+		frappe.throw(_("Email is required."))
+	if not validate_email_address(email):
+		frappe.throw(_("Invalid email address {0}.").format(email))
+	if frappe.db.exists("User", email):
+		frappe.throw(_("An account with this email already exists."))
+	if frappe.db.exists("Affiliate Profile", {"email_id": email}):
+		frappe.throw(_("An Affiliate Profile with this email already exists."))
+
+	user = frappe.get_doc({
+		"doctype": "User",
+		"email": email,
+		"first_name": first_name or last_name,
+		"last_name": last_name,
+		"send_welcome_email": 0,
+	})
+	user.insert(ignore_permissions=True)
+
+	try:
+		if "Affiliate" not in {r.role for r in user.roles}:
+			user.append("roles", {"role": "Affiliate"})
+			user.save(ignore_permissions=True)
+
+		profile = frappe.get_doc({
+			"doctype": "Affiliate Profile",
+			"user": user.name,
+			"email_id": email,
+			"full_name": " ".join(x for x in (first_name, last_name) if x),
+			"phone": (values.get("phone") or "").strip() or None,
+			"gender": (values.get("gender") or "").strip() or None,
+			"default_currency": (values.get("default_currency") or "").strip() or None,
+			"payout_mode": (values.get("payout_mode") or "").strip()
+				or frappe.db.get_single_value("Affiliate Settings", "default_payout_mode")
+				or "Manual Claim",
+			"commission_rate": flt(values.get("commission_rate")) or 0,
+			"status": "Pending Verification",
+		})
+		profile.insert(ignore_permissions=True)
+		if status == "Verified":
+			profile.status = "Verified"
+			profile.save(ignore_permissions=True)
+	except Exception:
+		# Don't leave a half-created User behind with no matching
+		# Affiliate Profile — clean it up so the admin can simply retry.
+		frappe.delete_doc("User", user.name, ignore_permissions=True, force=True)
+		raise
+
+	return {
+		"profile": profile.name,
+		"user": user.name,
+		"sales_partner": profile.sales_partner or None,
+		"referral_code": profile.referral_code or None,
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def payout_set_paid(payout_name: str) -> dict:
+	"""Tanda payout telah dibayar dari halaman Affiliate Payouts —
+	delegate ke payout_batch.mark_payout_paid (Affiliate Payout.on_update
+	menanda setiap komisen child Paid + refresh cached totals). Gate:
+	System Manager / Tour Manager."""
+	_require_write()
+	# Import dalam fungsi — elak circular import pada module load.
+	from travel_booking.api.affiliate.payout_batch import mark_payout_paid
+
+	return mark_payout_paid(payout_name)

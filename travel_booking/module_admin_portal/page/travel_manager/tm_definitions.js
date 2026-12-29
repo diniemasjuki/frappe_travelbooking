@@ -31,82 +31,82 @@
 		'price-categories': {
 			master: 'Trip Price Category', icon: '🛏️',
 			title: 'Manage Price Category',
-			note: 'Kategori rooming/cabin (Trip Price Category) — dipakai pakej & rooming.',
+			note: 'Rooming/cabin categories (Trip Price Category) — used by packages & rooming.',
 			columns: [
-				{ field: 'category_name', label: 'Kategori' },
-				{ field: 'category_code', label: 'Kod' },
+				{ field: 'category_name', label: 'Category' },
+				{ field: 'category_code', label: 'Code' },
 				{ field: 'category_group', label: 'Group' },
 				{ field: 'price_category', label: 'Price Category' },
-				{ field: 'capacity', label: 'Kapasiti', cls: 'text-center', type: 'int' },
+				{ field: 'capacity', label: 'Capacity', cls: 'text-center', type: 'int' },
 				{ field: 'max_capacity', label: 'Max', cls: 'text-center', type: 'int' },
 			],
 			dialogFields: [
-				{ field: 'category_name', label: 'Nama kategori', reqd: true },
-				{ field: 'category_code', label: 'Kod' },
+				{ field: 'category_name', label: 'Category name', reqd: true },
+				{ field: 'category_code', label: 'Code' },
 				{ field: 'category_group', label: 'Group', type: 'select',
 					options: ['Cabin', 'Suite', 'Villa', 'Room', 'Addon'] },
 				{ field: 'price_category', label: 'Price Category', type: 'select',
 					options: ['Cruise', 'Tour', 'Hotel', 'Transport', 'Meal', 'Flight'] },
-				{ field: 'capacity', label: 'Kapasiti', type: 'int' },
-				{ field: 'max_capacity', label: 'Kapasiti maksimum', type: 'int' },
-				{ field: 'description', label: 'Penerangan', type: 'textarea' },
+				{ field: 'capacity', label: 'Capacity', type: 'int' },
+				{ field: 'max_capacity', label: 'Max capacity', type: 'int' },
+				{ field: 'description', label: 'Description', type: 'textarea' },
 			],
 		},
 		'trip-destinations': {
 			master: 'Trip Destination Point', icon: '📍',
 			title: 'Manage Trip Destinations',
-			note: 'Destinasi laluan trip (Trip Destination Point) — pilihan itinerary.',
+			note: 'Trip route destinations (Trip Destination Point) — itinerary options.',
 			columns: [
-				{ field: 'destination_name', label: 'Destinasi' },
-				{ field: 'destination_name_view', label: 'Nama Paparan' },
-				{ field: 'destination_country', label: 'Negara' },
+				{ field: 'destination_name', label: 'Destination' },
+				{ field: 'destination_name_view', label: 'Display Name' },
+				{ field: 'destination_country', label: 'Country' },
 			],
 			dialogFields: [
-				{ field: 'destination_name', label: 'Nama destinasi', reqd: true },
-				{ field: 'destination_name_view', label: 'Nama paparan (laman)' },
-				{ field: 'destination_country', label: 'Negara', type: 'link',
+				{ field: 'destination_name', label: 'Destination name', reqd: true },
+				{ field: 'destination_name_view', label: 'Display name (website)' },
+				{ field: 'destination_country', label: 'Country', type: 'link',
 					doctype: 'Country' },
 			],
 		},
 		'flight-airlines': {
 			master: 'Flight Airline', icon: '🛫',
 			title: 'Manage Flight Airlines',
-			note: 'Syarikat penerbangan (Flight Airline) — pilihan doctype Flight.',
+			note: 'Airlines (Flight Airline) — options for the Flight doctype.',
 			columns: [
-				{ field: 'airline_code', label: 'Kod' },
-				{ field: 'airline_name', label: 'Syarikat' },
-				{ field: 'airline_country_origin', label: 'Negara Asal' },
-				{ field: 'enabled', label: 'Aktif', type: 'badge' },
+				{ field: 'airline_code', label: 'Code' },
+				{ field: 'airline_name', label: 'Airline' },
+				{ field: 'airline_country_origin', label: 'Country of Origin' },
+				{ field: 'enabled', label: 'Active', type: 'badge' },
 			],
 			dialogFields: [
-				{ field: 'airline_code', label: 'Kod airline', reqd: true },
-				{ field: 'airline_name', label: 'Nama syarikat' },
-				{ field: 'airline_country_origin', label: 'Negara asal', type: 'link',
+				{ field: 'airline_code', label: 'Airline code', reqd: true },
+				{ field: 'airline_name', label: 'Airline name' },
+				{ field: 'airline_country_origin', label: 'Country of origin', type: 'link',
 					doctype: 'Country' },
-				{ field: 'enabled', label: 'Aktif', type: 'check' },
+				{ field: 'enabled', label: 'Active', type: 'check' },
 			],
 		},
 		'flight-airports': {
 			master: 'Flight Airport', icon: '🛬',
 			title: 'Manage Flight Airports',
-			note: 'Lapangan terbang (Flight Airport) — pilihan doctype Flight.',
+			note: 'Airports (Flight Airport) — options for the Flight doctype.',
 			columns: [
-				{ field: 'airport_code', label: 'Kod IATA' },
-				{ field: 'airport_name', label: 'Lapangan Terbang' },
-				{ field: 'airport_city', label: 'Bandar' },
-				{ field: 'airport_country', label: 'Negara' },
-				{ field: 'currency', label: 'Mata Wang' },
-				{ field: 'enable', label: 'Aktif', type: 'badge' },
+				{ field: 'airport_code', label: 'IATA Code' },
+				{ field: 'airport_name', label: 'Airport' },
+				{ field: 'airport_city', label: 'City' },
+				{ field: 'airport_country', label: 'Country' },
+				{ field: 'currency', label: 'Currency' },
+				{ field: 'enable', label: 'Active', type: 'badge' },
 			],
 			dialogFields: [
-				{ field: 'airport_code', label: 'Kod IATA', reqd: true },
-				{ field: 'airport_name', label: 'Nama lapangan terbang' },
-				{ field: 'airport_city', label: 'Bandar' },
-				{ field: 'airport_country', label: 'Negara', type: 'link',
+				{ field: 'airport_code', label: 'IATA Code', reqd: true },
+				{ field: 'airport_name', label: 'Airport name' },
+				{ field: 'airport_city', label: 'City' },
+				{ field: 'airport_country', label: 'Country', type: 'link',
 					doctype: 'Country' },
-				{ field: 'currency', label: 'Mata wang', type: 'link',
+				{ field: 'currency', label: 'Currency', type: 'link',
 					doctype: 'Currency' },
-				{ field: 'enable', label: 'Aktif', type: 'check' },
+				{ field: 'enable', label: 'Active', type: 'check' },
 			],
 		},
 	};
@@ -154,7 +154,7 @@
 		const cellHtml = (col, r) => {
 			const v = r[col.field];
 			if (col.type === 'badge') {
-				return v ? badge('Aktif', C.green) : badge('Tidak', C.gray);
+				return v ? badge('Active', C.green) : badge('Inactive', C.gray);
 			}
 			if (col.type === 'int') return fmtNum(v);
 			return esc(v || '—');
@@ -166,7 +166,7 @@
 				<td class="${col.cls || ''}">${cellHtml(col, r)}</td>`).join('')}
 				<td class="text-nowrap">
 					<button type="button" class="btn btn-xs btn-default tm-defn-edit"
-						data-key="${esc(key)}" data-name="${esc(r.name)}">Sunting</button>
+						data-key="${esc(key)}" data-name="${esc(r.name)}">Edit</button>
 				</td>
 			</tr>`;
 
@@ -175,7 +175,7 @@
 			countId: mountId + '-count',
 			actions: canWrite()
 				? `<button type="button" class="btn btn-xs btn-primary tm-defn-new"
-					data-key="${esc(key)}">+ Tambah</button>`
+					data-key="${esc(key)}">+ Add</button>`
 				: '',
 			pageSize: 25,
 			pageSizeOptions: [10, 25, 50, 100],
@@ -188,7 +188,7 @@
 			serverSearch: (q) => fetch(q),
 			persistKey: 'tm-defn-' + key + '-cols',
 			searchPlaceholder: 'Search ' + conf.title.toLowerCase() + '…',
-			emptyMsg: 'Tiada rekod. Klik "Tambah" untuk cipta.',
+			emptyMsg: 'No records. Click "Add" to create one.',
 			sortable: conf.columns.map((col) => ({
 				key: col.field,
 				val: (r) => (col.type === 'int'
@@ -199,10 +199,10 @@
 
 		// ── Dialog tambah/sunting (medan senarai putih sahaja) ──
 		const defnDialog = async (existing) => {
-			const d = new frappe.ui.Dialog({
+				const d = new frappe.ui.Dialog({
 				title: (existing
-					? 'Sunting ' + conf.title
-					: 'Tambah ' + conf.title),
+					? 'Edit ' + conf.title
+					: 'Add ' + conf.title),
 				size: 'small',
 			});
 			const controls = {};
@@ -246,7 +246,10 @@
 					<input class="form-control" data-f="${f.field}" value="${esc(val)}">
 				</div>`;
 			}).join('');
-			d.$body.find('.modal-body').html(bodyHtml);
+			// Frappe v17: Dialog.$body ialah <div> DI DALAM .modal-body — isi
+			// terus ke d.$body (d.$body.find('.modal-body') tidak memadankan
+			// apa-apa → dialog kosong secara senyap; lihat tm_sales_team.js).
+			d.$body.html(bodyHtml);
 			// Medan link — isi datalist (Awesomplete ringkas: datalist stok).
 			d.$body.find('input[data-link]').each(async function () {
 				const dt = $(this).data('link');
@@ -254,7 +257,7 @@
 				d.$body.find(`datalist#tm-defn-links-${f2id($(this).attr('data-f'))}`)
 					.html(names.map((n) => `<option value="${esc(n)}">`).join(''));
 			});
-			d.set_primary_action(__('Simpan'), () => {
+			d.set_primary_action(__('Save'), () => {
 				const values = {};
 				let missing = null;
 				d.$body.find('[data-f]').each(function () {
@@ -268,7 +271,7 @@
 					}
 				});
 				if (missing) {
-					frappe.msgprint(`${missing} wajib diisi.`);
+					frappe.msgprint(`${missing} is required.`);
 					return;
 				}
 				cfg('save_master', {
@@ -278,7 +281,7 @@
 				}).then(() => {
 					d.hide();
 					frappe.show_alert({
-						message: existing ? 'Rekod dikemaskini.' : 'Rekod dicipta.',
+						message: existing ? 'Record updated.' : 'Record created.',
 						indicator: 'green',
 					});
 					fetch();
