@@ -174,12 +174,28 @@ def create_payment_intent(sales_order: str, amount: float, source: str = "portal
       - Guest ditolak terus (wizard/guest flow cipta intent SECARA
         INTERNAL dalam confirm_booking melalui _create_payment_intent_impl
         — tiada panggilan HTTP guest diperlukan);
-      - Semakan ownership sentiasa berjalan untuk sesi customer (sesi
-        staff role tidak terjejas — mereka bukan customer).
+      - Semakan PEMILIKAN sentiasa berjalan untuk sesi login (P2/W2):
+        owner SO, manager on-behalf tahap "Full" dan staff ber-scope
+        "All Bookings" diluluskan — gate YANG SAMA dengan
+        portal_payment.create_payment_request() (_so_action_allowed);
+        customer lain ditolak.
     'source' kini metadata maklumat sahaja.
     """
     if frappe.session.user == "Guest":
         frappe.throw("Please login to create a payment.", frappe.PermissionError)
+
+    # SECURITY FIX (P2/W2): gate pemilikan. Sebelum ni endpoint ni cuma
+    # menolak Guest — sesi customer mana-mana boleh cipta PaymentIntent
+    # untuk SO orang lain (ia kekal "tertutup" hanya kerana PaymentRequest
+    # validate() kebetulan gagal pada semakan baca SO ERPNext v17; semakan
+    # itu kini dilangkau secara sah dengan flags.portal_payment di impl).
+    # require_customer=False supaya staff tanpa rekod Customer dapat
+    # "Access denied." yang jelas, bukan NoCustomerRecordError.
+    from travel_booking.api.portal_booking import _portal_access, _so_action_allowed
+    _user, customer_name, managed = _portal_access(require_customer=False)
+    if not _so_action_allowed(sales_order, customer_name, managed, "Full"):
+        frappe.throw("Access denied.", frappe.PermissionError)
+
     return _create_payment_intent_impl(
         sales_order=sales_order,
         amount=amount,
@@ -336,22 +352,22 @@ def _create_payment_intent_impl(sales_order: str, amount: float, source: str = "
 
     # Payment Request — rekod + guna semula method set_as_paid (ERPNext core)
     # yang dicetuskan oleh webhook selepas bayaran disahkan Stripe.
-    # PENTING: payment_account/payment_gateway SENGAJA tidak diisi semasa
-    # INSERT/SUBMIT (rujuk db_set() SELEPAS pr.submit() di bawah untuk
-    # bila field ni sebenarnya diisi).
     # Payment Request ini cuma rekod + kenderaan untuk set_as_paid() via webhook —
     # kita TAK guna pr.get_payment_url() (checkout.html + Stripe PaymentIntent kita
-    # sendiri yang jana URL bayaran). Kalau payment_account/payment_gateway diisi
-    # SEBELUM submit(), ERPNext cuba resolve payment gateway controller semasa
-    # submit() (before_submit -> set_payment_request_url() -> get_payment_url()) —
-    # laluan ini rapuh terhadap ketidakserasian versi antara app 'payments' dan
-    # 'erpnext', dan tiada exception handling yang lengkap di situ. Dengan kedua
-    # field ni kosong SEMASA submit(), syarat "if self.payment_account and
-    # self.payment_gateway" jadi False, laluan tu terus dilangkau — submit() jadi
-    # selamat sepenuhnya. Field diisi SELEPAS submit() (via db_set(), tak
-    # re-trigger validate()) supaya set_as_paid() (dipanggil kemudian via webhook)
-    # tetap ada rujukan akaun yang betul — tanpa ni, ERPNext fallback ke akaun
-    # Cash lalai company bila cipta Payment Entry, bukan akaun Bank/Stripe sebenar.
+    # sendiri yang jana URL bayaran).
+    # PENTING (ERPNext v16): payment_gateway WAJIB diisi semasa INSERT —
+    # validate_payment_destination() menolak PR Inward yang disubmit tanpa
+    # payment_gateway/bank_account ("Select the company Bank Account ... or the
+    # Payment Gateway"). Tetapi payment_account KEKAL KOSONG semasa submit():
+    # before_submit -> set_payment_request_url() hanya jana self.payment_url
+    # bila KEDUA-dua payment_account + payment_gateway terisi, jadi laluan
+    # ERPNext get_payment_url() yang rapuh terhadap ketidakserasian versi
+    # antara app 'payments' dan 'erpnext' kekal dilangkau — submit() selamat.
+    # payment_account (dan payment_gateway semula) diisi SELEPAS submit()
+    # (via db_set(), tak re-trigger validate()) supaya set_as_paid() (dipanggil
+    # kemudian via webhook) tetap ada rujukan akaun yang betul — tanpa ni,
+    # ERPNext fallback ke akaun Cash lalai company bila cipta Payment Entry,
+    # bukan akaun Bank/Stripe sebenar.
     #
     # grand_total guna pr_amount (dicap ke baki SO ni), BUKAN amount penuh —
     # kalau tidak validate_payment_request_amount() akan throw untuk booking
@@ -365,16 +381,31 @@ def _create_payment_intent_impl(sales_order: str, amount: float, source: str = "
         "reference_name":          sales_order,
         "grand_total":             pr_amount,
         "currency":                currency,
+        # WAJIB semasa insert (ERPNext v16 validate_payment_destination) —
+        # lihat nota panjang di atas. payment_account sengaja DITINGGALKAN.
+        "payment_gateway":         gateway_account.payment_gateway,
         "email_to":                email or "",
         "mute_email":              1,
     })
+    # SECURITY (P2/W2 — ERPNext v17): PaymentRequest.validate() kini
+    # menjalankan ref_doc.check_permission("read") ke atas Sales Order
+    # KECUALI flags.portal_payment diset — corak rasmi ERPNext
+    # make_payment_request() untuk pembayaran portal. Pemilikan SO sudah
+    # disahkan oleh pemanggil (wrapper HTTP create_payment_intent untuk
+    # sesi customer/manager on-behalf, ATAU confirm_booking untuk wizard
+    # Guest — SO baharu dicipta dalam request yang sama, ownership
+    # implicit), jadi semakan semula di sini hanya menyekat customer/
+    # guest yang SAH. Flag ni TIDAK melonggarkan apa-apa lain: ERPNext
+    # cuma melangkau semakan baca ref_doc — semua validasi kewangan
+    # (amount ≤ baki SO, gateway, payment destination) kekal berjalan.
+    pr.flags.portal_payment = True
     pr.insert(ignore_permissions=True)
     pr.submit()
 
-    # PENTING: set payment_account/payment_gateway SELEPAS submit() (guna
-    # db_set(), bukan sebelum/semasa insert) — db_set() terus tulis DB,
-    # TAK re-trigger validate()/before_submit(), jadi laluan rapuh yang
-    # sengaja kita elak (rujuk nota di atas) tetap tak tersentuh. Tanpa
+    # PENTING: set payment_account (dan payment_gateway semula) SELEPAS
+    # submit() (guna db_set(), bukan sebelum/semasa insert) — db_set() terus
+    # tulis DB, TAK re-trigger validate()/before_submit(), jadi laluan rapuh
+    # yang sengaja kita elak (rujuk nota di atas) tetap tak tersentuh. Tanpa
     # ni, set_as_paid() (dipanggil KEMUDIAN via webhook selepas Stripe
     # sahkan bayaran) tiada rujukan akaun yang betul untuk Payment Entry
     # yang ia cipta — ERPNext fallback ke akaun Cash lalai company
@@ -486,7 +517,7 @@ def _checkout_authorized(pr: str, token: str = None) -> bool:
     return False
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 def get_checkout_context(pr: str, t: str = None):
     """Dipanggil oleh checkout.html untuk dapatkan client_secret + publishable_key.
     Tak dedah secret_key — hanya client_secret (selamat untuk frontend, ikut design Stripe).
@@ -578,7 +609,7 @@ def get_checkout_context(pr: str, t: str = None):
     }
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 def mark_checkout_timeout(pr: str, t: str = None):
     """Dipanggil oleh checkout.html bila countdown 5 minit tamat tanpa
     bayaran berjaya (customer tinggal page tu terbuka, tak siapkan bayaran).
@@ -626,7 +657,7 @@ def mark_checkout_timeout(pr: str, t: str = None):
     return {"status": "ok"}
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 def cancel_checkout_payment(pr: str, t: str = None):
     """Batalkan Payment Request + Stripe PaymentIntent bila customer tekan
     "Back" di checkout.html (tukar kaedah bayar / cuba semula dari booknow).
@@ -705,7 +736,7 @@ def cancel_checkout_payment(pr: str, t: str = None):
     return {"status": "cancelled"}
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["POST"], rate_limit=None)
 def convert_booking_to_held(booking_number: str = "", t: str = "", pr: str = ""):
     """ITEM 5 & 7: Apabila customer memilih 'Hold Booking for Later' semasa
     abort checkout online (`/checkout`) atau manual (`/manual-payment`):
@@ -826,7 +857,7 @@ def convert_booking_to_held(booking_number: str = "", t: str = "", pr: str = "")
     }
 
 
-@frappe.whitelist(allow_guest=True, methods=["POST"])
+@frappe.whitelist(allow_guest=True, methods=["POST"], rate_limit=None)
 def stripe_webhook():
     """Endpoint webhook Stripe — SUMBER KEBENARAN status bayaran.
     Berjalan server-to-server; tak bergantung pada redirect browser.
@@ -1114,7 +1145,7 @@ def _notify_booking_pending_if_unpaid(payment_intent):
     _send_status_email(booking.name, "Pending")
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"], rate_limit=None)
 def get_payment_result(payment_intent: str):
     """Dipanggil oleh halaman status bayaran portal (selepas redirect dari
     Stripe) untuk sahkan status SEBENAR bayaran — bukan sekadar percaya
