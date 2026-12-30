@@ -545,8 +545,8 @@ def resync_commissions_for_affiliate(affiliate: str) -> list[dict]:
 
 
 def _update_commission_status(commission_name: str, new_status: str):
-	current_status = frappe.db.get_value(
-		"Affiliate Commission", commission_name, "status"
+	current_status, released_early = frappe.db.get_value(
+		"Affiliate Commission", commission_name, ["status", "released_early"]
 	)
 
 	if current_status == "Paid":
@@ -567,6 +567,12 @@ def _update_commission_status(commission_name: str, new_status: str):
 		# entirely to manual admin handling.
 		if new_status == "Denied":
 			_maybe_create_reversal(commission_name)
+		return
+
+	# Baris DILEPASKAN AWAL oleh admin kekal Approved - auto-sync tidak
+	# menurunkannya ke Pending/Invoiced walaupun ambang SO/SI belum
+	# tercapai (batal SO/SI tetap Denied melalui cabang di bawah).
+	if released_early and new_status in ("Pending", "Invoiced"):
 		return
 
 	affiliate_name = frappe.db.get_value(

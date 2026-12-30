@@ -231,6 +231,49 @@
 		proceed();
 	}
 
+	// ── Modal TUKAR SALES PERSON (Consultant) — rail "Sales & Channel" ──
+	// Butang pencil (TM/SM sahaja; gate sebenar di server). Menukar
+	// Booking.sales_person DAN menulis semula baris Sales Team semua SO
+	// submitted (server) — hook on_update_after_submit menyegerak ledger
+	// Sales Commission ikut atribusi baru. Kosong = buang consultant.
+	// Pilihan datang daripada profile.sales_persons (senarai server — corak
+	// direktori Customer, elak keperluan kebenaran Link Sales Person di UI).
+	function open_sales_person_dialog(p) {
+		const opts = p.sales_persons || [];
+		const d = new frappe.ui.Dialog({
+			title: '👤 ' + __('Sales Person') + ' — ' + (p.booking_number || p.name),
+			fields: [
+				{ fieldname: 'sales_person', fieldtype: 'Select',
+					label: __('Consultant (Sales Person)'),
+					options: [''].concat(opts.map((sp) => sp.name)).join('\n'),
+					default: p.sales_person || '',
+					description: __('Changing the consultant syncs the Sales Team on '
+						+ 'all submitted Sales Orders and the commission ledger. '
+						+ 'Empty = no consultant.') },
+			],
+			primary_action_label: '💾 ' + __('Save'),
+			primary_action: (values) => {
+				const val = (values.sales_person || '').trim();
+				if (val === (p.sales_person || '')) { d.hide(); return; }
+				const $btn = d.get_primary_btn().prop('disabled', true);
+				bkg_api('manage_trip_booking.set_booking_sales_person',
+					{ booking: p.name, sales_person: val })
+					.then((out) => {
+						d.hide();
+						frappe.show_alert({
+							message: out?.sales_person_name
+								? __('Sales Person updated to {0}', [out.sales_person_name])
+								: __('Sales Person removed'),
+							indicator: 'green',
+						}, 5);
+						reload_booking_view(p.name);
+					}).catch(() => { /* frappe.call sudah papar ralat server */ })
+					.always(() => $btn.prop('disabled', false));
+			},
+		});
+		d.show();
+	}
+
 	// ── Prev/Next — rakan setara DALAM DIREKTORI PEMANGGIL ──
 	//   ctx.nav.names           — turutan PAPARAN senarai (user menyusun senarai
 	//                             di klien): jiran dikira di klien, terhad
@@ -591,7 +634,20 @@
 			? row(__('Discount'), esc(fmtMoney(dsc.total, dsc.cur)))
 				+ (dsc.parts.length ? `<div class="mba-cell-sub">${esc(dsc.parts.join(' · '))}</div>` : '')
 			: '';
+		// Sales Person (Consultant) — atribusi dalaman dulu (sebelum channel
+		// luaran). Butang pencil (TM/SM; gate sebenar di server) buka dialog
+		// tukar consultant — sync semua SO + ledger komisen. Baris disembunyi
+		// bila tiada consultant DAN user tiada hak edit.
+		const spEdit = can_update_status()
+			? `<button type="button" class="mba-bkg-sp-btn" data-booking="${esc(p.name)}"
+					title="${esc(__('Set or change the consultant for this booking'))}"
+					aria-label="${esc(__('Sales Person'))}">${frappe.utils.icon('pencil', 'xs')}</button>`
+			: '';
+		const spCell = p.sales_person
+			? `<a href="/app/sales-person/${encodeURIComponent(p.sales_person)}">${esc(p.sales_person_name || p.sales_person)}</a>${spEdit}`
+			: spEdit;
 		const salesInner = (salesBadges ? `<div class="mba-bkg-rbadges">${salesBadges}</div>` : '')
+			+ row(__('Sales Person'), spCell)
 			+ row(__('Affiliate'), esc(p.affiliate))
 			+ row('B2B', esc(p.b2b_partner))
 			+ row(__('End Customer'), esc(p.end_customer))
@@ -724,12 +780,27 @@
 			? 'https://wa.me/' + (digits.startsWith('0') ? '6' + digits : digits)
 				+ '?text=' + encodeURIComponent(paylink_wa_message(d, links))
 			: '';
+		// PILIHAN HOST/SITE — staf pilih hostname awam yang pautan dibina
+		// atasnya (multi-host site: cth. test.rpwp.my / dev.rpwp.my). Senarai
+		// daripada Travel Settings.checkout_public_hosts + host semasa; nilai
+		// semasa dikekalkan melalui data.host.
+		const hosts = d.hosts || [];
+		const hostSelect = hosts.length > 1
+			? `<div class="mba-paylink-hostrow">
+					<span class="mba-mitem-s">${__('Site / Host')}</span>
+					<select class="form-control input-sm mba-paylink-host">
+						${hosts.map((h) => `<option value="${esc(h)}" ${h === d.host ? 'selected' : ''}>${esc(h.replace(/^https?:\/\//, ''))}</option>`).join('')}
+					</select>
+				</div>`
+			: '';
 		return `
 			<div class="mba-paylink-card">
+				${hostSelect}
 				${primary.qr ? `<div class="mba-paylink-qr"><img src="${primary.qr}" alt="QR"/></div>` : ''}
 				<div class="mba-paylink-info">
 					<div class="mba-paylink-amt">${totalStr}</div>
 					<div class="mba-mitem-s">${links.length} ${__('order(s) in this link')}</div>
+					${d.link_valid_hours ? `<div class="mba-mitem-s">${__('Link valid for {0} hours · unusable once payment is completed', [d.link_valid_hours])}</div>` : ''}
 					<div class="mba-paylink-urlrow">
 						<input class="form-control input-sm" readonly
 							value="${esc(primary.checkout_url)}"/>
@@ -1052,10 +1123,28 @@
 			frappe.call({
 				method: 'travel_booking.api.booking_payments.submit_booking_payment_entries',
 				args: { booking, payment_entries: [pe.name] },
-			}).then(() => {
+			}).then((r) => {
+				// Server return 200 walaupun submit gagal (hasil per-PE dalam
+				// `failed`/`skipped`) — papar hijau HANYA bila masuk `submitted`
+				// (corak semakan sama dgn dialog bulk di atas).
+				const out = r?.message || {};
+				const ok = (out.submitted || []).length > 0;
 				dlg.hide();
-				frappe.show_alert({ message: __('Payment {0} verified', [pe.name]), indicator: 'green' }, 5);
-				reload_booking_view(booking);
+				if (ok) {
+					frappe.show_alert({ message: __('Payment {0} verified', [pe.name]), indicator: 'green' }, 5);
+				}
+				const fails = [...(out.failed || []), ...(out.skipped || [])];
+				if (fails.length) {
+					frappe.msgprint({
+						title: ok ? __('Some payment entries were not processed')
+							: __('Payment {0} was not submitted', [pe.name]),
+						indicator: 'orange',
+						message: fails.map((f) =>
+							`<p class="mba-pe-fail"><b>${esc(f.name)}</b><br>${esc(f.reason)}</p>`).join(''),
+					});
+				}
+				if (ok || fails.length) reload_booking_view(booking);
+				else $btn.prop('disabled', false);
 			}).catch(() => $btn.prop('disabled', false));
 		});
 		// Thumbnail lampiran yang failnya tiada lagi di pelayar — ganti
@@ -1671,6 +1760,20 @@
 
 			const refresh_result = () => $body.find('[data-pl-result]').html(paylink_result_html(data));
 
+			// Host/SITE terpilih — nilai dropdown (kalau ada), else data.host
+			// yang dikekalkan server. Dihantar ke SEMUA endpoint pautan supaya
+			// URL/QR/emel dibina atas origin yang dipilih, bukan host desk.
+			const chosen_host = () => ($body.find('.mba-paylink-host').val() || data.host || '');
+
+			const do_change_host = () => {
+				const host = chosen_host();
+				api('get_booking_payment_links', { booking, host })
+					.then((fresh) => {
+						if (fresh) data = fresh;
+						refresh_result();
+					});
+			};
+
 			const do_generate = () => {
 				const sales_orders = [];
 				const amounts = {};
@@ -1688,8 +1791,8 @@
 				});
 				if (!valid || !sales_orders.length) return;
 				$gen.prop('disabled', true).text(__('Generating…'));
-				api('create_booking_payment_link', { booking, sales_orders, amounts })
-					.then(() => api('get_booking_payment_links', { booking }))
+				api('create_booking_payment_link', { booking, sales_orders, amounts, host: chosen_host() })
+					.then(() => api('get_booking_payment_links', { booking, host: chosen_host() }))
 					.then((fresh) => {
 						if (fresh) data = fresh;
 						refresh_result();
@@ -1710,7 +1813,7 @@
 				const prs = (data.links || []).map((l) => l.payment_request);
 				if (!prs.length) return;
 				const $btn = $body.find('.mba-paylink-email').prop('disabled', true);
-				api('send_booking_payment_email', { booking, payment_requests: prs })
+				api('send_booking_payment_email', { booking, payment_requests: prs, host: chosen_host() })
 					.then((r) => {
 						frappe.show_alert({
 							message: __('Email sent to {0}', [r?.sent_to || 'customer']),
@@ -1723,6 +1826,7 @@
 			$body
 				.on('change', '.mba-paylink-check', recompute)
 				.on('input change', '.mba-paylink-amt', recompute)
+				.on('change', '.mba-paylink-host', do_change_host)
 				.on('focus', '.mba-paylink-urlrow input', function () { this.select(); })
 				.on('click', '.mba-paylink-gen', do_generate)
 				.on('click', '.mba-paylink-copy', do_copy)

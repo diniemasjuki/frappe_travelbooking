@@ -458,3 +458,84 @@ def get_company_currency():
     if not default_company:
         return "MYR"
     return frappe.get_cached_value("Company", default_company, "default_currency") or "MYR"
+
+
+# ══════════════════════════════════════════════
+# HOST / ORIGIN untuk pautan checkout (multi-host site)
+# ══════════════════════════════════════════════
+# Satu site Frappe boleh dilayani di BERBILANG hostname (cth. dev.rpwp.my dan
+# test.rpwp.my → site yang sama). frappe.utils.get_url() MEMERIKSA
+# conf.host_name DAHULU — hanya guna host request bila host_name TIDAK
+# diset — jadi URL absolut yang dibina server (checkout wizard/portal, pautan
+# desk) mendarat di hostname canonical walaupun customer sedang berada di
+# hostname lain. Helper di bawah membalikkan keutamaan itu: HOST REQUEST
+# dahulu (host yang browser guna sampai ke sini), fallback host_name.
+
+def get_current_origin() -> str:
+    """Origin (scheme://host[:port]) SEMASA request — host yang browser
+    gunakan untuk sampai ke site ini. Di luar konteks request (webhook,
+    scheduler, konsol) → conf.host_name. Pulangkan "" bila kedua-duanya
+    tiada. Bukan endpoint — helper dalaman."""
+    request = getattr(frappe.local, "request", None)
+    if request is not None:
+        host = (getattr(request, "host", "") or "").strip()
+        if host and "localhost" not in host and not host.startswith(("127.", "0.0.0.0", "[::")):
+            try:
+                proto = (request.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip()
+            except Exception:
+                proto = ""
+            if proto not in ("http", "https"):
+                proto = (getattr(request, "scheme", "") or "https").split(",")[0].strip()
+            if proto not in ("http", "https"):
+                proto = "https"
+            return proto + "://" + host
+    return (frappe.conf.get("host_name") or "").strip().rstrip("/")
+
+
+def get_allowed_checkout_origins() -> list:
+    """Senarai origin AWAM yang dibenarkan untuk pautan checkout site ini:
+    Travel Settings.checkout_public_hosts (satu origin per baris — cth.
+    "https://test.rpwp.my") + origin semasa. Kosong konfigurasi = origin
+    semasa/host_name sahaja. Dedup, kekalkan susunan. Bukan endpoint."""
+    origins = []
+    try:
+        raw = getattr(frappe.get_cached_doc("Travel Settings"),
+                      "checkout_public_hosts", "") or ""
+    except Exception:
+        raw = ""
+    for line in str(raw).splitlines():
+        origin = (line or "").strip().rstrip("/").split("?")[0]
+        if not (origin.startswith("https://") or origin.startswith("http://")):
+            continue
+        # hanya scheme://host[:port] — buang sebarang path yang tersertir
+        scheme, rest = origin.split("://", 1)
+        rest = rest.split("/", 1)[0].strip()
+        if rest:
+            origins.append(scheme + "://" + rest)
+    current = get_current_origin()
+    if current:
+        origins.append(current)
+    return list(dict.fromkeys(origins))
+
+
+def sanitize_checkout_host(host=None) -> str:
+    """Origin untuk pautan checkout: `host` (pilihan staf dalam modal desk)
+    mesti dalam senarai dibenarkan; kosong/tidak sah → origin semasa
+    (request), fallback baris pertama konfigurasi. Origin yang dipulangkan
+    TANPA trailing slash. "" bila tiada apa-apa (fallback lama: relative URL).
+    Bukan endpoint."""
+    allowed = get_allowed_checkout_origins()
+    candidate = str(host or "").strip().rstrip("/")
+    if candidate:
+        if candidate in allowed:
+            return candidate
+        # terima juga bentuk tanpa scheme ("test.rpwp.my") — padankan dengan
+        # mana-mana origin dibenarkan.
+        bare = candidate.split("://", 1)[-1].strip("/")
+        for origin in allowed:
+            if origin.split("://", 1)[-1] == bare:
+                return origin
+    if allowed:
+        return allowed[0]
+    current = get_current_origin()
+    return current

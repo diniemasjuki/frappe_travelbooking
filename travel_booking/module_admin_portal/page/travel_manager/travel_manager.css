@@ -242,6 +242,27 @@ body.tm-page .custom-control-input:checked ~ .custom-control-label::before {
    warna/radius/fon daripada token Espresso — skop body.tm-page supaya
    injection style page tidak bocor ke page Desk lain. */
 
+/* kepala/kaki kad — .card-header/.card-footer LANGSUNG tiada dalam
+   desk.bundle v17 (audit 30 Dec 2026: hanya .card/.card-body ada): semua
+   kepala kad (Cancellation Request, Booking Timeline, Settings, wizard)
+   melekat ke tepi kad (padding 0). Struktur ikut BS 4.6.2; warna sudah
+   dibertemakan di §0. */
+body.tm-page .card-header,
+body.tm-page .card-footer {
+	padding: 0.75rem 1.25rem;
+}
+
+/* tab asas — BS4 .nav-tabs .nav-link tiada dalam v17: butang tab
+   (Cancellation Request, Package Admin, Travel Date) tunjuk border
+   & latar ButtonFace lalai UA sebagai kotak penuh. Struktur BS 4.6.2 —
+   border lutsinar + latar telus + radius atas; warna hover/active
+   sudah dibertemakan di §0. */
+body.tm-page .nav-tabs .nav-link {
+	border: 1px solid transparent;
+	background: transparent;
+	border-radius: var(--radius) var(--radius) 0 0;
+}
+
 /* display */
 body.tm-page .d-flex { display: flex !important; }
 body.tm-page .d-inline-flex { display: inline-flex !important; }
@@ -299,10 +320,13 @@ body.tm-page .btn-outline-danger:not(:disabled):not(.disabled):active {
 	border-color: var(--ink-red-6);
 }
 
-/* nav-tabs di dalam card-header (BS4: negatif margin + makan border kad) */
+/* nav-tabs di dalam card-header — BS4 menarik tab keluar makan sempadan
+   kad (margin negatif). Pada v17 .card-header kehilangan padding asal
+   (shim §0b memulihkannya), jadi margin negatif itu MELURUH tab keluar
+   kad — tarik balik; tab duduk rata dalam padding header. */
 body.tm-page .card-header-tabs {
-	margin-right: -0.625rem;
-	margin-left: -0.625rem;
+	margin-right: 0;
+	margin-left: 0;
 	margin-bottom: -1px;
 	border-bottom: 0;
 }
@@ -661,7 +685,10 @@ body:not(.full-width) .page-container[data-page-route="travel-manager"] .page-bo
 	margin-top: 8px;
 	padding-top: 10px;
 }
-/* Pautan sidebar — pautan mudah & item induk section */
+/* Pautan sidebar — pautan mudah & item induk section.
+   [v83] item ber-route kini <a href> SEBENAR (bukan <button>) —
+   right-click/middle-click pelayar boleh buka tab baharu; netralkan
+   gaya pautan stok (underline) supaya rupa kekal seperti dulu. */
 .tm-side-link {
 	display: flex;
 	align-items: center;
@@ -674,6 +701,7 @@ body:not(.full-width) .page-container[data-page-route="travel-manager"] .page-bo
 	border-radius: var(--radius);
 	cursor: pointer;
 	color: var(--ink-gray-8);
+	text-decoration: none;
 	font-size: var(--text-sm);
 	font-weight: var(--font-weight-semibold);
 	white-space: nowrap;
@@ -2162,6 +2190,52 @@ body.tm-booking-active input {
 	background: none;
 	color: var(--ink-gray-8);
 }
+/* Ikon aksi bersebelahan (guest link + tukar + unlink) — sedikit jarak. */
+.mba-tv-link-btn + .mba-tv-link-btn {
+	margin-left: 8px;
+}
+
+/* ── Dialog Link/Tukar Traveller (tab Travellers — Dis 2026) ── */
+.mba-lt .mba-lt-search {
+	margin-bottom: 8px;
+}
+.mba-lt .mba-lt-results {
+	max-height: 260px;
+	overflow-y: auto;
+	border: 0.5px solid var(--outline-gray-2);
+	border-radius: 8px;
+}
+.mba-lt .mba-lt-empty {
+	padding: 12px 10px;
+	color: var(--ink-gray-6);
+}
+.mba-lt .mba-lt-row {
+	padding: 8px 10px;
+	cursor: pointer;
+	border-bottom: 0.5px solid var(--outline-gray-2);
+}
+.mba-lt .mba-lt-row:last-child {
+	border-bottom: 0;
+}
+.mba-lt .mba-lt-row:hover {
+	background: var(--control-bg-on-hover, rgba(0, 0, 0, 0.03));
+}
+.mba-lt .mba-lt-sub {
+	color: var(--ink-gray-6);
+}
+.mba-lt .mba-lt-confirm-box {
+	margin-top: 10px;
+	padding: 10px;
+	border: 0.5px solid var(--outline-gray-2);
+	border-radius: 8px;
+}
+.mba-lt .mba-lt-warn {
+	margin-top: 8px;
+	padding: 8px 10px;
+	border-radius: 6px;
+	background: var(--alert-orange-bg, #fff7e6);
+	color: var(--alert-orange, #b35900);
+}
 
 /* Toolbar 2 baris: Baris 1 carian + butang Filter; Baris 2 kiri (paparan)
    lawan kanan (bilangan baris + muat turun + Order By). */
@@ -3117,6 +3191,29 @@ button.mba-crumb:hover { color: var(--ink-blue-8); }
 	text-align: left;
 	overflow-wrap: anywhere;
 }
+
+/* Butang pencil Sales Person — inline selepas pautan consultant pada rail
+   "Sales & Channel" (TM/SM). Ikon kecil jejak butang Pay. */
+.mba-bkg-sp-btn {
+	display: inline-flex;
+	align-items: center;
+	vertical-align: middle;
+	flex: 0 0 auto;
+	margin-left: 6px;
+	padding: 2px;
+	border: 1px solid var(--outline-gray-1);
+	border-radius: var(--radius);
+	background: var(--surface-elevation-1);
+	color: var(--ink-gray-6);
+	cursor: pointer;
+	line-height: 1;
+}
+.mba-bkg-sp-btn:hover {
+	color: var(--ink-blue-7);
+	border-color: var(--outline-blue-5);
+	background: var(--surface-blue-2);
+}
+.mba-bkg-sp-btn .icon { width: 11px; height: 11px; }
 
 .mba-bkg-cust-actions {
 	display: flex;

@@ -350,12 +350,15 @@ class SalesTeamAdminApiTestCase(IntegrationTestCase):
 	def test_new_group_document_is_detected_without_is_new(self):
 		# Frappe v17: get_doc({...}).is_new() == False — API mesti menganggap
 		# dokumen tanpa nama sebagai baharu (group_name mesti tersimpan).
-		res = sales_team_admin.save_sales_group({**self.payload, "create_node": True,
-			"node_parent": "Sales Team"})
+		# Node auto-created masih KOSONG → HoS mesti ditinggalkan kosong
+		# (HoS mesti ahli group — ditetapkan selepas ahli ditambah).
+		res = sales_team_admin.save_sales_group({**self.payload, "head_of_sales": "",
+			"create_node": True, "node_parent": "Sales Team"})
 		group = frappe.get_doc("Sales Group", res["name"])
 		self.assertEqual(group.group_name, self.payload["group_name"])
 		self.assertEqual(group.node_auto_created, 1)
 		self.assertEqual(group.sales_person_node, group.name)
+		self.assertIsNone(group.head_of_sales)
 
 	def test_group_on_existing_node_is_not_flagged_auto_created(self):
 		res = sales_team_admin.save_sales_group({**self.payload,
@@ -383,8 +386,8 @@ class SalesTeamAdminApiTestCase(IntegrationTestCase):
 			self.existing_node)
 
 	def test_rename_renames_only_the_auto_created_node(self):
-		res = sales_team_admin.save_sales_group({**self.payload, "create_node": True,
-			"node_parent": "Sales Team"})
+		res = sales_team_admin.save_sales_group({**self.payload, "head_of_sales": "",
+			"create_node": True, "node_parent": "Sales Team"})
 		new_name = f"ST Renamed Auto {self.tag}"
 		res2 = sales_team_admin.save_sales_group({"name": res["name"], "group_name": new_name,
 			"sales_person_node": res["sales_person_node"]})
@@ -393,8 +396,8 @@ class SalesTeamAdminApiTestCase(IntegrationTestCase):
 		self.assertFalse(frappe.db.exists("Sales Person", res["name"]))
 
 	def test_rename_to_existing_sales_person_name_is_blocked_for_auto_node(self):
-		res = sales_team_admin.save_sales_group({**self.payload, "create_node": True,
-			"node_parent": "Sales Team"})
+		res = sales_team_admin.save_sales_group({**self.payload, "head_of_sales": "",
+			"create_node": True, "node_parent": "Sales Team"})
 		self.assertRaises(frappe.ValidationError, sales_team_admin.save_sales_group,
 			{"name": res["name"], "group_name": self.existing_node,
 			 "sales_person_node": res["sales_person_node"]})

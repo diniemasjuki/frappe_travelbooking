@@ -175,6 +175,8 @@ def get_voucher_usage(voucher: str = "", search: str = "",
 			OR IFNULL(u.booking, '') LIKE %(search)s)""")
 	where = ("WHERE " + " AND ".join(conds)) if conds else ""
 
+	# [v15] HANYA baris yang voucher-nya MASIH WUJUD (linked by ID) —
+	# baris yatim (voucher dipadam terus, cth force/bench) tidak disenarai.
 	rows = frappe.db.sql(
 		"""
 		SELECT
@@ -187,6 +189,7 @@ def get_voucher_usage(voucher: str = "", search: str = "",
 			u.booking,
 			u.discount_amount
 		FROM `tabVoucher Usage` u
+		INNER JOIN `tabVoucher` v ON v.name = u.voucher
 		LEFT JOIN `tabCustomer` c ON c.name = u.customer
 		{where}
 		ORDER BY u.creation DESC
@@ -202,6 +205,7 @@ def get_voucher_usage(voucher: str = "", search: str = "",
 			COALESCE(SUM(u.discount_amount), 0) AS total_discount,
 			COUNT(DISTINCT u.customer) AS customers
 		FROM `tabVoucher Usage` u
+		INNER JOIN `tabVoucher` v ON v.name = u.voucher
 		LEFT JOIN `tabCustomer` c ON c.name = u.customer
 		{where}
 		""".format(where=where),
@@ -239,12 +243,15 @@ def get_voucher_dashboard() -> dict:
 			as_dict=True,
 		)
 	}
+	# Penggunaan = baris Voucher Usage yang voucher-nya masih wujud sahaja
+	# (baris yatim diabaikan — sama semantik dgn halaman sejarah).
 	usage_agg = frappe.db.sql(
 		"""
 		SELECT COUNT(*) AS uses,
-			COALESCE(SUM(discount_amount), 0) AS total_discount,
-			COUNT(DISTINCT customer) AS customers
-		FROM `tabVoucher Usage`
+			COALESCE(SUM(u.discount_amount), 0) AS total_discount,
+			COUNT(DISTINCT u.customer) AS customers
+		FROM `tabVoucher Usage` u
+		INNER JOIN `tabVoucher` v ON v.name = u.voucher
 		""",
 		as_dict=True,
 	)[0]
@@ -286,6 +293,7 @@ def get_voucher_dashboard() -> dict:
 		SELECT u.name, u.creation, u.voucher, u.customer, u.booking,
 			u.discount_amount, c.customer_name AS customer_name
 		FROM `tabVoucher Usage` u
+		INNER JOIN `tabVoucher` v ON v.name = u.voucher
 		LEFT JOIN `tabCustomer` c ON c.name = u.customer
 		ORDER BY u.creation DESC
 		LIMIT 8

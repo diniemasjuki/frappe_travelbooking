@@ -32,6 +32,13 @@ def get_settings() -> dict:
 		return cached
 
 	doc = frappe.get_cached_doc("Sales Team Settings")
+	# [v82] write-back dibaca MENTAH daripada tabSingles — frappe.get_doc
+	# mempra-isi medan Single yang tiada baris dengan nilai lalai doctype
+	# (bukan None), jadi `doc.get()` tidak boleh membezakan "belum pernah
+	# disimpan". Tiada baris = default AKTIF (default 1); baris "0" = OFF.
+	_writeback = frappe.db.get_singles_dict("Sales Team Settings").get(
+		"writeback_sales_team"
+	)
 	cached = {
 		"evaluation_currency": doc.evaluation_currency or "MYR",
 		"hq_company": doc.hq_company or None,
@@ -40,6 +47,7 @@ def get_settings() -> dict:
 		"approve_commission_on_si_status": doc.approve_commission_on_si_status or "Paid",
 		"clawback_on_cancel": bool(doc.clawback_on_cancel),
 		"fx_max_age_days": cint(doc.fx_max_age_days),
+		"writeback_sales_team": True if _writeback is None else bool(cint(_writeback)),
 	}
 	setattr(frappe.local, _SETTINGS, cached)
 	return cached

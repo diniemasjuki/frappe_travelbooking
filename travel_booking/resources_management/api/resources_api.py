@@ -912,3 +912,132 @@ def get_crew_directory(search: str = "", status: str = "", grade: str = "",
         "by_status": {s: by_status.get(s, 0) for s in
                       ("Active", "Inactive", "On Leave")},
     }
+
+
+# ══════════════════════════════════════════════
+# CIPTA / SIMPAN / PADAM — crew master (CRUD penuh direktori)
+# ══════════════════════════════════════════════
+
+# Tulis master crew = 3 role (selari DocPerm Crew: Tour Operator ada
+# create/write; Accounts User BACA sahaja). Padam = pengurusan sahaja
+# (DocPerm Crew: Operator TIADA delete; corak delete_traveller).
+CREW_WRITE_ROLES = ["System Manager", "Tour Manager", "Tour Operator"]
+CREW_DELETE_ROLES = ["System Manager", "Tour Manager"]
+
+# Medan senarai putih suntingan in-page — medan `user` (Link User) diurus
+# borang doctype standard (Link field mencetus 403 DocPerm utk role
+# custom; corak komen customer_groups tm_customer.js).
+CREW_FIELDS = ("crew_name", "status", "grade", "role_position",
+               "department", "email", "phone", "notes")
+CREW_SELECT_OPTIONS = {
+    "status": ("Active", "Inactive", "On Leave"),
+    "grade": ("Captain", "Co-Captain"),
+    "role_position": ("Tour Leader", "Chief Journey", "Driver", "Guide",
+                      "Staff", "Other"),
+    "department": ("Operations", "Transport", "Hospitality"),
+}
+
+
+def _require_crew_write():
+    user_roles = set(frappe.get_roles())
+    if not any(role in CREW_WRITE_ROLES for role in user_roles):
+        frappe.throw(
+            _("You do not have permission to modify crew. Required roles: {0}")
+            .format(", ".join(CREW_WRITE_ROLES)),
+            frappe.PermissionError,
+        )
+
+
+def _require_crew_delete():
+    user_roles = set(frappe.get_roles())
+    if not any(role in CREW_DELETE_ROLES for role in user_roles):
+        frappe.throw(
+            _("Only Tour Manager / System Manager can delete crew."),
+            frappe.PermissionError,
+        )
+
+
+def _validate_crew_values(values: dict) -> None:
+    """Nilai medan Select mesti dalam pilihan doctype (validasi awal —
+    doctype validate tetap berjalan pada doc.save())."""
+    for field, allowed in CREW_SELECT_OPTIONS.items():
+        v = (values.get(field) or "").strip() if values.get(field) else ""
+        if v and v not in allowed:
+            frappe.throw(_("Invalid {0}: {1}.").format(
+                field.replace("_", " "), v))
+
+
+@frappe.whitelist(methods=["POST"])
+def create_crew(values: dict) -> dict:
+    """Cipta master Crew baharu daripada dialog halaman Crew (Travel
+    Manager). Wajib crew_name (autoname doctype = field:crew_name — nama
+    mesti unik); medan pilihan: status/grade/role_position/department/
+    email/phone/notes. Akaun User (Link) diurus borang doctype standard.
+
+    doc.insert() penuh — validate_email & auto_fetch_user_email
+    controller Crew berjalan."""
+    _require_crew_write()
+    values = values or {}
+    crew_name = str(values.get("crew_name") or "").strip()
+    if not crew_name:
+        frappe.throw(_("Full Name is required."))
+    if frappe.db.exists("Crew", crew_name):
+        frappe.throw(_("A crew named {0} already exists.").format(crew_name))
+    _validate_crew_values(values)
+
+    doc = frappe.new_doc("Crew")
+    doc.crew_name = crew_name
+    for field in CREW_FIELDS:
+        if field == "crew_name":
+            continue
+        v = values.get(field)
+        if v not in (None, ""):
+            doc.set(field, str(v).strip() if isinstance(v, str) else v)
+    if not doc.get("status"):
+        doc.status = "Active"
+    doc.flags.ignore_permissions = True
+    doc.insert()
+    return {"name": doc.name, "crew_name": doc.crew_name,
+        "status": doc.status}
+
+
+@frappe.whitelist(methods=["POST"])
+def save_crew(name: str, values: dict) -> dict:
+    """Simpan medan tersenarai SATU crew daripada dialog halaman Crew.
+    Medan senarai putih sahaja; doc.save() penuh — validasi & hooks
+    doctype berjalan."""
+    _require_crew_write()
+    if not name or not frappe.db.exists("Crew", name):
+        frappe.throw(_("Crew {0} not found.").format(name or ""),
+            frappe.DoesNotExistError)
+    values = values or {}
+    _validate_crew_values(values)
+
+    doc = frappe.get_doc("Crew", name)
+    for field in CREW_FIELDS:
+        if field in values:
+            v = values[field]
+            doc.set(field, str(v).strip() if isinstance(v, str) else v)
+    doc.flags.ignore_permissions = True
+    doc.save()
+    return {"name": doc.name, "status": doc.status}
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_crew(name: str) -> dict:
+    """Padam SATU crew (pengurusan sahaja). DITOLAK bila Crew Allocation
+    masih berpaut (slot seumur hidup) — pengguna diarah reassign /
+    buang alokasi di /app/travel-resources dahulu."""
+    _require_crew_delete()
+    if not name or not frappe.db.exists("Crew", name):
+        frappe.throw(_("Crew {0} not found.").format(name or ""),
+            frappe.DoesNotExistError)
+
+    linked = frappe.db.count("Crew Allocation", {"crew": name})
+    if linked:
+        frappe.throw(_("{0} crew slot allocation(s) still link to this "
+            "crew — remove them in /app/travel-resources before "
+            "deleting.").format(linked))
+
+    frappe.delete_doc("Crew", name, ignore_permissions=True)
+    return {"deleted": name}

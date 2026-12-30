@@ -378,7 +378,7 @@ def _traveller_missing_fields(tvl, has_passport_image: bool = False) -> list:
     return missing
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT", "DELETE"], rate_limit=None)
 def save_booking_traveller(booking_number: str, slot_name: str,
                             section: str = "passport",
                             sections: str = "",
@@ -1627,7 +1627,7 @@ def _sanitize_extracted(extracted: dict) -> dict:
     return {k: v for k, v in (extracted or {}).items() if not str(k).startswith("_")}
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT", "DELETE"])
 # SECURITY FIX (P2/W1): rate limit — endpoint ni jalankan AI-vision +
 # Tesseract OCR (bajet 45s+30s per panggilan, di-bill per call) dan
 # forward imej ke API AI luaran. Tanpa had, bot boleh salur kos + longsi
@@ -2046,7 +2046,7 @@ def request_document_update(slot_name: str):
     return {"status": "ok"}
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT", "DELETE"], rate_limit=None)
 def confirm_traveller_documents(booking_number: str, slot_name: str,
                                 guest_token: str = ""):
     """Butang pengesahan akhir (bar bawah form docs): customer ATAU guest
@@ -2131,7 +2131,7 @@ def confirm_traveller_documents(booking_number: str, slot_name: str,
     }
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT", "DELETE"], rate_limit=None)
 def get_countries():
     """Return list of countries dari Frappe Country doctype.
 
@@ -2344,7 +2344,7 @@ def request_guest_passport_link(booking_number: str = "", slot_name: str = "",
     }
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT", "DELETE"], rate_limit=None)
 def verify_guest_token(token: str = ""):
     """Sahkan token & pulangkan konteks slot untuk guest form (allow_guest).
 
@@ -2635,7 +2635,7 @@ def get_slot_file(booking_number: str, slot_name: str, field: str = "passport_im
     return _serve_traveller_file(slot.traveller, field)
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT", "DELETE"], rate_limit=None)
 def get_guest_file(token: str = "", field: str = "passport_image"):
     """Pulangkan fail passport/visa (base64 data URL) untuk slot yang
     diakses guest via token link. Token sahkan akses (token + expiry +

@@ -1,4 +1,13 @@
 // travel_booking/module_admin_portal/page/travel_manager/travel_manager.js
+// TRAVEL MANAGER v83 — SIDEBAR <a> OPEN-IN-NEW-TAB + SUB-MENU
+// (v83 [Dec 2026, arahan pemilik]: item sidebar ber-route kini <a href>
+//  SEBENAR — right-click → "Open link in new tab" & middle-click jalan
+//  native (klik kiri masih SPA set_route). Trip ber-anak SEMULA: Travel
+//  Date + Package Offers jadi sub-menu Trip; 'All Booking' → 'Booking'
+//  (INDUK — anak: by Group Batch, Reservation); 'All Booking Addon' →
+//  'Addon Booking' (INDUK — anak: Addon Reservation); 'All Travellers'
+//  → 'Travellers'; 'Cancellation Request: Booking | Addon' →
+//  'Cancellation Request'.)
 // TRAVEL MANAGER v12 — MENU NAVIGATION 5 BAHAGIAN
 // (v12 [Dec 2026]: sidebar distruktur semula mengikut MENU NAVIGATION
 //  baharu pemilik — 5 header bahagian TIDAK boleh diklik (Product
@@ -35,32 +44,42 @@
 //   🧭 Travel Manager            ☰  ⟳        breadcrumb strip
 //   [🗺️ Trip ▾][👥 Booking Group][📄 Booking] .tm-body (cards on phone,
 //                                              tables ≥992px)
+//   PRODUCT MANAGEMENT
 //   🗺️ Trip                 →  trip list → trip directory
-//                              (+ 3-step "New Trip" wizard)
-//      ├─ 🚢 Cruise Schedule → sailing schedule list → schedule detail
-//      │                       (manage Trip Cruise Schedule tanpa akses
-//      │                       borang doctype — Nov 2026)
-//      ├─ 🎁 Trip Addon      → addon list → addon detail (pakej harga +
-//      │                       scoping — sub-menu Trip, Nov 2026)
-//      ├─ 📅 Travel Dates    → direktori SEMUA tarikh aras-trip — pantau
-//      │                       & urus beramai-ramai (bulk — Nov 2026)
-//      └─ 📦 Package Offers  → direktori SEMUA offer aras-trip (bulk)
-//   👥 Booking   →  route 'booking' dalam page ini — senarai
-//                              FLAT semua booking (tanpa melalui travel
-//                              date), created on terkini dahulu (Nov 2026)
-//      ├─ 🗂️ Booking Group   → route 'booking-group' — view penuh kumpulan
-//      │                       booking (group/batch → detail → booking info
-//      │                       → rooming) dipindah daripada route 'booking'
-//      │                       (manage-booking-app dideprekat)
-//      ├─ 🎁 Addon Booking    → route 'addon-booking' — senarai flat semua
-//      │                       Booking Addon merentas trip (Nov 2026)
-//      └─ 🧳 Traveller        → route 'traveller' — direktori semua profil
-//                              doctype Traveller (Nov 2026)
+//      ├─ 📅 Travel Date     → direktori SEMUA tarikh aras-trip — bulk
+//      │                       manage & monitor (sub-menu Trip — v83)
+//      └─ 📦 Package Offers  → direktori SEMUA offer aras-trip — bulk
+//                              (sub-menu Trip — v83)
+//   🚢 Cruise Schedule       → sailing schedule list → schedule detail
+//   ✈️ Flight Schedule       → direktori Flight documents (PNR)
+//   🎁 Addon                 → addon list → addon detail (pakej harga)
+//   BOOKING MANAGEMENT
+//   📊 Booking Dashboard Timeline → KPI + departures + status
+//   👥 Booking               → route 'booking' — senarai FLAT semua
+//                              booking, created on terkini dahulu
+//      ├─ 🗂️ by Group Batch  → route 'booking-group' — view penuh
+//      │                       kumpulan booking (group/batch → detail →
+//      │                       booking info → rooming; 'new' = wizard)
+//      └─ 🎫 Reservation     → route 'reservations' — direktori
+//                              Booking Reservation semua booking
+//   🎁 Addon Booking         → route 'addon-booking' — senarai flat
+//                              semua Booking Addon merentas trip
+//      └─ 🎟️ Addon Reservation → route 'addon-reservations' — direktori
+//                              baris Booking Addon Item semua order
+//   ⚠️ Cancellation Request  → keputusan pembatalan Booking | Addon
+//   INDIVIDUALS
+//   🧳 Travellers            → route 'traveller' — direktori semua profil
+//                              doctype Traveller (Customers / Customers
+//                              B2B / Crew juga item bahagian ini)
 //
-// Trip menu ber-anak: header section dapat caret ▾ — klik buka/tutup
-// COLLAPSIBLE section (.tm-side-sub — Cruise Schedule, Trip Addon, Travel
-// Dates, Package Offers); label induk kekal navigasi ke senarai trip.
-// Keadaan terbuka/sorok (hide/show sidebar) kekal melalui localStorage.
+// [v83] SEMUA item ber-route = <a href> sebenar — klik kiri = SPA
+// (set_route); right-click / middle-click / Ctrl-click = pelayar buka
+// URL dalam TAB BAHARU secara native. Item ber-anak (Trip, Booking,
+// Addon Booking, Voucher, Price Rules, Sales Person, Affiliate,
+// Definitions) dapat caret ▾ — klik caret buka/tutup COLLAPSIBLE
+// section (.tm-side-sub); label induk ber-route kekal navigasi ke
+// route induk. Keadaan terbuka/sorok (hide/show sidebar) kekal
+// melalui localStorage.
 //
 // PHONE (<992px): sidebar jadi off-canvas — dibuka daripada butang ☰
 // terapung dengan backdrop; Frappe's phone nav (bottom bar: Home/Search/…)
@@ -100,18 +119,18 @@
 //   /app/travel-manager/booking-group/batch/<B>/<BK>
 //                                          → PAGE BOOKING ORDER dalam
 //                                            direktori group/batch itu
-//   /app/travel-manager/addon-booking      → All Booking Addon (senarai flat
+//   /app/travel-manager/addon-booking      → Addon Booking (senarai flat
 //                                            semua Booking Addon — creation
 //                                            DESC)
-//   /app/travel-manager/reservations       → All Booking Reservations
+//   /app/travel-manager/reservations       → Booking Reservation
 //                                            (direktori Booking Reservation)
-//   /app/travel-manager/addon-reservations → All Addon Reservation
+//   /app/travel-manager/addon-reservations → Addon Reservation
 //                                            (direktori baris Booking
 //                                            Addon Item)
 //   /app/travel-manager/cancellation-requests
-//                                          → Cancellation Request:
-//                                            Booking | Addon (tab + keputusan)
-//   /app/travel-manager/traveller          → All Travellers (direktori
+//                                          → Cancellation Request
+//                                            (tab + keputusan)
+//   /app/travel-manager/traveller          → Travellers (direktori
 //                                            profil doctype Traveller —
 //                                            carian server-side)
 //   /app/travel-manager/customer           → Customers (direktori semua
@@ -131,9 +150,20 @@
 //                                            resources)
 //   /app/travel-manager/vouchers           → Voucher (direktori + toggle)
 //   /app/travel-manager/price-rules        → Price Rules (direktori + toggle)
-//   /app/travel-manager/sales-persons      → Sales Persons (laporan prestasi)
-//   /app/travel-manager/affiliates         → Affiliates (Sales Partner) —
-//                                            BACA sahaja (app 'affiliate')
+//   /app/travel-manager/sales-persons/dashboard → Dashboard Sales Person
+//                                            (PAGE UTAMA menu Sales Person;
+//                                            anak: Sales Person, Sales
+//                                            Commission, Sales Payout,
+//                                            Sales Groups, Sales Setting)
+//   /app/travel-manager/affiliates/dashboard → Dashboard Affiliate (Sales
+//                                            Partner — PAGE UTAMA menu;
+//                                            anak: Affiliate, Affiliate
+//                                            Commission, Affiliate Payout,
+//                                            Affiliate Setting)
+//   /app/travel-manager/sales-settings     → Sales Setting (page khas —
+//                                            Sales Team Settings)
+//   /app/travel-manager/affiliate-settings → Affiliate Setting (page khas —
+//                                            Affiliate Settings)
 //   /app/travel-manager/price-categories   → Definitions: Manage Price
 //                                            Category (reuse trip_manager)
 //   /app/travel-manager/trip-destinations  → Definitions: Manage Trip
@@ -199,9 +229,10 @@
 //   tm_voucher.js         — [v14] Voucher: vouchers/list (senarai urus
 //                          + modal detail: usage history / toggle /
 //                          edit / delete) & vouchers/history[/<vch>]
-//   tm_promotions.js      — [v15] Promotions Dashboard (route
-//                          'promotions'): KPI + TOP promo + expiring +
-//                          aktiviti terkini utk voucher & price rule
+//   tm_promotions.js      — [v16] Dashboard BERASINGAN per enjin promosi
+//                          (page utama): vouchers/dashboard &
+//                          price-rules/dashboard — KPI + TOP promo +
+//                          expiring + aktiviti terkini
 //   tm_price_rule.js      — [v15] Price Rule (konsep voucher):
 //                          price-rules/list (senarai urus + modal
 //                          detail: usage history / toggle / edit /
@@ -213,8 +244,20 @@
 //                          DIBUANG — laporan 90 hari tanpa group/komisen)
 //   tm_sales_payout.js    — [v81] Sales Team: Tutup Bulan (tier & bonus HoS)
 //                          + Payout (JE, PE, baucar bayaran) + cas semula
+//                          + [Dec 2026] Release Early — lepaskan komisen
+//                          Provisional terpilih ke period semasa (advanced
+//                          payout, bahagian base sahaja; bendera
+//                          released_early + pengawal sync kedua-dua modul)
+//   tm_sales_dashboard.js — [Dec 2026 reorganize] Dashboard berasingan
+//                          (page utama menu Sales Person & Affiliate):
+//                          sales-persons/dashboard & affiliates/dashboard —
+//                          KPI + TOP person/group/affiliate + status
+//                          komisen/payout + aktiviti terkini
 //   tm_definitions.js     — enjin direktori master generik (4 Definitions)
 //   tm_settings.js        — App Setting + Website Setting (single editor)
+//   tm_sales_settings.js  — [Dec 2026] Sales Setting + Affiliate Setting —
+//                          halaman khas (page utama tetapan; user tidak
+//                          buka borang doctype terus)
 //   (tm_booking_mgmt.js   — view lama, DIBUANG Dec 2026 — telah DEPREKAT
 //                          dan tidak pernah di-include)
 
@@ -318,15 +361,20 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 		// item ber-anak TANPA route sendiri (Definitions). Bekas sub-menu
 		// Trip/Booking dipermetahkan jadi item rata (arahan menu).
 		const NAV = [
-			{ title: 'Product Management', items: [
-				{ key: 'trip', route: 'trip', icon: '🗺️',
-					label: 'Trip', desc: 'Trip list + directory' },
-				{ key: 'travel-dates', route: 'travel-dates', icon: '📅',
-					label: 'Travel Date',
-					desc: 'All date groups across trips — bulk manage & monitor' },
-				{ key: 'package-offers', route: 'package-offers', icon: '📦',
-					label: 'Package Offers',
-					desc: 'All offers across trips — bulk manage & monitor' },
+		{ title: 'Product Management', items: [
+			// [v83 arahan pemilik] Trip ber-anak SEMULA — klik induk →
+			// senarai trip; Travel Date & Package Offers jadi sub-menu
+			// (caret ▾, corak Voucher).
+			{ key: 'trip', route: 'trip', icon: '🗺️',
+				label: 'Trip', desc: 'Trip list + directory',
+				children: [
+					{ key: 'travel-dates', route: 'travel-dates', icon: '📅',
+						label: 'Travel Date',
+						desc: 'All date groups across trips — bulk manage & monitor' },
+					{ key: 'package-offers', route: 'package-offers', icon: '📦',
+						label: 'Package Offers',
+						desc: 'All offers across trips — bulk manage & monitor' },
+				] },
 				{ key: 'cruise-schedule', route: 'cruise-schedule', icon: '🚢',
 					label: 'Cruise Schedule', desc: 'Sailing schedules & cabin rates' },
 				{ key: 'flight-schedule', route: 'flight-schedule', icon: '✈️',
@@ -339,55 +387,64 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 				{ key: 'booking-timeline', route: 'booking-timeline', icon: '📊',
 					label: 'Booking Dashboard Timeline',
 					desc: 'KPI + upcoming departures + status overview' },
+				// [v83 arahan pemilik] 'All Booking' → 'Booking' (INDUK) —
+				// klik induk → senarai flat; Booking by Group | Batch +
+				// Booking Reservation jadi anak (corak Trip/Voucher).
 				{ key: 'booking', route: 'booking', icon: '👥',
-					label: 'All Booking',
-					desc: 'All bookings — flat list, newest first' },
+					label: 'Booking',
+					desc: 'All bookings — flat list, newest first',
+					children: [
+						{ key: 'booking-group', route: 'booking-group', icon: '🗂️',
+							label: 'by Group Batch',
+							desc: 'Groups · bookings · travellers · rooms — full booking manager' },
+						{ key: 'reservations', route: 'reservations', icon: '🎫',
+							label: 'Reservation',
+							desc: 'Every traveller reservation across bookings' },
+					] },
+				// [v83 arahan pemilik] 'All Booking Addon' → 'Addon Booking'
+				// (INDUK) — Addon Reservation jadi anak.
 				{ key: 'addon-booking', route: 'addon-booking', icon: '🎁',
-					label: 'All Booking Addon',
-					desc: 'All add-on orders across trips — flat list, newest first' },
-				{ key: 'booking-group', route: 'booking-group', icon: '🗂️',
-					label: 'Booking by Group | Batch',
-					desc: 'Groups · bookings · travellers · rooms — full booking manager' },
-				{ key: 'reservations', route: 'reservations', icon: '🎫',
-					label: 'All Booking Reservations',
-					desc: 'Every traveller reservation across bookings' },
-				{ key: 'addon-reservations', route: 'addon-reservations', icon: '🎟️',
-					label: 'All Addon Reservation',
-					desc: 'Every add-on line (Booking Addon Item) across orders' },
+					label: 'Addon Booking',
+					desc: 'All add-on orders across trips — flat list, newest first',
+					children: [
+						{ key: 'addon-reservations', route: 'addon-reservations', icon: '🎟️',
+							label: 'Addon Reservation',
+							desc: 'Every add-on line (Booking Addon Item) across orders' },
+					] },
 				{ key: 'cancellation-requests', route: 'cancellation-requests',
 					icon: '⚠️',
-					label: 'Cancellation Request: Booking | Addon',
+					label: 'Cancellation Request',
 					desc: 'Cancellation requests — review & decisions' },
 			] },
 			{ title: 'Individuals', items: [
+				// [v83 arahan pemilik] 'All Travellers' → 'Travellers'.
 				{ key: 'traveller', route: 'traveller', icon: '🧳',
-					label: 'All Travellers',
+					label: 'Travellers',
 					desc: 'All traveller profiles — docs, contacts, bookings' },
 				// [Nov 2026] Direktori customer — urus customer tanpa borang
 				// doctype: contacts/address, tunggakan & credit note, bookings,
 				// loyalty (bila aktif) + permukaan B2B Partner.
 				{ key: 'customer', route: 'customer', icon: '👤',
 					label: 'Customers',
-					desc: 'All customers — contacts, balances, bookings, B2B' },
+					desc: 'All customers — create/edit/delete, balances, bookings, B2B' },
 				{ key: 'b2b-partners', route: 'b2b-partners', icon: '🏢',
 					label: 'Customers B2B',
-					desc: 'Travel B2B Partner — users, discounts, contacts' },
+					desc: 'Travel B2B Partner — create/edit/delete, users, discounts' },
 				{ key: 'crew', route: 'crew', icon: '👷',
 					label: 'Crew',
-					desc: 'Crew directory — slots stay in Travel Resources' },
+					desc: 'Crew directory — create/edit in-page; slots stay in Travel Resources' },
 			] },
 			{ title: 'Sales', items: [
-				// [v15] Promotions Dashboard — ringkasan voucher + price
-				// rule (KPI, TOP promo, hampir tamat, aktiviti terkini).
-				{ key: 'promotions', route: 'promotions', icon: '📊',
-					label: 'Promotions Dashboard',
-					desc: 'Voucher & price rule performance — usage, top promo, expiring soon' },
-				// [v15] Voucher & Price Rules — sub-menu (corak affiliates):
-				// senarai urus + sejarah penggunaan.
-				{ key: 'vouchers', icon: '🏷️',
+				// [v16] Voucher & Price Rules — DASHBOARD ialah page utama
+				// setiap enjin promosi: klik parent → dashboard masing2;
+				// caret membuka anak (Dashboard / List / Usage History).
+				{ key: 'vouchers', route: 'vouchers/dashboard', icon: '🏷️',
 					label: 'Voucher',
-					desc: 'Promo vouchers — list, usage history',
+					desc: 'Voucher dashboard — usage, top promo, expiring, recent',
 					children: [
+						{ key: 'vouchers-dashboard', route: 'vouchers/dashboard',
+							icon: '📊', label: 'Voucher Dashboard',
+							desc: 'Ringkasan voucher — KPI, TOP 5, expiring, aktiviti terkini' },
 						{ key: 'vouchers-list', route: 'vouchers/list',
 							icon: '🏷️', label: 'Voucher List',
 							desc: 'Promo vouchers — create, modal detail, toggle, delete' },
@@ -395,10 +452,13 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 							icon: '🧾', label: 'Voucher Usage History',
 							desc: 'Semua penggunaan voucher — carian & ringkasan' },
 					] },
-				{ key: 'price-rules', icon: '💹',
+				{ key: 'price-rules', route: 'price-rules/dashboard', icon: '💹',
 					label: 'Price Rules',
-					desc: 'Discount rules — list, usage history',
+					desc: 'Price rule dashboard — bookings, top rule, expiring, recent',
 					children: [
+						{ key: 'price-rules-dashboard', route: 'price-rules/dashboard',
+							icon: '📊', label: 'Price Rule Dashboard',
+							desc: 'Ringkasan price rule — KPI, TOP 5, expiring, aktiviti terkini' },
 						{ key: 'price-rules-list', route: 'price-rules/list',
 							icon: '💹', label: 'Price Rule List',
 							desc: 'Price rules — create, modal detail, toggle, delete' },
@@ -406,42 +466,61 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 							icon: '🧾', label: 'Price Rule Usage History',
 							desc: 'Booking yang membawa rule dalam snapshot promosi' },
 					] },
-				// [v80] SALES TEAM — jentera jualan sales person: kumpulan
-				// (Head of Sales, tier komisen), profil & prestasi sales person,
-				// dan ledger komisen mengikut Sales Order. Atribusi kekal
-				// daripada SO.sales_team (auto untuk booking saluran Staff).
-				{ key: 'sales-groups', route: 'sales-groups', icon: '🧑‍🤝‍🧑',
-					label: 'Sales Groups',
-					desc: 'Sales groups — HoS, commission tier, monthly & annual performance' },
-				{ key: 'sales-persons', route: 'sales-persons', icon: '📈',
-					label: 'Sales Persons',
-					desc: 'Sales person profile, registered company, commissions & performance' },
-				{ key: 'sales-commissions', route: 'sales-commissions', icon: '🧾',
-					label: 'Commission Ledger',
-					desc: 'Sales person commission ledger by Sales Order' },
-				// [v81] Tutup bulan (tier + bonus HoS) dan payout komisen
-				// (Journal Entry, Payment Entry, baucar bayaran).
-				{ key: 'sales-payouts', route: 'sales-payouts', icon: '💰',
-					label: 'Month-End Close & Payout',
-					desc: 'Month-end close, commission payouts & payment vouchers' },
-				// [Dec 2026] Affiliate (Sales Partner) — DIREKTORI penuh dalam
-				// halaman ini: list (senarai + tambah), commission (urus
-				// komisen) & payout (urus payout). Doctype feature affiliate
-				// telah dimiliki modul 'Affiliate' app ini (migrasi v79);
-				// status komisen kekal auto-sync doc_events SO/SI/PE.
-				{ key: 'affiliates', icon: '🤝',
-					label: 'Affiliates (Sales Partner)',
-					desc: 'Sales Partner + affiliate profiles, commissions, payouts',
+				// [Dec 2026 reorganize — arahan pemilik] SALES PERSON — menu
+				// INDUK jentera jualan sales person; klik parent → dashboard
+				// (corak Voucher). Anak = Dashboard / list Sales Person /
+				// Sales Commission / Sales Payout / Sales Groups / Sales
+				// Setting (HALAMAN KHAS — user tidak buka borang doctype).
+				// Label standard: Sales Person, Sales Payout, Sales
+				// Commission, Sales Groups.
+				{ key: 'sales-persons', route: 'sales-persons/dashboard', icon: '📈',
+					label: 'Sales Person',
+					desc: 'Sales person dashboard — teams, commissions, payouts, settings',
 					children: [
+						{ key: 'sales-persons-dashboard', route: 'sales-persons/dashboard',
+							icon: '📊', label: 'Sales Person Dashboard',
+							desc: 'KPI + top sales person & groups + commission status + month-end close' },
+						{ key: 'sales-persons-list', route: 'sales-persons',
+							icon: '📈', label: 'Sales Person',
+							desc: 'List of sales persons — profile, registered company, commissions & performance' },
+						{ key: 'sales-commissions', route: 'sales-commissions',
+							icon: '🧾', label: 'Sales Commission',
+							desc: 'Commission ledger by order — base, tier bonus, clawback & net per order' },
+						{ key: 'sales-payouts', route: 'sales-payouts',
+							icon: '💰', label: 'Sales Payout',
+							desc: 'Month-end close, commission payouts & payment vouchers' },
+						{ key: 'sales-groups', route: 'sales-groups',
+							icon: '🧑‍🤝‍🧑', label: 'Sales Groups',
+							desc: 'Sales groups — HoS, commission tier, monthly & annual performance' },
+						{ key: 'sales-settings', route: 'sales-settings',
+							icon: '⚙️', label: 'Sales Setting',
+							desc: 'Sales Team Settings — evaluation currency, approval, clawback (page khas)' },
+					] },
+				// [Dec 2026 reorganize] AFFILIATE — menu INDUK (Sales Partner):
+				// klik parent → dashboard (corak Voucher); anak = Dashboard /
+				// list / commission / payout / Affiliate Setting (HALAMAN
+				// KHAS — user tidak buka borang doctype). Doctype feature
+				// affiliate dimiliki modul 'Affiliate' app ini (migrasi v79);
+				// status komisen kekal auto-sync doc_events SO/SI/PE.
+				{ key: 'affiliates', route: 'affiliates/dashboard', icon: '🤝',
+					label: 'Affiliate',
+					desc: 'Affiliate (Sales Partner) dashboard — profiles, commissions, payouts, settings',
+					children: [
+						{ key: 'affiliates-dashboard', route: 'affiliates/dashboard',
+							icon: '📊', label: 'Affiliate Dashboard',
+							desc: 'KPI + top affiliates + commission & payout status terkini' },
 						{ key: 'affiliates-list', route: 'affiliates',
-							icon: '📇', label: 'Affiliates',
-							desc: 'Senarai affiliate — Sales Partner + profil + tambah affiliate baharu' },
+							icon: '📇', label: 'Affiliate',
+							desc: 'List of affiliates — Sales Partner + profil + tambah affiliate baharu' },
 						{ key: 'affiliates-commission', route: 'affiliates/commission',
-							icon: '🧾', label: 'Affiliate Commissions',
+							icon: '🧾', label: 'Affiliate Commission',
 							desc: 'Senarai komisen affiliate — status auto-sync dari SO/SI' },
 						{ key: 'affiliates-payout', route: 'affiliates/payout',
-							icon: '💸', label: 'Affiliate Payouts',
+							icon: '💸', label: 'Affiliate Payout',
 							desc: 'Senarai payout komisen — mark paid / regenerate payout' },
+						{ key: 'affiliates-settings', route: 'affiliate-settings',
+							icon: '⚙️', label: 'Affiliate Setting',
+							desc: 'Affiliate Settings — referral, commission, payout schedule, AI (page khas)' },
 					] },
 			] },
 			{ title: 'Configuration', items: [
@@ -532,27 +611,36 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 				if (isActive(n)) openSections.add(n.key);
 			}));
 
-			// Satu item nav — rata ATAU collapsible ber-anak (Definitions).
+			// Satu item nav — pautan ATAU collapsible ber-anak.
+			// [v83 arahan pemilik] Item ber-route kini <a href> SEBENAR
+			// (bukan <button>): right-click → "Open link in new tab" dan
+			// middle-click pelayar jalan secara NATIVE. Klik kiri biasa
+			// masih preventDefault → set_route (SPA, tanpa reload penuh).
+			// Item TANPA route (Definitions) kekal <button> — toggle sahaja.
+			const sideHref = (n) => `/app/travel-manager/${n.route}`;
+			const sideInner = (n) => `
+					<span class="tm-nav-icon" aria-hidden="true">${n.icon}</span>
+					<span class="tm-side-label">${esc(n.label)}</span>`;
 			const renderItem = (n) => {
+				const activeCls = isActive(n) ? 'tm-nav-active' : '';
 				if (!n.children) {
 					return `
-					<button type="button"
-						class="tm-side-link ${isActive(n) ? 'tm-nav-active' : ''}"
-						data-key="${n.key}" title="${esc(n.desc)}">
-						<span class="tm-nav-icon" aria-hidden="true">${n.icon}</span>
-						<span class="tm-side-label">${esc(n.label)}</span>
-					</button>`;
+					<a href="${esc(sideHref(n))}"
+						class="tm-side-link ${activeCls}"
+						data-key="${n.key}" title="${esc(n.desc)}">${sideInner(n)}</a>`;
 				}
 				const open = openSections.has(n.key);
+				const parent = n.route
+					? `<a href="${esc(sideHref(n))}"
+							class="tm-side-link tm-side-parent ${activeCls}"
+							data-key="${n.key}" title="${esc(n.desc)}">${sideInner(n)}</a>`
+					: `<button type="button"
+							class="tm-side-link tm-side-parent ${activeCls}"
+							data-key="${n.key}" title="${esc(n.desc)}">${sideInner(n)}</button>`;
 				return `
 				<div class="tm-side-group ${open ? 'open' : ''}">
 					<div class="tm-side-head">
-						<button type="button"
-							class="tm-side-link tm-side-parent ${isActive(n) ? 'tm-nav-active' : ''}"
-							data-key="${n.key}" title="${esc(n.desc)}">
-							<span class="tm-nav-icon" aria-hidden="true">${n.icon}</span>
-							<span class="tm-side-label">${esc(n.label)}</span>
-						</button>
+						${parent}
 						<button type="button" class="tm-side-caret" data-key="${n.key}"
 							aria-haspopup="true" aria-expanded="${open ? 'true' : 'false'}"
 							title="Open/close ${esc(n.label)}">
@@ -561,12 +649,9 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 					</div>
 					<div class="tm-side-sub">
 						${n.children.map((c) => `
-						<button type="button"
+						<a href="${esc(sideHref(c))}"
 							class="tm-side-link tm-side-sub-item ${state.view === c.key ? 'tm-nav-active' : ''}"
-							data-key="${c.key}" title="${esc(c.desc)}">
-							<span class="tm-nav-icon" aria-hidden="true">${c.icon}</span>
-							<span class="tm-side-label">${esc(c.label)}</span>
-						</button>`).join('')}
+							data-key="${c.key}" title="${esc(c.desc)}">${sideInner(c)}</a>`).join('')}
 					</div>
 				</div>`;
 			};
@@ -583,10 +668,9 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 				`).join('')}
 				</nav>
 			`);
-			// Satu handler kongsi: caret = collapsible section (BUKAN
-			// navigasi); item ber-anak TANPA route (Definitions) — klik
-			// label = toggle section juga; link biasa = navigasi + tutup
-			// off-canvas telefon.
+			// Dua handler: BUTTON (caret / induk tanpa route) = collapsible
+			// section (BUKAN navigasi); ANCHOR (item ber-route) = navigasi
+			// + tutup off-canvas telefon.
 			const toggle_section = ($group, key) => {
 				const open = !$group.hasClass('open');
 				$group.toggleClass('open', open);
@@ -599,23 +683,24 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 					localStorage.setItem(SIDE_KEY_OPEN, JSON.stringify([...cur]));
 				} catch (e) { /* storage tidak tersedia */ }
 			};
-			$sidebar.find('button').on('click', function () {
-				const $b = $(this);
-				const key = $b.data('key');
-				const item = navByKey(key);
-				// Caret ATAU item ber-anak tanpa route (Definitions) —
-				// toggle section, bukan navigasi.
-				if ($b.hasClass('tm-side-caret')
-					|| (item && !item.route && item.children)) {
-					toggle_section($b.closest('.tm-side-group'), key);
-					return;
-				}
+			// BUTTON — caret ATAU induk tanpa route (Definitions) = toggle
+			// section, bukan navigasi.
+			$sidebar.find('.tm-side-caret, button.tm-side-link').on('click',
+				function () {
+					const $b = $(this);
+					toggle_section($b.closest('.tm-side-group'), $b.data('key'));
+				});
+			// ANCHOR — klik kiri biasa = navigasi SPA. Klik bermodifikator
+			// (Ctrl/Cmd/Shift/Alt) & middle-click TIDAK disekat — pelayar
+			// buka href dalam tab baharu secara native (right-click menu
+			// "Open link in new tab" juga jalan kerana <a href> sebenar).
+			$sidebar.find('a.tm-side-link').on('click', function (e) {
+				if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey
+					|| e.button !== 0) return;
+				e.preventDefault();
+				const item = navByKey($(this).data('key'));
 				if (!item) return;
 				set_sidebar(false);
-				if (item.external) {
-					frappe.set_route(item.route);  // existing Booking Group app
-					return;
-				}
 				// route boleh membawa sub-path 'a/b' (cth. 'vouchers/list') —
 				// PECAHKAN dulu kepada segmen: set_route berbilang argumen
 				// TIDAK split '/' (make_url encodeURIComponent setiap
@@ -861,9 +946,18 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 			}
 			const iStp = i('sales-persons');
 			if (iStp !== -1) {
-				state.view = 'sales-persons';
 				state.trip = null;
 				state.date = null;
+				// Sub-view 'dashboard' = PAGE UTAMA menu Sales Person (corak
+				// 'vouchers/dashboard'); segmen LAIN = NAMA sales person →
+				// detail, kosong → senarai (highlight anak 'sales-persons-list').
+				if ((route[iStp + 1] || null) === 'dashboard') {
+					state.view = 'sales-persons-dashboard';
+					render_nav();
+					load_sales_person_dashboard();
+					return;
+				}
+				state.view = 'sales-persons-list';
 				render_nav();
 				const person = route[iStp + 1] || null;
 				if (person) load_sales_person(person);
@@ -1054,12 +1148,18 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 					label: 'Booking Dashboard Timeline',
 					load: () => load_booking_timeline() },
 				{ kw: 'reservations', group: 'Booking Management',
-					label: 'All Booking Reservations',
+					label: 'Reservation',
 					load: () => load_reservations() },
 				{ kw: 'addon-reservations', group: 'Booking Management',
-					label: 'All Addon Reservation',
+					label: 'Addon Reservation',
 					load: () => load_addon_reservations() },
 				{ kw: 'cancellation-requests', group: 'Booking Management',
+					label: 'Cancellation Request',
+					load: () => load_cancellation_requests() },
+				// Alias tunggal — URL 'cancellation-request' (tanpa 's') turut
+				// dibawa ke view yang sama, highlight sidebar kekal kanonik.
+				{ kw: 'cancellation-request', view: 'cancellation-requests',
+					group: 'Booking Management',
 					label: 'Cancellation Request',
 					load: () => load_cancellation_requests() },
 				// Individuals
@@ -1070,28 +1170,27 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 					label: 'Crew',
 					load: () => load_crew_directory() },
 				// Sales
-				// [v15] Dashboard ringkasan voucher + price rule.
-				{ kw: 'promotions', group: 'Sales',
-					label: 'Promotions Dashboard',
-					load: () => load_promotions_dashboard() },
-				// [v14/v15] Voucher dipecah (sub-view + highlight sidebar
-				// tepat — corak AFF_SUB_VIEWS affiliates): 'vouchers/list'
-				// (lalai) & 'vouchers/history[/<VOUCHER>]'.
+				// [v16] Voucher dipecah (sub-view + highlight sidebar
+				// tepat — corak AFF_SUB_VIEWS affiliates): 'vouchers/
+				// dashboard' (page utama), 'vouchers/list' &
+				// 'vouchers/history[/<VOUCHER>]'.
 				{ kw: 'vouchers', group: 'Sales',
 					label: 'Voucher',
 					load: () => {
 						const r = frappe.get_route() || [];
 						const iV = r.indexOf('vouchers');
-						const sub = (r[iV + 1] || 'list').toLowerCase();
+						const sub = (r[iV + 1] || 'dashboard').toLowerCase();
 						const seg = r[iV + 2] || null;
 						const SUB_VIEWS = {
+							dashboard: { view: 'vouchers-dashboard',
+								load: load_voucher_dashboard },
 							list: { view: 'vouchers-list', load: load_vouchers },
 							history: { view: 'vouchers-history',
 								load: load_voucher_history },
 						};
 						const v = SUB_VIEWS[sub];
 						if (!v) {
-							frappe.set_route('travel-manager', 'vouchers', 'list');
+							frappe.set_route('travel-manager', 'vouchers', 'dashboard');
 							return;
 						}
 						state.view = v.view;
@@ -1099,23 +1198,26 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 						if (v === SUB_VIEWS.history) v.load(seg);
 						else v.load();
 					} },
-				// [v15] Price Rule dipecah (konsep voucher): 'price-rules/list'
-				// (lalai) & 'price-rules/history[/<RULE>]'.
+				// [v15/v16] Price Rule dipecah (konsep voucher):
+				// 'price-rules/dashboard' (page utama), 'price-rules/list'
+				// & 'price-rules/history[/<RULE>]'.
 				{ kw: 'price-rules', group: 'Sales',
 					label: 'Price Rules',
 					load: () => {
 						const r = frappe.get_route() || [];
 						const iP = r.indexOf('price-rules');
-						const sub = (r[iP + 1] || 'list').toLowerCase();
+						const sub = (r[iP + 1] || 'dashboard').toLowerCase();
 						const seg = r[iP + 2] || null;
 						const SUB_VIEWS = {
+							dashboard: { view: 'price-rules-dashboard',
+								load: load_price_rule_dashboard },
 							list: { view: 'price-rules-list', load: load_price_rules },
 							history: { view: 'price-rules-history',
 								load: load_price_rule_history },
 						};
 						const v = SUB_VIEWS[sub];
 						if (!v) {
-							frappe.set_route('travel-manager', 'price-rules', 'list');
+							frappe.set_route('travel-manager', 'price-rules', 'dashboard');
 							return;
 						}
 						state.view = v.view;
@@ -1123,33 +1225,37 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 						if (v === SUB_VIEWS.history) v.load(seg);
 						else v.load();
 					} },
-				// [Dec 2026] Affiliate dipecah 3 direktori (corak vouchers):
-				// 'affiliates/list' (lalai — senarai + tambah),
+				// [Dec 2026] Affiliate dipecah 4 direktori (corak vouchers):
+				// 'affiliates/dashboard' (lalai — PAGE UTAMA menu),
+				// 'affiliates/list' (senarai + tambah),
 				// 'affiliates/commission[/<PROFILE>]' (urus komisen — segmen
 				// ke-3 = tapis satu affiliate) &
 				// 'affiliates/payout[/<PROFILE>]'. state.view mengikut key
 				// anak NAV supaya highlight sidebar tepat.
 				{ kw: 'affiliates', group: 'Sales',
-					label: 'Affiliates (Sales Partner)',
+					label: 'Affiliate',
 					load: () => {
 						const r = frappe.get_route() || [];
 						const iA = r.indexOf('affiliates');
-						const sub = (r[iA + 1] || 'list').toLowerCase();
+						const sub = (r[iA + 1] || 'dashboard').toLowerCase();
 						const affSeg = r[iA + 2] || null;
 						const AFF_SUB_VIEWS = {
+							dashboard: {
+								view: 'affiliates-dashboard', label: 'Dashboard',
+								load: load_affiliate_dashboard },
 							list: {
-								view: 'affiliates-list', label: 'Affiliates',
+								view: 'affiliates-list', label: 'Affiliate',
 								load: load_affiliates },
 							commission: {
-								view: 'affiliates-commission', label: 'Affiliate Commissions',
+								view: 'affiliates-commission', label: 'Affiliate Commission',
 								load: load_aff_commissions },
 							payout: {
-								view: 'affiliates-payout', label: 'Affiliate Payouts',
+								view: 'affiliates-payout', label: 'Affiliate Payout',
 								load: load_aff_payouts },
 						};
 						const v = AFF_SUB_VIEWS[sub];
 						if (!v) {
-							frappe.set_route('travel-manager', 'affiliates', 'list');
+							frappe.set_route('travel-manager', 'affiliates', 'dashboard');
 							return;
 						}
 						state.view = v.view;
@@ -1157,12 +1263,22 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 						breadcrumb([
 							{ label: 'Travel Manager', route: ['travel-manager'] },
 							{ label: 'Sales' },
-							{ label: 'Affiliates (Sales Partner)' },
-							{ label: v.label },
+							{ label: 'Affiliate' },
+							...(v.label !== 'Affiliate' ? [{ label: v.label }] : []),
 						]);
 						v.load(v === AFF_SUB_VIEWS.list ? null : affSeg);
 					} },
-				// Configuration — Definitions (sub-menu)
+					// [Dec 2026] PAGE KHAS SETTINGS — Sales Setting & Affiliate
+					// Setting (tm_sales_settings.js). User TIDAK buka borang
+					// doctype terus; editor berkumpulan medan dalam halaman
+					// (corak App Setting / Website Setting).
+					{ kw: 'sales-settings', group: 'Sales',
+						label: 'Sales Setting',
+						load: () => load_sales_team_settings() },
+					{ kw: 'affiliate-settings', group: 'Sales',
+						label: 'Affiliate Setting',
+						load: () => load_affiliate_settings() },
+					// Configuration — Definitions (sub-menu)
 				{ kw: 'price-categories', group: 'Configuration · Definitions',
 					label: 'Manage Price Category',
 					load: () => load_price_categories() },
@@ -1185,7 +1301,9 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 			for (const leaf of LEAF_ROUTES) {
 				const iLeaf = i(leaf.kw);
 				if (iLeaf === -1) continue;
-				state.view = leaf.kw;
+				// leaf.view = alias route (cth. 'cancellation-request') yang
+				// mahu highlight sidebar kekal pada item kanonik.
+				state.view = leaf.view || leaf.kw;
 				state.trip = null;
 				state.date = null;
 				render_nav();
@@ -1291,6 +1409,14 @@ frappe.pages['travel-manager'].on_page_load = function (wrapper) {
 		// [v81] Sales Team — Tutup Bulan & Payout (SELEPAS tm_sales_team.js:
 		// kongsi gateway stm, format stMoney, pembantu dialog)
 		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_sales_payout.js" %}
+		// [Dec 2026 reorganize] Dashboard menu Sales Person & Affiliate
+		// (SELEPAS tm_sales_payout.js: kongsi gateway stm)
+		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_sales_dashboard.js" %}
+		// [Dec 2026] Sales Setting & Affiliate Setting — halaman khas
+		// (SELEPAS tm_sales_dashboard.js: kongsi gateway stm/aff + editor
+		// setInputHtml/setGroupHtml/setFillInputs/setCollect dari
+		// tm_settings.js — init const di bawah, panggilan runtime sahaja)
+		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_sales_settings.js" %}
 		// Configuration
 		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_definitions.js" %}
 		{% include "travel_booking/module_admin_portal/page/travel_manager/tm_settings.js" %}

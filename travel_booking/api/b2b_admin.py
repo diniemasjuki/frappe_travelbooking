@@ -19,7 +19,7 @@
 
 import frappe
 from frappe import _
-from frappe.utils import cint
+from frappe.utils import cint, flt
 
 from travel_booking.api.trip_command_center import (
 	TRIP_COMMAND_CENTER_ROLES,
@@ -131,12 +131,79 @@ def get_b2b_partners(search: str = "", status: str = "",
 		)
 	}
 
+	# Pilihan Billing Customer utk dialog + New Partner (Select, bukan
+	# Link: DocPerm Customer ERPNext tiada role custom Tour Manager/
+	# Operator — corak komen customer_groups tm_customer.js).
+	customer_options = frappe.db.get_all(
+		"Customer",
+		filters={"disabled": 0},
+		fields=["name", "customer_name"],
+		order_by="modified DESC",
+		limit=100,
+	)
+
 	return {
 		"rows": rows,
 		"total": total,
 		"truncated": total > len(rows),
 		"by_status": {s: by_status.get(s, 0) for s in B2B_STATUSES},
+		"customer_options": customer_options,
 	}
+
+
+# ══════════════════════════════════════════════
+# CIPTA / PADAM — partner (CRUD penuh direktori)
+# ══════════════════════════════════════════════
+
+@frappe.whitelist(methods=["POST"])
+def create_b2b_partner(values: dict) -> dict:
+	"""Cipta Travel B2B Partner baharu daripada dialog halaman Customers
+	B2B. Wajib partner_name + customer (Billing Customer); pilihan
+	contact_email / default_discount_percent / status.
+
+	Cipta = takrifan struktur harga B2B — manager-gated sama seperti
+	save_b2b_partner. doc.insert() penuh (naming series B2BP.YY.###) —
+	validasi & hooks doctype berjalan."""
+	_require_write()
+	values = values or {}
+	partner_name = str(values.get("partner_name") or "").strip()
+	if not partner_name:
+		frappe.throw(_("Partner Name is required."))
+	customer = str(values.get("customer") or "").strip()
+	if not customer or not frappe.db.exists("Customer", customer):
+		frappe.throw(_("Billing Customer {0} not found.").format(customer or ""))
+
+	status = str(values.get("status") or "Active").strip()
+	if status not in B2B_STATUSES:
+		frappe.throw(_("Invalid status {0}.").format(status))
+
+	doc = frappe.new_doc("Travel B2B Partner")
+	doc.partner_name = partner_name
+	doc.customer = customer
+	doc.status = status
+	doc.default_discount_percent = flt(values.get("default_discount_percent") or 0)
+	contact_email = str(values.get("contact_email") or "").strip()
+	if contact_email:
+		if not frappe.utils.validate_email_address(contact_email):
+			frappe.throw(_("Please enter a valid email address."))
+		doc.contact_email = contact_email
+	doc.flags.ignore_permissions = True
+	doc.insert()
+	return {"name": doc.name, "partner_name": doc.partner_name,
+		"status": doc.status}
+
+
+@frappe.whitelist(methods=["POST"])
+def delete_b2b_partner(name: str) -> dict:
+	"""Padam SATU Travel B2B Partner (pengurusan sahaja). Child partner
+	users & package discounts terpadam sekali dengan dokumen; Customer
+	billing TIDAK terjejas."""
+	_require_write()
+	if not name or not frappe.db.exists("Travel B2B Partner", name):
+		frappe.throw(_("Travel B2B Partner {0} not found.").format(name or ""),
+			frappe.DoesNotExistError)
+	frappe.delete_doc("Travel B2B Partner", name, ignore_permissions=True)
+	return {"deleted": name}
 
 
 # ══════════════════════════════════════════════

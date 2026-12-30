@@ -417,7 +417,7 @@ def _resolve_wizard_offer_context(travel_date, travel_package, package_offer):
     return package_offer_name, travel_date_name, trip_name, departure_date
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 def get_wizard_addons(travel_date: str = None, travel_package: str = None,
                       package_offer: str = None, currency: str = None):
     """Katalog addon untuk Step 2 (Add-ons) wizard /booknow — dipanggil

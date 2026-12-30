@@ -205,6 +205,33 @@ def get_traveller(name: str) -> dict:
 
 
 @frappe.whitelist()
+def get_traveller_trip_history(traveller: str) -> dict:
+	"""Sejarah perjalanan SATU traveller (tab Trip Reservation modal
+	profil direktori traveller, [Dec 2026]): SEMUA Booking Reservation
+	berpaut + ringkasan doctype Booking (trip, tarikh berangkat/pulang,
+	status booking/reservasi/pembayaran) — diisih tarikh berangkat
+	paling hampir dahulu. Reservation Cancelled turut dipapar (masih
+	sejarah perjalanan). Bacaan = 4 role desk (profil membawa PII)."""
+	_require_traveller_admin()
+	if not frappe.db.exists("Traveller", traveller):
+		frappe.throw(_("Traveller not found."), frappe.DoesNotExistError)
+
+	trips = frappe.db.sql("""
+		SELECT br.name AS reservation, br.status AS reservation_status,
+		       br.pax_type,
+		       b.name AS booking, b.booking_number, b.trip_title,
+		       b.departure_date, b.return_date,
+		       b.status AS booking_status, b.payment_status
+		FROM `tabBooking Reservation` br
+		INNER JOIN `tabBooking` b ON b.name = br.booking
+		WHERE br.traveller = %(traveller)s
+		ORDER BY b.departure_date DESC, b.creation DESC
+	""", {"traveller": traveller}, as_dict=True)
+
+	return {"trips": trips}
+
+
+@frappe.whitelist()
 def create_traveller(values: dict) -> dict:
 	"""Cipta profil traveller (v10.1 — butang + New Traveller): medan wajib
 	first_name / last_name / ic_number (name = ic_number, autoname doctype —

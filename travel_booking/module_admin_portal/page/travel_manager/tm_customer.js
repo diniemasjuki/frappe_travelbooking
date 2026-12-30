@@ -34,10 +34,10 @@
 		   isManager, webFmtLoad/webFmtDate, fmtNum, cst) secara terus.
 		   API AWAM: load_customers() / load_customer_detail(name)
 		   (dipanggil router shell).
-		   Backend: travel_booking.api.customer_admin (helper `cst`
-		   kongsi) — get_customers_directory / get_customer_detail /
-		   save_customer_info / save_customer_contact /
-		   save_customer_address.
+			   Backend: travel_booking.api.customer_admin (helper `cst`
+			   kongsi) — get_customers_directory / get_customer_detail /
+			   create_customer / delete_customer / save_customer_info /
+			   save_customer_contact / save_customer_address.
 			   Komponen: senarai = tmDataTable() kongsi susun atur SENARAI
 			   RUJUKAN (v10: tajuk+pill, strip ringkasan .tblk-summary, toolbar,
 			   kad telefon <992px / jadual ≥992px, pager; EXT serverSearch +
@@ -60,6 +60,7 @@
 		let custDt = null;        // instance tmDataTable
 		let custTotal = 0;        // jumlah rekod server (amaran cap & strip)
 		let custLoyaltyOn = false;
+		let custCustomerGroups = []; // pilihan group utk dialog + New Customer
 		let custDetail = null;    // respons get_customer_detail semasa
 		let custDetailName = null;
 
@@ -149,6 +150,11 @@
 		});
 		// Detail — dialog & deep-link.
 		$body.on('click', '#tm-cust-edit-info', () => cust_edit_info_dialog());
+		// + New Customer — delegasi pada $body (kekal hidup merentas
+		// render senarai).
+		$body.on('click', '#tm-cust-new', () => cust_create_customer_dialog());
+		// 🗑 Delete customer (detail page — kad Info).
+		$body.on('click', '#tm-cust-del', () => cust_delete_customer());
 		$body.on('click', '.tm-cust-edit-contact', function (e) {
 			e.stopPropagation();
 			const ct = (custDetail?.contacts || [])
@@ -181,6 +187,7 @@
 			custRows = (data?.customers || []).slice();
 			custTotal = parseInt(data?.total, 10) || custRows.length;
 			custLoyaltyOn = !!data?.loyalty_enabled;
+			custCustomerGroups = data?.customer_groups || [];
 			custDt = null;
 
 			// Kolum direktori — Loyalty bersyarat (feature-detect server).
@@ -208,6 +215,8 @@
 				title: '👤 Customer',
 				countId: 'tm-cust-count',
 				summary: custSummaryHtml,
+				actions: `${custCanWrite ? `<button type="button"
+					id="tm-cust-new" class="btn btn-default btn-sm">+ New Customer</button>` : ''}`,
 				pageSize: 25,
 				pageSizeOptions: [10, 25, 50, 100],
 				headers: custHeaders,
@@ -243,6 +252,82 @@
 				],
 			});
 			custSyncCount();
+		}
+
+		// ══════════════ CIPTA / PADAM CUSTOMER (v18 — CRUD penuh) ══════════════
+		// + New Customer — cipta customer + Contact pilihan (email/telefon);
+		// selepas cipta → terus ke detail untuk melengkapkan profil (corak
+		// traveller: cipta → lengkapkan). Customer Group = SELECT dari
+		// pilihan server (bukan Link — DocPerm Customer Group ERPNext tiada
+		// row role custom; corak komen cust_edit_info_dialog).
+		function cust_create_customer_dialog() {
+			const groups = custCustomerGroups || [];
+			const d = new frappe.ui.Dialog({
+				title: '＋ New Customer',
+				fields: [
+					{ fieldname: 'customer_name', fieldtype: 'Data',
+						label: 'Customer Name', reqd: 1 },
+					{ fieldname: 'customer_type', fieldtype: 'Select',
+						label: 'Customer Type',
+						options: 'Individual\nCompany', default: 'Individual',
+						description: 'B2B Customer = Company.' },
+					{ fieldname: 'customer_group', fieldtype: 'Select',
+						label: 'Customer Group',
+						options: [''].concat(groups).join('\n'),
+						default: groups.includes('Individual')
+							? 'Individual' : (groups[0] || ''),
+						description: 'Group "B2B" = billing customer of the '
+							+ 'B2B partner.' },
+					{ fieldname: 'cb1', fieldtype: 'Column Break' },
+					{ fieldname: 'email', fieldtype: 'Data', label: 'Email',
+						options: 'Email',
+						description: 'Optional — creates the linked Contact '
+							+ 'so portal resolution works immediately.' },
+					// DATA (bukan fieldtype Phone): race frappe v17
+					// ControlPhone — dialog gagal dibuka bila cache
+					// localStorage warm (lihat tm_crew.js).
+					{ fieldname: 'phone', fieldtype: 'Data', label: 'Phone',
+						options: 'Phone' },
+				],
+				primary_action_label: '＋ Create Customer',
+				primary_action: (values) => {
+					const $btn = d.get_primary_btn().prop('disabled', true);
+					cst('create_customer', { values: JSON.stringify({
+						customer_name: (values.customer_name || '').trim(),
+						customer_type: values.customer_type || 'Individual',
+						customer_group: values.customer_group || '',
+						email: (values.email || '').trim(),
+						phone: (values.phone || '').trim(),
+					}) }).then((out) => {
+						d.hide();
+						frappe.show_alert({ message: `Customer created: ${out?.name}`,
+							indicator: 'green' });
+						if (out?.name) {
+							frappe.set_route('travel-manager', 'customer', out.name);
+						} else {
+							load_customers();
+						}
+					}).catch(() => $btn.prop('disabled', false));
+				},
+			});
+			d.show();
+		}
+
+		// 🗑 Delete customer — dari kad Info detail page (manager sahaja;
+		// gate sebenar di server: outstanding SO & booking berpaut
+		// MENYEKAT, link ERPNext lain oleh link-check standard).
+		function cust_delete_customer() {
+			const name = custDetailName;
+			if (!name) return;
+			frappe.confirm(__('Permanently delete this customer? Blocked '
+				+ 'while bookings or outstanding SO balances remain.'), async () => {
+				try {
+					await cst('delete_customer', { name });
+					frappe.show_alert({ message: `Customer ${name} deleted`,
+						indicator: 'green' });
+					frappe.set_route('travel-manager', 'customer');
+				} catch (e) { /* frappe already shows it */ }
+			});
 		}
 
 		// ══════════════ DETAIL SATU CUSTOMER ══════════════
@@ -326,6 +411,9 @@
 			`
 				${custCanWrite ? `<button type="button" class="btn btn-primary btn-sm"
 					id="tm-cust-edit-info">✏️ Edit Info</button>` : ''}
+				${custCanManage ? `<button type="button" class="btn btn-default btn-sm"
+					id="tm-cust-del" title="Delete customer — blocked while bookings
+					or outstanding SO remain">🗑 Delete</button>` : ''}
 				<div class="text-muted text-small ml-auto">Autoname Customer =
 					naming series — renaming does NOT rename the document.</div>`,
 			'd-flex flex-wrap align-items-center');

@@ -210,6 +210,21 @@ class BookingPaymentsTestCase(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			mtb.get_booking_neighbours(booking=b.name, scope="customer")
 
+	def test_neighbours_group_scope_empty_dates_found_false(self):
+		# Direktori kosong — deep-link yang gagal resolve skop klien / kumpulan
+		# tidak sah: scope group tanpa travel_dates sah → found False TANPA
+		# throw (butang Prev/Next disembunyikan senyap oleh klien, tiada
+		# Error Log "Travel Date is required").
+		b, _so, _pes = self._make_case()
+		for empty in ([], None, "", "[]"):
+			out = mtb.get_booking_neighbours(
+				booking=b.name, scope="group", travel_dates=empty)
+			self.assertFalse(out["found"])
+			self.assertEqual(out["total"], 0)
+			self.assertEqual(out["index"], 0)
+			self.assertIsNone(out["prev"])
+			self.assertIsNone(out["next"])
+
 	def test_neighbours_deterministic_on_creation_tie(self):
 		b1, _so1, _ = self._make_case()
 		b2, _so2, _ = self._make_case()

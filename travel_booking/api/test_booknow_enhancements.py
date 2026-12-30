@@ -13,7 +13,7 @@
 """
 
 import frappe
-from frappe.tests.utils import FrappeTestCase
+from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, today
 
 from travel_booking.api.pricing import get_payment_settings, get_wizard_confirmation
@@ -26,7 +26,7 @@ from travel_booking.api.so_helpers import (
 )
 
 
-class TestBooknowEnhancements(FrappeTestCase):
+class TestBooknowEnhancements(IntegrationTestCase):
 	def test_01_payment_settings_and_manual_methods(self):
 		"""Item 1 & 6: get_payment_settings pulangkan payment term & 4 kaedah manual."""
 		s = get_payment_settings()
@@ -249,6 +249,144 @@ class TestBooknowEnhancements(FrappeTestCase):
 			self.assertIn("held=1", held_res["confirm_url"])
 			self.assertEqual(frappe.db.get_value("Booking", bk.name, "checkout_method"), "Held Booking")
 			self.assertTrue(frappe.db.get_value("Booking", bk.name, "hold_expires_on"))
+
+			# Cleanup dokumen ujian yang di-commit oleh endpoint
+			frappe.delete_doc("Payment Entry", pe.name, force=True, ignore_permissions=True)
+			_cancel_proformas_for_so(so.name, delete=True)
+			so.reload()
+			so.cancel()
+			frappe.delete_doc("Sales Order", so.name, force=True, ignore_permissions=True)
+			frappe.delete_doc("Booking", bk.name, force=True, ignore_permissions=True)
+			frappe.db.commit()
+		finally:
+			frappe.cache().delete_value(cache_key)
+			frappe.cache().delete_value("confirm_token_" + bk_num)
+
+	def test_05_portal_manual_payment_session(self):
+		"""Portal traveller/onbehalf (konsep wizard Item 5): 
+		create_manual_payment_session cipta token 24 jam pada key cache yang
+		SAMA (`manual_pay_token_<booking_number>`) dengan URL /manual-payment
+		src=portal + return_to disanitize, dan token itu diterima
+		submit_wizard_manual_payment — PE direkod atas SO sasaran dengan
+		amaun yang dipilih customer di page billing."""
+		from urllib.parse import parse_qs, urlparse
+
+		from travel_booking.api.constants import TRAVEL_ITEM_CODE
+		from travel_booking.api.portal_booking import _portal_access
+		from travel_booking.api.portal_payment import (
+			create_manual_payment_session,
+			submit_wizard_manual_payment,
+		)
+		from travel_booking.api.so_helpers import _link_booking_sales_order
+
+		# Endpoint portal menuntut akses portal (Customer ATAU scope All
+		# Bookings) — site ujian tanpa konfigurasi itu dilangkau sahaja.
+		try:
+			_portal_access()
+		except frappe.AuthenticationError:
+			self.skipTest("Session ujian tiada akses portal (tiada Customer / scope All Bookings)")
+
+		if not frappe.db.exists("Item", TRAVEL_ITEM_CODE):
+			self.skipTest("Item TRAVEL-PKG belum di-seed")
+		customer = frappe.get_all("Customer", limit=1)[0].name
+		company = frappe.get_all("Company", limit=1)[0].name
+		company_currency = frappe.get_cached_value("Company", company, "default_currency")
+
+		so = frappe.get_doc({
+			"doctype": "Sales Order",
+			"customer": customer,
+			"transaction_date": today(),
+			"delivery_date": add_days(today(), 20),
+			"order_type": "Sales",
+			"company": company,
+			"selling_price_list": "Standard Selling",
+			"currency": company_currency,
+			"conversion_rate": 1,
+			"disable_rounded_total": 1,
+			"items": [{
+				"item_code": TRAVEL_ITEM_CODE,
+				"qty": 1,
+				"rate": 1000,
+				"delivery_date": add_days(today(), 20),
+			}],
+		})
+		so.insert(ignore_permissions=True)
+		so.submit()
+
+		bk_num = "RTST" + frappe.generate_hash(length=6).upper()
+		bk = frappe.get_doc({
+			"doctype": "Booking",
+			"booking_number": bk_num,
+			"customer": customer,
+			"status": "Pending",
+			"payment_status": "Pending",
+			"booked_pax": 2,
+			"departure_date": add_days(today(), 60),
+			"return_date": add_days(today(), 67),
+			"checkout_method": "Manual Transfer",
+		})
+		bk.insert(ignore_permissions=True)
+		_link_booking_sales_order(bk.name, so.name, "Main Booking")
+
+		cache_key = "manual_pay_token_" + bk_num
+		try:
+			# 1. Sesi sah — URL /manual-payment src=portal + token cache
+			res = create_manual_payment_session(
+				booking_number=bk_num,
+				amount=300.0,
+				sales_order=so.name,
+				return_to="/traveller/billing?ref=" + bk_num,
+			)
+			self.assertEqual(res["status"], "ok")
+			self.assertEqual(
+				res["manual_payment_url"].split("?")[0], "/manual-payment")
+			qs = parse_qs(urlparse(res["manual_payment_url"]).query)
+			self.assertEqual(qs["ref"], [bk_num])
+			self.assertEqual(qs["src"], ["portal"])
+			self.assertEqual(
+				qs["return_to"], ["/traveller/billing?ref=" + bk_num])
+			tok = qs["t"][0]
+			cached = frappe.cache().get_value(cache_key)
+			self.assertEqual(cached["token"], tok)
+			self.assertEqual(cached["booking"], bk.name)
+			self.assertEqual(cached["so"], so.name)
+			self.assertEqual(float(cached["requested_amount"]), 300.0)
+
+			# 2. Amaun melebihi baki SO ditolak
+			with self.assertRaises(frappe.ValidationError):
+				create_manual_payment_session(
+					booking_number=bk_num, amount=99999.0, sales_order=so.name)
+			# Amaun <= 0 ditolak
+			with self.assertRaises(frappe.ValidationError):
+				create_manual_payment_session(
+					booking_number=bk_num, amount=0, sales_order=so.name)
+
+			# 3. return_to di luar portal dibuang (anti open-redirect) —
+			# tiada param return_to dalam URL
+			res2 = create_manual_payment_session(
+				booking_number=bk_num, amount=100.0,
+				sales_order=so.name, return_to="https://evil.example.com/pay")
+			qs2 = parse_qs(urlparse(res2["manual_payment_url"]).query)
+			self.assertNotIn("return_to", qs2)
+			tok2 = qs2["t"][0]
+
+			# 4. Round trip — token portal diterima endpoint wizard yang sama;
+			# PE draf direkod atas SO sasaran dengan amaun terpilih
+			sub = submit_wizard_manual_payment(
+				booking_number=bk_num,
+				t=tok2,
+				mode_of_payment="Card Terminal",
+				reference_no="PORTAL-1",
+				payment_date=today(),
+				receipt="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+				amount=100.0,
+			)
+			self.assertEqual(sub["status"], "ok")
+			pe = frappe.get_doc("Payment Entry", sub["payment_entry"])
+			self.assertEqual(pe.docstatus, 0)
+			self.assertEqual(float(pe.paid_amount), 100.0)
+			pe_refs = [r.reference_name for r in pe.references]
+			self.assertIn(so.name, pe_refs)
 
 			# Cleanup dokumen ujian yang di-commit oleh endpoint
 			frappe.delete_doc("Payment Entry", pe.name, force=True, ignore_permissions=True)

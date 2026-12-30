@@ -109,6 +109,29 @@
     color: var(--co-dark);
     letter-spacing: -0.02em;
   }
+  .co-amount-ref {
+    font-size: 13px;
+    color: var(--co-text-muted);
+    margin-top: 6px;
+  }
+  /* Notice State — pautan bayaran luput / tidak sah (templat guna
+     .co-paid-title & .co-paid-sub untuk teks). */
+  .co-notice {
+    text-align: center;
+    padding: 48px 24px;
+  }
+  .co-notice-icon {
+    width: 72px; height: 72px;
+    margin: 0 auto 20px;
+    border-radius: 50%;
+    background: var(--co-gold-light);
+    color: var(--co-gold-hover);
+    font-size: 30px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
   .co-amount-converted {
     font-size: 13px;
     color: var(--co-text-muted);
@@ -390,7 +413,17 @@ if ('serviceWorker' in navigator) {
 <main class="co-main">
   <div class="co-wrap">
 
-    {% if already_paid %}
+    {% if link_notice %}
+    {# Pautan luput / tidak sah (token pautan desk) — mesej neutral, tiada
+       butang bayar, tiada butang Back (tiada apa-apa untuk dibatalkan). #}
+    <div class="co-card">
+      <div class="co-notice">
+        <div class="co-notice-icon" aria-hidden="true">!</div>
+        <div class="co-paid-title">{{ link_notice.title }}</div>
+        <div class="co-paid-sub">{{ link_notice.message }}<br><a href="/trips">Back to website &rarr;</a></div>
+      </div>
+    </div>
+    {% elif already_paid %}
     <div class="co-card">
       <div class="co-paid">
         <div class="co-paid-icon">✓</div>
@@ -399,13 +432,17 @@ if ('serviceWorker' in navigator) {
       </div>
     </div>
     <script>
-      // Auto-redirect ke booknow confirmation selepas 2 saat
+      // Auto-redirect ke booknow confirmation selepas 2 saat. `pr` dibawa
+      // supaya halaman pengesahan boleh diakses OLEH GUEST (pautan desk):
+      // get_wizard_confirmation mengesahkan melalui Payment Request.
       setTimeout(function() {
         var params = new URLSearchParams(window.location.search);
         var ref = params.get('ref') || '';
+        var pr  = params.get('pr') || '';
         var base = window.location.origin;
         if (ref) {
-          window.location.href = base + "/booknow?ref=" + encodeURIComponent(ref) + "&step=confirm&paid=1";
+          window.location.href = base + "/booknow?ref=" + encodeURIComponent(ref) + "&step=confirm&paid=1"
+            + (pr ? "&pr=" + encodeURIComponent(pr) : "");
         } else {
           window.location.href = base + "/traveller/transactions";
         }
@@ -418,6 +455,7 @@ if ('serviceWorker' in navigator) {
         <div class="co-amount-label">Amount to Pay</div>
         <div class="co-amount-value">{{ currency }} {{ "%.2f"|format(amount) }}</div>
         <div class="co-amount-converted" id="coConverted"></div>
+        {% if ref %}<div class="co-amount-ref">Booking {{ ref }}</div>{% endif %}
       </div>
 
       <div id="loading-state" class="co-loading">
@@ -458,7 +496,9 @@ if ('serviceWorker' in navigator) {
   </div>
 </main>
 
-{% if not already_paid %}
+{# Skrip checkout (Stripe.js + pageData) HANYA untuk keadaan borang —
+   keadaan notice (pautan luput/tidak sah) tiada pembolehub pageData. #}
+{% if not already_paid and not link_notice %}
 <script src="https://js.stripe.com/v3/"></script>
 
 <!-- Company currency untuk converter indicative -->

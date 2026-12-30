@@ -50,12 +50,36 @@ class SalesGroup(Document):
 
 		if self.head_of_sales:
 			head = frappe.db.get_value(
-				"Sales Person", self.head_of_sales, ["is_group", "enabled"], as_dict=True
+				"Sales Person", self.head_of_sales, ["is_group", "enabled", "lft", "rgt"], as_dict=True
 			)
 			if not head:
 				frappe.throw(_("Head of Sales {0} not found.").format(self.head_of_sales))
 			if head.is_group:
 				frappe.throw(_("Head of Sales must be an individual Sales Person, not a group node."))
+			if not head.enabled:
+				frappe.throw(
+					_("Head of Sales {0} is disabled — a group Head of Sales must be an active member.").format(
+						self.head_of_sales
+					)
+				)
+			# HoS MESTI ahli group ini — kedudukannya dalam pokok Sales Person
+			# mesti berada di bawah node group (subtree lft/rgt), sama dengan
+			# takrifan keahlian yang dipakai untuk kiraan prestasi & bonus HoS.
+			if self.sales_person_node:
+				node_bounds = frappe.db.get_value(
+					"Sales Person", self.sales_person_node, ["lft", "rgt"], as_dict=True
+				)
+				if (
+					node_bounds
+					and node_bounds.lft is not None
+					and head.lft is not None
+					and not (node_bounds.lft <= head.lft and head.rgt <= node_bounds.rgt)
+				):
+					frappe.throw(
+						_("Head of Sales {0} is not a member of this group — choose a Sales Person under tree node {1}.").format(
+							self.head_of_sales, self.sales_person_node
+						)
+					)
 
 	def get_base_rate(self) -> float:
 		"""Kadar base ahli: tetapan group, jika kosong lalai Sales Team Settings."""

@@ -10,7 +10,7 @@ def _norm_trip_type(value):
 	return (value or "").strip().lower().replace("-", "_").replace(" ", "")
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT", "DELETE"], rate_limit=None)
 def fetch_price_labels():
 	"""
 	Return price category labels. Pass trip_type as form param.

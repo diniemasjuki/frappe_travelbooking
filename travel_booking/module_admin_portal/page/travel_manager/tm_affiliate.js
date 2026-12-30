@@ -41,6 +41,9 @@
 	// Sub-direktori commission / payout (state + tapis affiliate dari
 	// dialog detail — route 'affiliates/commission/<PROFILE>').
 	let affComRows = [], affComTotal = 0, affComByStatus = {}, affComAffiliate = null;
+	// RELEASE EARLY (Dec 2026) — pilihan baris Pending/Invoiced untuk
+	// diluluskan awal oleh admin (endpoint release_affiliate_commissions).
+	let affComSel = new Set();
 	let affPayRows = [], affPayTotal = 0, affPayByStatus = {}, affPayAffiliate = null;
 
 	// Tulis dalam halaman — gate backend sama (create_affiliate /
@@ -305,9 +308,71 @@
 			value: `<a href="javascript:void(0)" class="tm-aff-com-clear">✕ ${esc(affComAffiliate)}</a>` }] : []),
 	]);
 
+	// Baris layak dilepaskan awal: belum diluluskan & bukan reversal.
+	const affComReleasable = (r) => !r.is_reversal
+		&& (r.status === 'Pending' || r.status === 'Invoiced');
+
+	// Selaraskan butang release + checkbox select-all (paparan semasa).
+	const affComSyncRelease = () => {
+		const $btn = $body.find('#tm-aff-com-release');
+		$btn.prop('disabled', !affComSel.size)
+			.text(`🔓 Release (${affComSel.size})`);
+		const $rows = $body.find('.tm-aff-com-sel');
+		const checked = $rows.filter(':checked').length;
+		$body.find('#tm-aff-com-selall').prop('checked', !!$rows.length && checked === $rows.length)
+			.prop('indeterminate', checked > 0 && checked < $rows.length);
+	};
+
+	// ── RELEASE EARLY — bulk lulus awal baris Pending/Invoiced terpilih.
+	// Backend release_affiliate_commissions; baris dilepaskan kekal
+	// Approved (pengawal sync) & masuk sweep payout seterusnya.
+	$body.on('change', '.tm-aff-com-sel', function () {
+		const name = $(this).attr('data-name');
+		if ($(this).is(':checked')) affComSel.add(name); else affComSel.delete(name);
+		affComSyncRelease();
+	});
+	$body.on('change', '#tm-aff-com-selall', function () {
+		const on = $(this).is(':checked');
+		$body.find('.tm-aff-com-sel').each(function () {
+			const name = $(this).attr('data-name');
+			if (on) affComSel.add(name); else affComSel.delete(name);
+			$(this).prop('checked', on);
+		});
+		affComSyncRelease();
+	});
+	$body.on('click', '#tm-aff-com-release', () => {
+		const names = [...affComSel];
+		if (!names.length) return;
+		const sum = affComRows
+			.filter((r) => affComSel.has(r.name))
+			.reduce((s, r) => s + (parseFloat(r.commission_amount) || 0), 0);
+		frappe.confirm(
+			`Release <b>${names.length}</b> affiliate commission(s) early? `
+			+ `They become Approved immediately and are swept into the next payout `
+			+ `(minimum cashout still applies). Auto-sync will keep them Approved `
+			+ `unless the order is cancelled.`,
+			async () => {
+				try {
+					const res = await aff('release_affiliate_commissions', { names });
+					const n = (res?.released || []).length;
+					const sk = (res?.skipped || []).length;
+					frappe.show_alert({
+						message: `Released ${n} commission(s) early`
+							+ (sk ? ` — ${sk} skipped.` : '.'),
+						indicator: n ? 'green' : 'orange',
+					});
+					affComSel.clear();
+					load_aff_commissions(affComAffiliate);
+				} catch (e) { /* ralat dipapar frappe.call */ }
+			});
+	});
+
 	const affComRowHtml = (r) => `
 		<tr class="tm-aff-com-row" data-name="${esc(r.name)}"
 			title="Click → commission detail dialog">
+			<td class="tm-aff-com-check">${affComReleasable(r)
+				? `<input type="checkbox" class="tm-aff-com-sel" data-name="${esc(r.name)}"
+					aria-label="Select ${esc(r.name)}" ${affComSel.has(r.name) ? 'checked' : ''}>` : ''}</td>
 			<td>
 				<div class="font-weight-bold">${esc(r.name)}</div>
 				<div class="text-muted text-small">${esc(r.affiliate_name || r.affiliate || '—')}</div>
@@ -321,12 +386,18 @@
 			<td class="text-nowrap">${esc(webFmtDate(r.creation))}</td>
 		</tr>`;
 
-	$body.on('click', '.tm-aff-com-row', function () {
+	$body.on('click', '.tm-aff-com-row', function (e) {
+		// Klik checkbox = pilihan release, BUKAN buka dialog (corak
+		// tm_cruise_schedule.js).
+		if ($(e.target).closest('input[type="checkbox"]').length) return;
 		affCommissionDialog($(this).data('name'));
 	});
 
 	// Dialog detail komisen — tindakan ringkas (Regenerate Payout, SM
-	// sahaja). Status TIDAK boleh disunting di sini — auto-sync doc_events.
+	// sahaja). Status TIDAK boleh disunting di sini — auto-sync
+	// doc_events. Pengecualian: RELEASE EARLY pukal (butang 🔧 Release
+	// pada toolbar senarai) — lulus awal baris Pending/Invoiced terpilih
+	// dengan bendera released_early; auto-sync kekal Approved.
 	const affCommissionDialog = (name) => {
 		const c = affComRows.find((x) => x.name === name);
 		if (!c) return;
@@ -558,7 +629,7 @@
 		affComRows = (data?.rows || []).slice();
 		affComTotal = data?.total || affComRows.length;
 		affComByStatus = data?.by_status || {};
-		affComSyncCount();
+		affComSel.clear();  // set senarai baharu — pilihan lama dibuang
 
 		$body.html(`<div id="tm-aff-com-dt"></div>`);
 
@@ -566,9 +637,16 @@
 			title: '🧾 Affiliate Commissions',
 			countId: 'tm-aff-com-count',
 			summary: affComSummaryHtml,
+			toolbarLeft: affCanWrite()
+				? `<button type="button" class="btn btn-xs btn-primary" id="tm-aff-com-release"
+					disabled title="Release selected Pending/Invoiced commissions early">🔓 Release (0)</button>
+					<span class="text-muted text-small ml-1">select held (Pending / Invoiced) rows — released rows
+					payout at the next sweep</span>`
+				: '',
 			pageSize: 25,
 			pageSizeOptions: [10, 25, 50, 100],
 			headers: [
+				{ raw: '<input type="checkbox" id="tm-aff-com-selall" aria-label="Select all displayed">' },
 				'Commission', 'Affiliate', 'Sales Partner', 'Booking / SO',
 				{ text: 'Amount', cls: 'text-right' },
 				{ text: 'Rate', cls: 'text-center' },
@@ -582,6 +660,7 @@
 			}).then((res) => {
 				affComRows = (res?.rows || []).slice();
 				affComTotal = res?.total || affComRows.length;
+				affComSel.clear();  // senarai server berubah — kosongkan
 				affComSyncCount();
 				return affComRows;
 			}),
@@ -604,6 +683,7 @@
 			],
 		});
 		affComSyncCount();
+		affComSyncRelease();
 	}
 	// Buang tapis affiliate (chip ✕ dalam strip ringkasan).
 	$body.on('click', '.tm-aff-com-clear', () =>

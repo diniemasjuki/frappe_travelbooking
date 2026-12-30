@@ -195,6 +195,25 @@ class VoucherAdminTestCase(IntegrationTestCase):
 			self.assertIn("voucher_code", row)
 			self.assertIn("valid_until", row)
 
+	def test_usage_orphan_excluded(self):
+		# [v15] Baris usage untuk voucher yang SUDAH DIPADAM (force —
+		# yatim) TIDAK disenarai: hanya baris berpaut ID voucher wujud.
+		frappe.get_doc({
+			"doctype": "Voucher Usage",
+			"voucher": self.voucher_name,
+			"discount_amount": 5,
+		}).insert(ignore_permissions=True)
+		frappe.delete_doc("Voucher", self.voucher_name, force=1,
+			ignore_permissions=True)
+		self.assertEqual(
+			voucher_admin.get_voucher_usage(
+				voucher=self.voucher_name)["total"], 0)
+		self.assertFalse(any(r["voucher"] == self.voucher_name
+			for r in voucher_admin.get_voucher_usage()["rows"]))
+		dash = voucher_admin.get_voucher_dashboard()
+		self.assertFalse(any(r["voucher"] == self.voucher_name
+			for r in dash["recent_usage"]))
+
 	def test_voucher_dashboard_guest_rejected(self):
 		frappe.set_user("Guest")
 		with self.assertRaises(frappe.PermissionError):

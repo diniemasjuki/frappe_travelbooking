@@ -6,7 +6,7 @@ import frappe
 from travel_booking.api._helpers import get_customer_by_email, has_on_behalf_role
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT", "DELETE"], rate_limit=None)
 def get_google_login_url(redirect_to: str = "/traveller/bookings") -> str:
     """Returns the fully-formed Google OAuth authorize URL (client_id,
     redirect_uri, scope, and a CSRF state token all included), so the
@@ -95,7 +95,7 @@ def _email_has_booking(email):
 # CHECK SESSION
 # ══════════════════════════════════════════════
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT", "DELETE"], rate_limit=None)
 def check_session():
     """Check sama ada user dah login DAN patut dapat akses portal.
 
@@ -209,7 +209,7 @@ def check_session():
 # SET PASSWORD
 # ══════════════════════════════════════════════
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT", "DELETE"], rate_limit=None)
 def set_password(key: str, email: str, new_password: str):
     if not key or not email or not new_password:
         frappe.throw("Incomplete information.")
@@ -256,7 +256,7 @@ def set_password(key: str, email: str, new_password: str):
     return {"status": "ok", "message": "Password set successfully. Please log in."}
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT", "DELETE"], rate_limit=None)
 def send_magic_link_by_email(email: str):
     """Portal login — hantar magic link ke email registered.
     User portal kini SENTIASA dicipta serentak dengan Booking (rujuk
@@ -345,7 +345,7 @@ def send_magic_link_by_email(email: str):
     }
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT", "DELETE"], rate_limit=None)
 def login_via_portal_key(key: str):
     """Custom magic-link login — pengganti frappe.www.login.login_via_key.
     Sebab kenapa perlu custom (bukan guna Frappe punya built-in):

@@ -24,6 +24,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, get_last_day, getdate, now_datetime
 
+from travel_booking.api.sales_team import commission_writeback
 from travel_booking.api.sales_team.commission_sync import (
 	SETTLED_STATUSES,
 	STATUS_APPROVED,
@@ -497,8 +498,19 @@ def close_month(period: str, dry_run: bool = False) -> dict:
 		"created": created,
 		"updated": updated,
 		"skipped_settled": skipped,
+		# [v82] dry-run → anggaran; larian sebenar dikemas kini selepas snapshot.
+		"orders_written_back": len({r.sales_order for r in rows if r.sales_order}),
+		"bookings_written_back": 0,
 		"warnings": warnings,
 	}
 	if write and plans:
 		_write_snapshot(period, plans, result, hq)
+	# (5) [v82] Tulis balik kadar MUKTAMAD (base + tier terkunci snapshot) ke
+	# rekod komisen Sales Order / Sales Invoice / Booking — SELEPAS snapshot
+	# supaya kadar Sales Period Close Group (mod Akhir) yang terbaca.
+	if write and get_settings()["writeback_sales_team"]:
+		commission_writeback.clear_writeback_cache()
+		wb = commission_writeback.writeback_for_period(period)
+		result["orders_written_back"] = wb["orders"]
+		result["bookings_written_back"] = wb["bookings"]
 	return result

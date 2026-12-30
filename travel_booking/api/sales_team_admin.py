@@ -30,10 +30,14 @@ from frappe.utils import (
 	nowdate,
 )
 
-from travel_booking.api.sales_team import period_close, sales_payout
+from travel_booking.api.sales_team import commission_writeback, period_close, sales_payout
 from travel_booking.api.sales_team.commission_sync import (
     BOOKING_VOID_STATUSES,
+    _apply_status,
     resync_sales_order,
+    STATUS_APPROVED,
+    STATUS_PROVISIONAL,
+    TYPE_BASE,
 )
 from travel_booking.api.sales_team.lookup import (
 	base_rate_for,
@@ -103,10 +107,217 @@ def get_sales_team_overview() -> dict:
 		"commission_on_addons": settings["commission_on_addons"],
 		"approve_commission_on_si_status": settings["approve_commission_on_si_status"],
 		"clawback_on_cancel": settings["clawback_on_cancel"],
+		"writeback_sales_team": settings["writeback_sales_team"],
 		"default_tiers": default_tiers(),
 		"can_write": bool(_MANAGER_ONLY & set(frappe.get_roles())),
 		"symbols": currency_symbols([settings["evaluation_currency"]]),
 	}
+
+
+@frappe.whitelist()
+def get_sales_person_dashboard() -> dict:
+	"""Dashboard Sales Person (Travel Manager > Sales > Sales Person) —
+	PAGE UTAMA item sidebar Sales Person: KPI direktori (person/group,
+	jualan & komisen), TOP 5 sales person (jualan YTD) + TOP 5 Sales Group
+	(jualan bulan), pecahan status komisen, status tutup bulan dan komisen
+	terkini. Satu panggilan — agregat GROUP BY, tiada N+1."""
+	_require_read()
+	m_start, m_end, y_start, period = _period_bounds()
+	settings = get_settings()
+
+	persons_total = frappe.db.count("Sales Person", {"is_group": 0})
+	persons_active = frappe.db.count("Sales Person", {"is_group": 0, "enabled": 1})
+	groups_total = frappe.db.count("Sales Group")
+	groups_active = frappe.db.count("Sales Group", {"status": "Active"})
+
+	totals = _totals("1=1", {})
+	by_status = frappe.db.sql(
+		"""SELECT c.status, COUNT(*) AS count,
+		       COALESCE(SUM(c.commission_amount_hq), 0) AS amount_hq
+		   FROM `tabSales Commission` c GROUP BY c.status""",
+		as_dict=True,
+	)
+
+	# TOP 5 sales person — jualan YTD (baris Base, daripada SO).
+	top_persons = frappe.db.sql(
+		f"""
+		SELECT c.sales_person AS name, sp.sales_person_name,
+		       g.group_name,
+		       COALESCE(SUM(CASE WHEN so.transaction_date BETWEEN %(m_start)s AND %(m_end)s
+		                 THEN c.sales_amount_hq END), 0) AS sales_mtd_hq,
+		       COALESCE(SUM(CASE WHEN so.transaction_date >= %(y_start)s
+		                 THEN c.sales_amount_hq END), 0) AS sales_ytd_hq,
+		       COALESCE(SUM(CASE WHEN {_OUTSTANDING_SQL}
+		                 THEN c.commission_amount_hq END), 0) AS commission_outstanding_hq
+		FROM `tabSales Commission` c
+		LEFT JOIN `tabSales Order` so ON so.name = c.sales_order
+		LEFT JOIN `tabSales Person` sp ON sp.name = c.sales_person
+		LEFT JOIN `tabSales Group` g ON g.name = c.sales_group
+		WHERE {_SALES_SQL} AND c.sales_person IS NOT NULL
+		GROUP BY c.sales_person
+		ORDER BY sales_ytd_hq DESC, sp.sales_person_name
+		LIMIT 5
+		""",
+		{"m_start": m_start, "m_end": m_end, "y_start": y_start},
+		as_dict=True,
+	)
+
+	# TOP 5 Sales Group — jualan bulan semasa + tier tercapai (approved
+	# bulan semasa seluruh sistem — asas tier bulanan, sama seperti halaman
+	# Sales Groups).
+	g_rows = frappe.db.sql(
+		f"""
+		SELECT g.name, g.group_name, g.status,
+		       h.sales_person_name AS head_name,
+		       COALESCE(SUM(CASE WHEN so.transaction_date BETWEEN %(m_start)s AND %(m_end)s
+		                 THEN c.sales_amount_hq END), 0) AS sales_mtd_hq,
+		       COALESCE(SUM(CASE WHEN so.transaction_date >= %(y_start)s
+		                 THEN c.sales_amount_hq END), 0) AS sales_ytd_hq,
+		       COALESCE(SUM(CASE WHEN {_OUTSTANDING_SQL}
+		                 THEN c.commission_amount_hq END), 0) AS commission_outstanding_hq
+		FROM `tabSales Group` g
+		LEFT JOIN `tabSales Person` h ON h.name = g.head_of_sales
+		LEFT JOIN `tabSales Commission` c ON c.sales_group = g.name
+		LEFT JOIN `tabSales Order` so ON so.name = c.sales_order
+		WHERE {_SALES_SQL} OR c.name IS NULL
+		GROUP BY g.name
+		ORDER BY sales_mtd_hq DESC, g.group_name
+		LIMIT 5
+		""",
+		{"m_start": m_start, "m_end": m_end, "y_start": y_start},
+		as_dict=True,
+	)
+	approved_now = frappe.db.sql(
+		"""
+		SELECT COALESCE(SUM(c.sales_amount_hq), 0)
+		FROM `tabSales Commission` c
+		WHERE c.status IN ('Approved', 'In Payout', 'Paid') AND c.period = %(period)s
+		""",
+		{"period": period},
+		as_list=True,
+	)[0][0]
+	for g in g_rows:
+		g["tier_rate"] = _group_tier_info(g["name"], flt(approved_now)).get("tier_rate")
+
+	# Status tutup bulan: period semasa telah ditutup? komisen Approved
+	# menunggu tutup bulan? payout belum dibayar?
+	period_closed = frappe.db.exists("Sales Period Close", period)
+	pending_approved = frappe.db.count(
+		"Sales Commission", {"status": "Approved", "period": ("is", "set")}
+	)
+	payouts_open = frappe.db.count(
+		"Sales Commission Payout", {"docstatus": 1, "payment_entry": ("is", "not set")}
+	)
+	recent_closes = frappe.get_all(
+		"Sales Period Close",
+		fields=["period", "closed_on", "groups_closed", "tier_bonus_hq", "head_bonus_hq"],
+		order_by="period desc",
+		limit_page_length=3,
+	)
+
+	recent_commissions = frappe.db.sql(
+		"""
+		SELECT c.name, c.creation, c.sales_person, sp.sales_person_name,
+		       g.group_name, c.sales_order, c.commission_type, c.status,
+		       c.currency, c.commission_amount, c.commission_amount_hq
+		FROM `tabSales Commission` c
+		LEFT JOIN `tabSales Person` sp ON sp.name = c.sales_person
+		LEFT JOIN `tabSales Group` g ON g.name = c.sales_group
+		ORDER BY c.creation DESC
+		LIMIT 10
+		""",
+		as_dict=True,
+	)
+
+	return {
+		"period": period,
+		"evaluation_currency": settings["evaluation_currency"],
+		"symbols": currency_symbols([settings["evaluation_currency"]]),
+		"can_write": bool(_MANAGER_ONLY & set(frappe.get_roles())),
+		"persons_total": persons_total,
+		"persons_active": persons_active,
+		"groups_total": groups_total,
+		"groups_active": groups_active,
+		"sales_mtd_hq": flt(totals.get("sales_mtd_hq"), 2),
+		"sales_ytd_hq": flt(totals.get("sales_ytd_hq"), 2),
+		"approved_mtd_hq": flt(totals.get("approved_mtd_hq"), 2),
+		"commission_outstanding_hq": flt(totals.get("commission_outstanding_hq"), 2),
+		"commission_by_status": by_status,
+		"top_persons": top_persons,
+		"top_groups": g_rows,
+		"period_closed": bool(period_closed),
+		"pending_approved": cint(pending_approved),
+		"payouts_open": cint(payouts_open),
+		"recent_closes": recent_closes,
+		"recent_commissions": recent_commissions,
+	}
+
+
+# ══════════════════════════════════════════════
+# TETAPAN — Sales Team Settings (halaman khas Travel Manager)
+# ══════════════════════════════════════════════
+
+# Senarai putih medan yang boleh diedit dalam halaman Sales Setting
+# (borang penuh kekal untuk System Manager — tetapan ini single).
+SALES_TEAM_SETTINGS_FIELDS = (
+	"evaluation_currency",
+	"hq_company",
+	"default_base_rate",
+	"commission_on_addons",
+	"approve_commission_on_si_status",
+	"clawback_on_cancel",
+	"fx_max_age_days",
+	"writeback_sales_team",
+)
+
+
+@frappe.whitelist()
+def get_sales_team_settings() -> dict:
+	"""Sales Team Settings (single) untuk halaman Sales Setting Travel
+	Manager: medan senarai putih + jadual anak BACA-SAHAJA (company
+	accounts — urus borang standard). BACAAN = 4 role desk."""
+	_require_read()
+	doc = frappe.get_single("Sales Team Settings")
+	return {
+		**{f: doc.get(f) for f in SALES_TEAM_SETTINGS_FIELDS},
+		"can_write": bool(_MANAGER_ONLY & set(frappe.get_roles())),
+		"company_accounts": [
+			{
+				"company": r.company,
+				"payable_account": r.payable_account,
+				"commission_account": r.commission_account,
+				"inter_company_account": r.inter_company_account,
+			}
+			for r in doc.get("company_accounts") or []
+		],
+		"currencies": frappe.get_all("Currency", pluck="name", order_by="name"),
+		"companies": frappe.get_all(
+			"Company", fields=["name", "default_currency"], order_by="name"
+		),
+		"si_statuses": [
+			"Draft", "Submitted", "Unpaid", "Partly Paid", "Overdue",
+			"Unpaid and Discounted", "Overdue and Discounted", "Paid",
+		],
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def save_sales_team_settings(values: dict) -> dict:
+	"""Kemaskini Sales Team Settings (single) — medan senarai putih
+	sahaja. Gate: Tour Manager / System Manager. doc.save() penuh supaya
+	validate + hooks fire; lookup.py membaca live daripada DB (tiada
+	cache khusus)."""
+	_require_write()
+	values = values or {}
+	doc = frappe.get_single("Sales Team Settings")
+	for f in SALES_TEAM_SETTINGS_FIELDS:
+		if f in values:
+			doc.set(f, values[f])
+	# Doctype Settings ini System Manager sahaja pada aras permission —
+	# save dengan ignore_permissions (gate role halaman di atas sudah
+	# menguatkuasa Tour Manager / System Manager).
+	doc.save(ignore_permissions=True)
+	return {"saved": True}
 
 
 def _totals(where_sql: str, args: dict) -> dict:
@@ -145,17 +356,19 @@ def get_sales_team_options() -> dict:
 	node group pokok, Sales Group, syarikat & mata wang."""
 	_require_read()
 	return {
+		# [v82] lft/rgt disertakan supaya dialog Group boleh menapis pilihan
+		# Head of Sales kepada AHLI group (subtree node terpilih) sahaja.
 		"persons": frappe.get_all(
 			"Sales Person",
 			filters={"is_group": 0, "enabled": 1},
-			fields=["name", "sales_person_name"],
+			fields=["name", "sales_person_name", "lft", "rgt"],
 			order_by="sales_person_name",
 			limit_page_length=0,
 		),
 		"group_nodes": frappe.get_all(
 			"Sales Person",
 			filters={"is_group": 1},
-			fields=["name", "sales_person_name"],
+			fields=["name", "sales_person_name", "lft", "rgt"],
 			order_by="sales_person_name",
 			limit_page_length=0,
 		),
@@ -1044,11 +1257,39 @@ def get_sales_commissions(search: str = "", status: str = "", commission_type: s
 			invoices.setdefault(inv["parent"], []).append(dict(inv))
 		for r in rows:
 			r["invoices"] = invoices.get(r["name"], [])
+
+	# [v82] Pecahan komisen PER ORDER bagi baris Base — kadar tier SEMASA
+	# prestasi group bulan itu (mod Estimasi, berubah sehingga tutup payout)
+	# atau kadar terkunci tutup bulan (mod Akhir), ditolak clawback → NET yang
+	# sama dengan nilai yang ditulis balik ke SO / SI / Booking.
+	nets = commission_writeback._net_rows(
+		[r for r in rows if r["commission_type"] == TYPE_BASE and not r["is_reversal"]]
+	)
+	net_total_hq = 0.0
+	for r in rows:
+		net = nets.get(r["name"])
+		if net:
+			r["tier_rate"] = net["tier_rate"]
+			r["running_total_hq"] = net["running_total_hq"]
+			r["bonus_amount"] = net["bonus"]
+			r["clawback_amount"] = net["clawback"]
+			r["net_amount"] = net["net"]
+			r["effective_rate"] = net["rate"]
+			r["commission_mode"] = "Akhir" if net["locked"] else "Estimasi"
+			net_total_hq += flt(r["net_amount"]) * flt(r["fx_rate_to_hq"])
+		else:
+			# Baris bonus / kos / clawback — bukan per-order.
+			r["tier_rate"] = r["running_total_hq"] = None
+			r["bonus_amount"] = r["clawback_amount"] = 0.0
+			r["net_amount"] = r["effective_rate"] = None
+			r["commission_mode"] = ""
+
 	settings = get_settings()
 	return {
 		"rows": rows,
 		"total": len(rows),
 		"by_status": by_status,
+		"net_total_hq": flt(net_total_hq, 2),
 		"evaluation_currency": settings["evaluation_currency"],
 		"symbols": currency_symbols(
 			[settings["evaluation_currency"]]
@@ -1069,6 +1310,154 @@ def resync_sales_commission(name: str) -> dict:
 		frappe.throw(_("Commission {0} has no Sales Order to resync.").format(name))
 	changes = resync_sales_order(so_name)
 	return {"commission": name, "sales_order": so_name, "changes": changes}
+
+
+# ══════════════════════════════════════════════════
+# RELEASE EARLY — lepaskan komisen daripada tahanan (Dec 2026)
+# ══════════════════════════════════════════════════
+#
+# Payout kekal hujung bulan, tetapi bila amaun diluluskan bulan semasa
+# terlalu rendah (kelulusan menunggu SI dibayar penuh) sedangkan jualan
+# sebenar sudah berlaku, admin boleh PILIH transaksi tertentu dan
+# lepaskan komisennya awal: baris Provisional Base → Approved dengan
+# bendera `released_early`. Baris dilepaskan membawa PERIOD BULAN
+# SEMASA (bulan pelepasan) — masuk tutup bulan & payout hujung bulan
+# biasa pada bahagian base sahaja; bonus tier/HoS tetap dikira ketika
+# tutup bulan daripada jumlah sebenar bulan itu. Auto-sync tidak
+# menurunkan baris berbendera ke Provisional semula (pengawal dalam
+# commission_sync._sync_order_status); batal SO/SI/booking tetap Denied.
+
+_RELEASE_LIMIT = 200
+
+
+@frappe.whitelist()
+def get_releasable_sales_commissions(search: str = "", sales_group: str = "",
+                                     sales_person: str = "", limit: int = 500) -> dict:
+	"""Baris komisen yang BOLEH dilepaskan awal: Base + Provisional +
+	bukan reversal — komisen yang masih ditahan menunggu invois dibayar
+	penuh. Kolum sokongan keputusan admin: status SO, ringkasan invois,
+	tarikh order, booking, amaun (asal & HQ), sales person/group."""
+	_require_read()
+	conditions = [
+		"c.status = %(provisional)s",
+		"c.commission_type = %(base)s",
+		"c.is_reversal = 0",
+	]
+	args: dict = {
+		"provisional": STATUS_PROVISIONAL,
+		"base": TYPE_BASE,
+		"limit": _limit(limit),
+	}
+	if (search or "").strip():
+		args["q"] = f"%{(search or '').strip()}%"
+		conditions.append(
+			"(c.name LIKE %(q)s OR c.sales_order LIKE %(q)s OR c.booking LIKE %(q)s "
+			"OR sp.sales_person_name LIKE %(q)s OR g.group_name LIKE %(q)s "
+			"OR so.customer LIKE %(q)s)")
+	if (sales_group or "").strip():
+		args["group"] = sales_group.strip()
+		conditions.append("c.sales_group = %(group)s")
+	if (sales_person or "").strip():
+		args["person"] = sales_person.strip()
+		conditions.append("c.sales_person = %(person)s")
+
+	rows = frappe.db.sql(
+		f"""
+		SELECT c.name, c.creation, c.sales_person, sp.sales_person_name,
+		       c.sales_group, g.group_name, c.sales_order, c.booking,
+		       so.status AS so_status, so.transaction_date, so.customer,
+		       c.company, c.currency, c.sales_amount, c.rate_percent,
+		       c.commission_amount, c.commission_amount_hq, c.paying_company
+		FROM `tabSales Commission` c
+		LEFT JOIN `tabSales Person` sp ON sp.name = c.sales_person
+		LEFT JOIN `tabSales Group` g ON g.name = c.sales_group
+		LEFT JOIN `tabSales Order` so ON so.name = c.sales_order
+		WHERE {" AND ".join(conditions)}
+		ORDER BY c.creation DESC
+		LIMIT %(limit)s
+		""",
+		args,
+		as_dict=True,
+	)
+
+	# Ringkasan invois per baris (child sales_invoices) — sekali query.
+	inv_by_parent: dict[str, list] = {}
+	if rows:
+		for inv in frappe.get_all(
+			"Sales Commission Invoice",
+			filters={"parent": ("in", [r["name"] for r in rows]),
+				"parenttype": "Sales Commission"},
+			fields=["parent", "invoice_status"],
+		):
+			inv_by_parent.setdefault(inv["parent"], []).append(inv["invoice_status"])
+	for r in rows:
+		statuses = inv_by_parent.get(r["name"], [])
+		counts: dict[str, int] = {}
+		for s in statuses:
+			counts[s] = counts.get(s, 0) + 1
+		r["si_summary"] = " · ".join(f"{n}× {s}" for s, n in sorted(counts.items())) or "—"
+		r["released_early"] = 0
+
+	return {
+		"rows": rows,
+		"total": len(rows),
+		"period": nowdate()[:7],
+		"release_limit": _RELEASE_LIMIT,
+		"can_write": bool(_MANAGER_ONLY & set(frappe.get_roles())),
+		"evaluation_currency": get_settings()["evaluation_currency"],
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def release_sales_commissions(names: list, note: str = "") -> dict:
+	"""Lepaskan awal baris komisen terpilih: Provisional Base → Approved
+	dengan bendera released_early. Period = bulan pelepasan; fx HQ
+	di-snapshot semasa pelepasan (parity dengan kelulusan auto melalui
+	commission_sync._apply_status). Gate: Tour Manager / System Manager."""
+	_require_write()
+	names = [n for n in (names or []) if n]
+	if not names:
+		frappe.throw(_("Tiada baris dipilih."))
+	if len(names) > _RELEASE_LIMIT:
+		frappe.throw(_("Maksimum {0} baris setiap pelepasan.").format(_RELEASE_LIMIT))
+
+	release_note = (note or "").strip() or _("Dilepaskan awal oleh {0}.").format(
+		frappe.session.user)
+	released, skipped = [], []
+	for name in names:
+		row = frappe.db.get_value(
+			"Sales Commission", name,
+			["name", "status", "notes", "period", "commission_type", "is_reversal",
+			 "sales_order"],
+			as_dict=True,
+		)
+		if not row:
+			skipped.append({"commission": name, "reason": "not found"})
+			continue
+		if row.commission_type != TYPE_BASE or row.is_reversal:
+			skipped.append({"commission": name, "reason": "bukan baris Base"})
+			continue
+		if row.status == STATUS_APPROVED:
+			# Sudah diluluskan (auto) — cukup pasang bendera supaya kekal.
+			frappe.db.set_value("Sales Commission", name, "released_early", 1,
+				update_modified=False)
+			released.append({"commission": name, "sales_order": row.sales_order,
+				"from": STATUS_APPROVED, "to": STATUS_APPROVED})
+			continue
+		if row.status != STATUS_PROVISIONAL:
+			skipped.append({"commission": name, "reason": f"status {row.status}"})
+			continue
+		frappe.db.set_value("Sales Commission", name, "released_early", 1)
+		_apply_status(row, STATUS_APPROVED, release_note)
+		released.append({"commission": name, "sales_order": row.sales_order,
+			"from": STATUS_PROVISIONAL, "to": STATUS_APPROVED})
+
+	return {
+		"released": released,
+		"skipped": skipped,
+		"period": nowdate()[:7],
+		"note": release_note,
+	}
 
 
 # ══════════════════════════════════════════════════

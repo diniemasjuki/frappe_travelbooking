@@ -18,7 +18,7 @@ from travel_booking.api.pricing import fmt_currency, _price_selection
 # 5. VOUCHER VALIDATION
 # ══════════════════════════════════════════════
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"])
 # SECURITY FIX (P2/W1): rate limit — elak dictionary-scan kod voucher
 # (respons "Invalid voucher code." vs diskaun = oracle kod yang hidup).
 @rate_limit(key="voucher_validate", limit=10, seconds=60)
@@ -180,7 +180,7 @@ def validate_voucher(code: str, travel_date: str, grand_total: float, email: str
 # 5b. REFERRAL / AFFILIATE CODE VALIDATION
 # ══════════════════════════════════════════════
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"])
 # SECURITY FIX (P2/W1): rate limit — elak dictionary-scan kod referral
 # (corak sama dengan validate_voucher di atas).
 @rate_limit(key="affiliate_code", limit=10, seconds=60)

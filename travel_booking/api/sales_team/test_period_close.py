@@ -68,6 +68,9 @@ class SalesPeriodCloseTestCase(SalesTeamTestMixin, IntegrationTestCase):
 		plan = self._plan(res)
 		self.assertEqual((plan["tier_bonus_hq"], plan["head_bonus_hq"], plan["adjustment_hq"]), (6000, 24000, 0))
 		self.assertEqual(res["warnings"], [])
+		# [v82] tutup bulan juga menulis balik komisen muktamad ke dokumen —
+		# order ujian ini (SO p1) sekurang-kurangnya terjejas.
+		self.assertGreaterEqual(res["orders_written_back"], 1)
 
 	def test_close_below_threshold_has_no_tier_bonus(self):
 		so, res = self._close(rate=400000)

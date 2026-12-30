@@ -13,6 +13,8 @@
   "default_final_payment_days",
   "payment_term_note",
   "online_payment_min_amount",
+  "payment_link_expiry_hours",
+  "checkout_public_hosts",
   "column_break_zykz",
   "manual_transfer_cashback_enabled",
   "cashback_discount_account",
@@ -83,6 +85,20 @@
    "label": "Online Payment Minimum Amount",
    "non_negative": 1,
    "precision": "2"
+  },
+  {
+   "default": "72",
+   "description": "Fasa 3 (payment link desk): berapa jam pautan bayaran yang dijana daripada Travel Manager > Booking > Payment Link boleh dibuka oleh customer (Guest) selepas ia dijana/disalin semula. Pautan berhenti boleh dibayar serta-merta selepas pembayaran berjaya atau Payment Request dibatalkan; amaun disahkan semula terhadap baki Sales Order setiap kali checkout dibuka. Kosong/0 = 72 jam.",
+   "fieldname": "payment_link_expiry_hours",
+   "fieldtype": "Int",
+   "label": "Payment Link Validity (Hours)",
+   "non_negative": 1
+  },
+  {
+   "description": "Hostname awam untuk pautan checkout site ini (satu origin per baris, cth. https://test.rpwp.my). Wizard/portal sentiasa guna host semasa customer; staf di modal Payment Link boleh PILIH salah satu daripada senarai ini untuk pautan desk. Kosong = host semasa / host_name site sahaja.",
+   "fieldname": "checkout_public_hosts",
+   "fieldtype": "Small Text",
+   "label": "Public Checkout Hosts"
   },
   {
    "fieldname": "column_break_zykz",

@@ -13,6 +13,7 @@ import stripe
 from frappe import _
 
 from travel_booking.api._helpers import get_customer_email
+from travel_booking.api.checkout_token import SCOPE_PAY, decode_link_token
 
 
 def _rate_limit(scope, max_requests, window_sec):
@@ -474,7 +475,16 @@ def _create_payment_intent_impl(sales_order: str, amount: float, source: str = "
     from travel_booking.api._helpers import sanitize_portal_return_path
     safe_return_to = sanitize_portal_return_path(return_to)
 
-    checkout_url = frappe.utils.get_url(
+    # HOST — pautan checkout dibina atas origin SEMASA REQUEST (host yang
+    # browser guna sampai ke sini), BUKAN conf.host_name: frappe.utils.get_url()
+    # memeriksa host_name DAHULU, jadi site yang dilayani di berbilang hostname
+    # (cth. wizard dibuka di test.rpwp.my) menghantar customer ke hostname
+    # canonical yang lain. Fallback host_name untuk konteks tanpa request
+    # (webhook / scheduler / konsol).
+    from travel_booking.api._helpers import get_current_origin
+    origin = get_current_origin() or frappe.utils.get_url("")
+    checkout_url = (
+        origin.rstrip("/") +
         "/checkout?pr=" + quote(pr.name, safe="") +
         "&t=" + quote(checkout_token, safe="") +
         "&src=" + quote(source, safe="") +
@@ -489,18 +499,34 @@ def _create_payment_intent_impl(sales_order: str, amount: float, source: str = "
     }
 
 
-def _checkout_authorized(pr: str, token: str = None) -> bool:
+def _checkout_authorized(pr: str, token: str = None, need: str = "session") -> bool:
     """SECURITY FIX (P2/W1 — F9): PR name sequential (boleh diteka), jadi
-    endpoint checkout guest WAJIB bawa checkout_token yang dijana semasa
-    create_payment_intent() (cache checkout_token_<pr>).
+    endpoint checkout guest WAJIB bawa token — tiada DocPerm diberi kepada
+    role portal.
 
-    Dua laluan diluluskan:
-      1. Token sah — guest dari wizard / link emel (token dalam URL);
-      2. Sesi owner — customer portal yang memang pemilik SO rujukan PR
-         (bayar semula dari portal TIDAK bawa token), atau staff role.
+    Laluan yang diluluskan:
+      1. Token CACHE sah (checkout_token_<pr>, TTL 2 jam — dijana
+         create_payment_intent() untuk wizard/portal): semua keperluan.
+      2. Token BERTANDATANGAN (checkout_token.py) bagi PR ni, skop "pay",
+         belum luput — pautan desk yang dihantar kepada customer. HANYA
+         keperluan "pay" (render /checkout + get_checkout_context). Ia TIDAK
+         membenarkan tindakan sesi (Hold Booking / batal PR / emel Pending) —
+         endpoint tersebut kekal menuntut need="session".
+      3. Sesi owner — customer portal pemilik SO rujukan PR (bayar semula
+         dari portal TIDAK bawa token), atau staff role.
+
+    `need`: "pay" | "session". Status PR (Paid/Cancelled/luput bayaran)
+    disemak di get_checkout_context() supaya pemegang pautan desk yang sah
+    nampak "already paid", bukan redirect login.
     """
     cached_token = frappe.cache().get_value("checkout_token_" + pr)
     if token and cached_token and token == cached_token:
+        return True
+
+    if need == "pay" and token:
+        payload, state = decode_link_token(token)
+        if state != "ok" or payload.get("pr") != pr or payload.get("s") != SCOPE_PAY:
+            return False
         return True
 
     if frappe.session.user and frappe.session.user != "Guest":
@@ -517,12 +543,168 @@ def _checkout_authorized(pr: str, token: str = None) -> bool:
     return False
 
 
+def _revoke_checkout_link(pr_name: str) -> None:
+    """Tarik balik serta-merta capaian checkout bagi PR ini selepas ia SELESAI
+    (Paid) atau tidak lagi aktif: buang token cache wizard/portal dan
+    pemetaan intent. Token BERTANDATANGAN pautan desk tidak berkeadaan — ia
+    "luput" melalui status PR: get_checkout_context() pulangkan already_paid
+    (tiada client_secret dikeluarkan) selagi PR kekal Paid."""
+    for prefix in ("checkout_token_", "checkout_intent_"):
+        try:
+            frappe.cache().delete_value(prefix + pr_name)
+        except Exception:
+            pass
+
+
+def _checkout_intent_candidates(pr: str) -> list:
+    """PaymentIntent Stripe yang berkait dengan PR ni — ID dari cache
+    (sumber kebenaran utama) dahulu, kemudian carian metadata Stripe bila
+    cache tiada/rosak. Semua status disertakan supaya intent yang telah
+    LAPUT masih boleh menjadi templat metadata (senarai PR gabungan)."""
+    out = []
+    cached_id = frappe.cache().get_value("checkout_intent_" + pr)
+    if cached_id:
+        try:
+            out.append(stripe.PaymentIntent.retrieve(cached_id))
+        except Exception:
+            out = []
+    if not out:
+        try:
+            found = stripe.PaymentIntent.search(
+                query="metadata['payment_request']:'" + pr + "'"
+            )
+            out.extend(list(found.data or [])[:5])
+        except Exception:
+            out = []
+    return out
+
+
+def _link_payment_requests(intent, pr: str) -> list:
+    """Senarai Payment Request yang disokong SATU intent (metadata Stripe
+    'payment_requests' dipisah '|' bagi caj gabungan desk — PR utama sentiasa
+    di depan). Fallback [pr] bila metadata tiada."""
+    names = _intent_payment_requests(intent) if intent else []
+    return names or [pr]
+
+
+def _validate_link_amounts(pr_names: list):
+    """Sahkan semula pautan bayaran PADA MASA CHECKOUT (bukan hanya semasa
+    ia dijana): setiap PR mesti masih aktif dan amaunnya tidak melebihi baki
+    SEKARANG dokumen rujukannya (grand_total − advance_paid).
+
+    Pulangkan dict {ok, reason, total, currency}. reason bila ok False:
+      "cancelled"        — PR telah dibatalkan
+      "balance_changed"  — bayaran lain telah masuk (PR saudari pun) / amaun
+                           pautan melebihi baki → elak bayaran berlebihan
+      "order_closed"     — Sales Order dibatalkan / bukan submitted
+      "currency_mismatch"
+    Amaun intent Stripe TIDAK disemak di sini — lihat _intent_matches()."""
+    total, currency = 0.0, None
+    for name in pr_names:
+        row = frappe.db.get_value(
+            "Payment Request", name,
+            ["docstatus", "status", "grand_total", "currency",
+             "reference_doctype", "reference_name"], as_dict=True)
+        if (not row or row.reference_doctype != "Sales Order"
+                or row.docstatus != 1 or row.status == "Cancelled"):
+            return {"ok": False, "reason": "cancelled"}
+        so = frappe.db.get_value("Sales Order", row.reference_name,
+                                 ["docstatus", "grand_total", "advance_paid"], as_dict=True)
+        if not so or so.docstatus != 1:
+            return {"ok": False, "reason": "order_closed"}
+        outstanding = float(so.grand_total or 0) - float(so.advance_paid or 0)
+        if (row.status == "Paid"
+                or float(row.grand_total or 0) > outstanding + 0.01):
+            return {"ok": False, "reason": "balance_changed"}
+        if currency and row.currency != currency:
+            return {"ok": False, "reason": "currency_mismatch"}
+        currency = row.currency
+        total += float(row.grand_total or 0)
+    return {"ok": True, "reason": "", "total": round(total, 2), "currency": currency}
+
+
+def _intent_matches(intent, total: float, currency: str) -> bool:
+    """Intent BOLEH DIBAYAR (bukan canceled/succeeded) dan padan jumlah +
+    currency yang telah disahkan. Intent yang laput atau menunjuk amaun lama
+    (cth. nombor siri PR digunakan semula selepas dokumen lama dipadam)
+    ditolak → caller minta intent baharu, bukan caj jumlah yang salah."""
+    return bool(
+        intent
+        and getattr(intent, "status", "") not in ("canceled", "succeeded")
+        and abs(float(intent.amount) / 100.0 - float(total)) <= 0.01
+        and str(intent.currency or "").upper() == str(currency or "").upper()
+    )
+
+
+def _mint_checkout_intent(pr_doc, pr_names: list, total: float, currency: str,
+                          template=None):
+    """Cipta PaymentIntent baharu bagi pautan yang SAH (amaun telah lulus
+    _validate_link_amounts). Dipakai bila intent pertama telah laput — Stripe
+    membatalkan intent yang tidak selesai selepas beberapa jam — supaya
+    pautan desk yang masih dalam tempoh sah boleh terus dibayar. Metadata
+    asal (senarai PR gabungan, booking, source) dikekalkan."""
+    meta = dict((getattr(template, "metadata", None) or {})) if template else {}
+    intent = stripe.PaymentIntent.create(
+        amount=int(round(float(total) * 100)),
+        currency=(currency or "").lower(),
+        description="Rarecruise Payment — " + (meta.get("booking_number") or pr_doc.reference_name),
+        metadata={
+            "payment_request":  pr_doc.name,
+            "payment_requests": "|".join(pr_names),
+            "sales_order":      pr_doc.reference_name,
+            "booking_number":   meta.get("booking_number", ""),
+            "source":           meta.get("source") or "admin",
+        },
+    )
+    return intent
+
+
+def _close_stale_link(pr_names: list, intents: list) -> None:
+    """Pautan yang amaunnya telah TIDAK SAH (baki berubah): batalkan intent
+    Stripe yang masih boleh dibayar + PR lapuk supaya ianya tidak boleh
+    dibayar dari mana-mana salinan lama, dan staf nampaknya sebagai
+    Cancelled di modal Payment Link (jana semula untuk baki terkini).
+    Best-effort — setiap kegagalan di-log, tidak dibaling ke customer."""
+    errs = []
+    for intent in intents:
+        try:
+            if getattr(intent, "status", "") not in ("succeeded", "processing", "canceled"):
+                stripe.PaymentIntent.cancel(
+                    intent.id, cancellation_reason="abandoned")
+        except Exception as e:
+            errs.append("intent " + str(getattr(intent, "id", "?")) + ": " + str(e))
+    for name in pr_names:
+        try:
+            doc = frappe.get_doc("Payment Request", name)
+            if doc.docstatus == 1 and doc.status != "Paid":
+                doc.flags.ignore_permissions = True
+                doc.cancel()
+        except Exception as e:
+            errs.append("PR " + str(name) + ": " + str(e))
+    for name in pr_names:
+        _revoke_checkout_link(name)
+    if errs:
+        frappe.log_error(
+            "Stale payment link close error: " + "; ".join(errs),
+            "Checkout Link Close Error")
+
+
 @frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 def get_checkout_context(pr: str, t: str = None):
     """Dipanggil oleh checkout.html untuk dapatkan client_secret + publishable_key.
     Tak dedah secret_key — hanya client_secret (selamat untuk frontend, ikut design Stripe).
 
     SECURITY FIX (v2): Tambah rate limiting untuk elak enumerasi PR names.
+
+    Status yang dipulangkan:
+      ok            — client_secret + amaun (intent Stripe yang boleh dibayar)
+      already_paid  — PR telah Paid: pautan LUPUT untuk bayaran (tiada
+                      client_secret); cache token/intent dibuang
+      link_invalid  — PR dibatalkan / booking tamat / AMAUN TIDAK LAGI SAH
+                      (reason: cancelled | booking_closed | balance_changed |
+                      order_closed | currency_mismatch). Baki disahkan SEMULA
+                      pada setiap checkout supaya pautan yang dijana beberapa
+                      hari dah tidak mengcaj melebihi baki SO.
     """
     # ══════════════════════════════════════════════
     # SECURITY: Rate limit — elak enumerate PR names (IDOR)
@@ -532,7 +714,7 @@ def get_checkout_context(pr: str, t: str = None):
 
     # SECURITY FIX (P2/W1 — F9): token wajib / sesi owner — elak enum PR
     # (amount/currency/client_secret). Mesej generik — tanpa oracle wujud.
-    if not _checkout_authorized(pr, t):
+    if not _checkout_authorized(pr, t, need="pay"):
         frappe.throw("Payment request not found.")
 
     if not frappe.db.exists("Payment Request", pr):
@@ -540,7 +722,24 @@ def get_checkout_context(pr: str, t: str = None):
 
     pr_doc = frappe.get_doc("Payment Request", pr)
     if pr_doc.status == "Paid":
+        # Bayaran berjaya → pautan luput serta-merta (token cache dibuang;
+        # token bertandatangan desk tidak lagi dikeluarkan client_secret).
+        _revoke_checkout_link(pr)
         return {"status": "already_paid"}
+    if pr_doc.docstatus != 1 or pr_doc.status == "Cancelled":
+        return {"status": "link_invalid", "reason": "cancelled"}
+
+    # Booking Cancelled/Abandoned tidak menerima bayaran baharu — selari
+    # _assert_booking_payable() pada laluan portal/wizard.
+    from travel_booking.api.so_helpers import _resolve_booking_from_so
+    booking_name = _resolve_booking_from_so(pr_doc.reference_name)
+    if booking_name and frappe.db.get_value("Booking", booking_name, "status") in (
+            "Cancelled", "Abandoned"):
+        return {"status": "link_invalid", "reason": "booking_closed"}
+
+    # Currency fallback axis (bukan hardcoded MYR) untuk PR legacy tanpa currency.
+    from travel_booking.api.currency_axis import get_default_currency
+    default_currency = get_default_currency()
 
     # MULTI-ACCOUNT ("Pilihan B"): publishable key & API key MESTI dari
     # akaun Stripe yang SAMA yang mencipta PaymentIntent untuk currency ni
@@ -553,59 +752,45 @@ def get_checkout_context(pr: str, t: str = None):
         ss, _ = _get_stripe_settings()
     stripe.api_key = ss.get_password("secret_key")
 
-    # PENTING: cari Payment Intent EKSAK guna cache pr.name -> intent.id yang
-    # disimpan di create_payment_intent() (SUMBER KEBENARAN). TIDAK guna
-    # stripe.PaymentIntent.search() lagi sebagai laluan utama — nombor siri
-    # autoname Payment Request (cth "ACC/PRQ/2026/00037") boleh DIGUNA SEMULA
-    # oleh Frappe selepas document lama dipadam, tapi metadata Stripe pada
-    # PaymentIntent LAMA (dari booking/sesi lain yang langsung tak berkaitan)
-    # kekal ada nombor PR yang sama — search() query metadata boleh pulangkan
-    # >1 hasil merentasi sejarah yang tak berkaitan, tanpa jaminan susunan
-    # ikut tarikh, dan get_checkout_context() boleh terambil intent SALAH
-    # (amount lapuk dari booking lama). Cache ni elak isu tu sepenuhnya.
-    intent = None
-    cached_intent_id = frappe.cache().get_value("checkout_intent_" + pr)
-    if cached_intent_id:
-        try:
-            candidate = stripe.PaymentIntent.retrieve(cached_intent_id)
-            # Sahkan intent ni betul-betul untuk PR ini (double-check metadata,
-            # bukan sekadar percaya cache buta) sebelum guna.
-            if (candidate.metadata or {}).get("payment_request") == pr:
-                intent = candidate
-        except Exception:
-            intent = None
+    # Intent berkait PR ni: cache pr.name -> intent.id (sumber kebenaran),
+    # fallback carian metadata Stripe. Nombor siri PR boleh DIGUNA SEMULA
+    # selepas dokumen lama dipadam, jadi intent tidak pernah dipercayai buta —
+    # ia mesti lulus _intent_matches() (amaun + currency yang disahkan).
+    candidates = _checkout_intent_candidates(pr)
 
-    if not intent:
-        # Fallback: cache miss/expired (cth checkout.html dibuka lama selepas
-        # PaymentIntent dicipta). search() masih boleh silap dalam kes yang
-        # sangat jarang (PR name recycled + cache dah expired serentak), tapi
-        # ini jauh lebih baik daripada laluan utama sentiasa guna search().
-        intents = stripe.PaymentIntent.search(
-            query="metadata['payment_request']:'" + pr + "'"
-        )
-        if intents and intents.data:
-            intent = intents.data[0]
-        else:
-            intent = stripe.PaymentIntent.create(
-                amount=int(round(float(pr_doc.grand_total) * 100)),
-                currency=(pr_doc.currency or default_currency).lower(),
-                metadata={"payment_request": pr, "sales_order": pr_doc.reference_name},
-            )
-        frappe.cache().set_value("checkout_intent_" + pr, intent.id, expires_in_sec=7200)
+    # ── SAHKAN BAKI pada masa checkout ── setiap PR yang disokong pautan ni
+    # (caj gabungan desk: beberapa SO, satu intent) mesti masih ≤ baki SO.
+    pr_names = _link_payment_requests(candidates[0] if candidates else None, pr)
+    check = _validate_link_amounts(pr_names)
+    if not check["ok"]:
+        if check["reason"] == "balance_changed":
+            _close_stale_link(pr_names, candidates)
+            frappe.db.commit()
+        return {"status": "link_invalid", "reason": check["reason"]}
+
+    intent = None
+    for candidate in candidates:
+        if ((candidate.metadata or {}).get("payment_request") == pr
+                and _intent_matches(candidate, check["total"], check["currency"])):
+            intent = candidate
+            break
+    if intent is None:
+        # Intent pertama telah laput (Stripe membatalkan intent yang tidak
+        # selesai) / tidak padan amaun → minta yang baharu untuk amaun yang
+        # telah disahkan. Tempoh sah pautan dikawal token, bukan intent.
+        intent = _mint_checkout_intent(
+            pr_doc, pr_names, check["total"], check["currency"],
+            template=candidates[0] if candidates else None)
+    frappe.cache().set_value("checkout_intent_" + pr, intent.id, expires_in_sec=7200)
 
     # PENTING: amount dipulangkan dari intent.amount (Stripe PaymentIntent
-    # SEBENAR), BUKAN pr_doc.grand_total. pr_amount (di create_payment_intent())
-    # boleh mengecapkan Payment Request ERPNext kepada baki SO tunggal supaya
-    # lulus validate_payment_request_amount(), tapi PaymentIntent Stripe tetap
-    # guna 'amount' PENUH yang customer sebenarnya bayar. pr_doc.grand_total
-    # di sini boleh jadi lebih kecil dari yang customer patut dicaj — jangan
-    # guna untuk paparan.
+    # SEBENAR) — jumlah kesemua PR yang telah disahkan terhadap baki SO.
     return {
         "status":           "ok",
         "client_secret":    intent.client_secret,
         "publishable_key":  ss.publishable_key,
         "amount":           float(intent.amount) / 100.0,
-        "currency":         pr_doc.currency or default_currency,
+        "currency":         check["currency"] or default_currency,
     }
 
 
@@ -1038,6 +1223,11 @@ def _mark_payment_request_paid(pr_name):
         pr = frappe.get_doc("Payment Request", pr_name)
         pr.run_method("set_as_paid")
         frappe.db.commit()
+
+        # Bayaran berjaya direkodkan → pautan checkout bagi PR ni LUPUT
+        # serta-merta (wizard/portal/desk): halaman seterusnya papar
+        # "already paid", tiada client_secret dikeluarkan lagi.
+        _revoke_checkout_link(pr_name)
 
         # DISKAUN ORDER-LEVEL (voucher/referral) — PE ERPNext allocate cash
         # net sahaja; serap BAKI diskaun yang belum diserap supaya SO settle

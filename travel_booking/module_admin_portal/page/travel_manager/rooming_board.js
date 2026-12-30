@@ -787,7 +787,7 @@
 		if (!rm || (rm.count || 0) > (rm.shown || 0)
 			|| S.state[key]?.rm?.search || S.state[key]?.rm?.privacy) {
 			const groups = it.members.map((m) => m.name);
-			rm = await api('get_group_rooming', { trip_groups: groups, limit: 0 });
+			rm = await api('get_group_rooming', { travel_dates: groups, limit: 0 });
 		}
 
 		RB.key = key;
@@ -858,7 +858,7 @@
 		const it = find_item(key);
 		if (!it) return;
 		const groups = it.members.map((m) => m.name);
-		const rm = await api('get_group_rooming', { trip_groups: groups, limit: 0 });
+		const rm = await api('get_group_rooming', { travel_dates: groups, limit: 0 });
 		if (S.cache[key]) S.cache[key].rooming = rm;
 		rb_reset_cols(rm);
 		if (RB.fcatAc && RB.fcatAc.set_value) RB.fcatAc.set_value('');

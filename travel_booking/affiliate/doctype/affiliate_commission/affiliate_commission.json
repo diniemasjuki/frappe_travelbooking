@@ -13,6 +13,7 @@
   "booking",
   "column_break_pakj",
   "status",
+  "released_early",
   "currency",
   "commission_amount",
   "commission_rate",
@@ -93,6 +94,14 @@
    "in_list_view": 1,
    "label": "Status",
    "options": "Pending\nInvoiced\nApproved\nPaid\nDenied",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "Diluluskan awal oleh admin (lepaskan komisen daripada tahanan sebelum ambang SO/SI tercapai). Auto-sync tidak menurunkan baris ini ke Pending/Invoiced semula; cancel SO/SI tetap menolak (Denied).",
+   "fieldname": "released_early",
+   "fieldtype": "Check",
+   "label": "Released Early (Admin)",
    "read_only": 1
   },
   {

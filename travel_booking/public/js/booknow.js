@@ -45,6 +45,8 @@ var BOOKING_ACTOR = (_data && _data.booking_actor) || null;
 var USE_PACKAGE_OFFERS = true; // cutover F5 — sentiasa aktif
 var DEFAULT_CONSULTANT = (_data && _data.default_consultant) || "";
 var state_consultant   = DEFAULT_CONSULTANT;
+// Senarai Sales Person aktif (dari www/booknow.py) untuk autocomplete consultant.
+var CONSULTANTS = (_data && _data.consultants) || [];
 
 // ─── SESSION PROFILE (prefill Step 2 untuk user yang sudah login) ──
 // {full_name, phone} — data user SENDIRI dari session, dikira server-side
@@ -814,6 +816,7 @@ function restoreWizard() {
       state_consultant = snap.consultant || DEFAULT_CONSULTANT || "";
       var _consR = document.getElementById("bnwConsultantSelect");
       if (_consR && state_consultant) _consR.value = state_consultant;
+      syncConsultantDisplay();  // medan carian kelihatan ikut nilai hidden
     }
 
     // Susun atur langkah (5 langkah): 1=Rooms, 2=Add-ons, 3=Billing,
@@ -5209,19 +5212,164 @@ function updatePaymentUI() {
   refreshOrderSummaryTotal();
 }
 
-// Consultant (Sales Person) dropdown wiring (Item 3)
+// Consultant (Sales Person) — searchable autocomplete (Item 3).
+// Hidden input `bnwConsultantSelect` kekal menyimpan docname Sales Person
+// (semua kod sedia ada — collect/restore snapshot & confirm_booking — baca
+// .value dari ID ini), manakala medan kelihatan `bnwConsultantSearch`
+// adalah carian berfilter atas senarai CONSULTANTS.
 function getSelectedConsultant() {
   var el = document.getElementById("bnwConsultantSelect");
   return el ? (el.value || "").trim() : (state_consultant || "");
 }
+
+// Nama paparan untuk docname Sales Person (teks medan carian).
+function consultantDisplayName(docname) {
+  for (var i = 0; i < CONSULTANTS.length; i++) {
+    if (CONSULTANTS[i].name === docname) return CONSULTANTS[i].sales_person_name || docname;
+  }
+  return docname || "";
+}
+
+// Laraskan teks medan carian kelihatan mengikut nilai hidden (docname).
+function syncConsultantDisplay() {
+  var hid = document.getElementById("bnwConsultantSelect");
+  var vis = document.getElementById("bnwConsultantSearch");
+  if (!hid || !vis) return;
+  var doc = (hid.value || "").trim();
+  vis.value = doc ? consultantDisplayName(doc) : "";
+}
+
+// Pilih consultant: hidden value (docname) + teks medan carian + state.
+function setConsultantValue(docname) {
+  state_consultant = docname || "";
+  var hid = document.getElementById("bnwConsultantSelect");
+  if (hid) hid.value = state_consultant;
+  syncConsultantDisplay();
+  saveState();
+}
+
 (function() {
-  var sel = document.getElementById("bnwConsultantSelect");
-  if (!sel) return;
-  if (state_consultant && !sel.value) sel.value = state_consultant;
-  sel.addEventListener("change", function() {
-    state_consultant = sel.value || "";
-    saveState();
+  var vis  = document.getElementById("bnwConsultantSearch");
+  var list = document.getElementById("bnwConsultantAcList");
+  if (!vis || !list) return;
+
+  var _activeIdx = -1;  // indeks item aktif (navigasi keyboard)
+  var _items = [];      // senarai docname mengikut susunan item dipapar
+
+  function escHtml(s) {
+    return String(s).replace(/[&<>"']/g, function(c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function isOpen() { return list.style.display === "block"; }
+  function closeList() { list.style.display = "none"; _activeIdx = -1; }
+
+  // Render item ikut query — padan substring (nama paparan ATAU docname),
+  // tak kesah huruf besar/kecil. "No Consultant / Direct" sentiasa pilihan
+  // pertama (padan bila carian kosong / menaip "no" / "direct").
+  function renderList(query) {
+    var q = (query || "").trim().toLowerCase();
+    _items = [];
+    var html = "";
+    if (!q || "no consultant / direct".indexOf(q) !== -1) {
+      _items.push("");
+      html += '<div class="bnw-ac-item" data-idx="0">' +
+                '<span class="bnw-ac-item-name">No Consultant / Direct</span>' +
+              '</div>';
+    }
+    CONSULTANTS.forEach(function(sp) {
+      var name = String(sp.sales_person_name || sp.name || "");
+      var code = String(sp.name || "");
+      if (q && name.toLowerCase().indexOf(q) === -1 && code.toLowerCase().indexOf(q) === -1) return;
+      _items.push(sp.name);
+      html += '<div class="bnw-ac-item" data-idx="' + (_items.length - 1) + '">' +
+                '<span class="bnw-ac-item-name">' + escHtml(name) + '</span>' +
+                (code !== name ? '<span class="bnw-ac-item-code">' + escHtml(code) + '</span>' : '') +
+              '</div>';
+    });
+    if (!_items.length) html = '<div class="bnw-ac-empty">No consultant found</div>';
+    list.innerHTML = html;
+    _activeIdx = -1;
+  }
+
+  function openList() {
+    renderList(vis.value);
+    list.style.display = "block";
+  }
+
+  function setActive(idx) {
+    var els = list.querySelectorAll(".bnw-ac-item");
+    if (!els.length) return;
+    _activeIdx = Math.max(0, Math.min(idx, els.length - 1));
+    els.forEach(function(el, i) {
+      el.classList.toggle("bnw-ac-item--active", i === _activeIdx);
+    });
+    var cur = els[_activeIdx];
+    if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
+  }
+
+  function pickIdx(idx) {
+    var doc = _items[idx];
+    if (doc === undefined) return;
+    setConsultantValue(doc);
+    closeList();
+  }
+
+  vis.addEventListener("focus", function() { openList(); });
+  vis.addEventListener("input", function() { openList(); });
+  vis.addEventListener("keydown", function(e) {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!isOpen()) openList();
+      else setActive(_activeIdx < 0 ? 0 : _activeIdx + 1);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActive(_activeIdx < 0 ? 0 : _activeIdx - 1);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (!isOpen()) openList();
+      else pickIdx(_activeIdx >= 0 ? _activeIdx : 0);
+    } else if (e.key === "Escape") {
+      closeList();
+      syncConsultantDisplay();
+    }
   });
+  vis.addEventListener("blur", function() {
+    // Delay pendek — beri ruang untuk pointerdown item (di bawah) fire dulu.
+    setTimeout(function() {
+      closeList();
+      // Teks ditaip padan TEPAT satu consultant? pilih dia. Selain itu
+      // pulihkan teks ke pilihan semasa (teks bebas tak diterima).
+      var typed = (vis.value || "").trim().toLowerCase();
+      if (typed) {
+        for (var i = 0; i < CONSULTANTS.length; i++) {
+          var nm = String(CONSULTANTS[i].sales_person_name || CONSULTANTS[i].name || "").toLowerCase();
+          if (nm === typed) { setConsultantValue(CONSULTANTS[i].name); return; }
+        }
+      }
+      syncConsultantDisplay();
+    }, 120);
+  });
+  list.addEventListener("pointerdown", function(e) {
+    // pointerdown (bukan click) supaya pilihan berlaku sebelum blur input,
+    // dan preventDefault supaya fokus input tak terganggu.
+    e.preventDefault();
+    var item = e.target.closest ? e.target.closest(".bnw-ac-item") : null;
+    if (!item) return;
+    var idx = parseInt(item.getAttribute("data-idx"), 10);
+    pickIdx(isNaN(idx) ? 0 : idx);
+  });
+
+  // Klik di luar komponen → tutup senarai
+  document.addEventListener("click", function(e) {
+    if (!isOpen()) return;
+    if (e.target.closest && e.target.closest("#bnwConsultantAc")) return;
+    closeList();
+  });
+
+  // Papar pra-pilihan (default_consultant / restore snapshot) pada medan.
+  syncConsultantDisplay();
 })();
 
 // Payment-amount input wiring

@@ -8,6 +8,12 @@
 
   var BOOKING_NUMBER = DATA.booking_number || "";
   var TOKEN          = DATA.token || "";
+  var SOURCE         = DATA.source || "wizard";
+  // Aliran portal traveller/onbehalf (create_manual_payment_session):
+  // Back & penghantaran berjaya kembali ke page billing yang sama — modal
+  // "Hold Booking" & confirmation /booknow KHUSUS wizard sahaja.
+  var RETURN_TO      = DATA.return_to || "";
+  var IS_PORTAL      = SOURCE === "portal" && !!RETURN_TO;
   var CURRENCY       = DATA.currency || "MYR";
   var BASE_AMOUNT    = parseFloat(DATA.requested_amount) || 0;
   var METHODS        = Array.isArray(DATA.manual_methods) ? DATA.manual_methods : [];
@@ -275,7 +281,13 @@
         .then(function (r) { return r.json(); })
         .then(function (res) {
           var msg = res && res.message;
-          if (msg && msg.status === "ok" && msg.confirm_url) {
+          if (msg && msg.status === "ok" && (msg.confirm_url || IS_PORTAL)) {
+            if (IS_PORTAL) {
+              // Portal traveller/onbehalf — balik ke page billing asal;
+              // transaksi Pending baharu dipapar dalam kad Transactions.
+              window.location.href = RETURN_TO;
+              return;
+            }
             try { sessionStorage.removeItem("bnw_booking_wizard"); } catch (err) {}
             window.location.href = window.location.origin + msg.confirm_url;
             return;
@@ -302,8 +314,15 @@
   }
 
   // ── Abort → Recommend Held Booking Consent Modal (Items 5 & 7) ────────
+  // Aliran portal (traveller/onbehalf): tiada modal hold — booking dah
+  // wujud & boleh dibayar bila-bila masa dari portal; Back terus balik
+  // ke page billing.
   if (backBtn) {
     backBtn.addEventListener("click", function () {
+      if (IS_PORTAL) {
+        window.location.href = RETURN_TO;
+        return;
+      }
       if (abortModal) abortModal.classList.add("is-open");
       else window.location.href = window.location.origin + "/booknow";
     });

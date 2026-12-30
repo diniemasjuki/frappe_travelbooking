@@ -18,6 +18,14 @@
   // diteka; token tidak).
   var CHECKOUT_TOKEN = _data.checkout_token || "";
 
+  // Pautan DESK (dibina staf di Travel Manager, dihantar kpd customer melalui
+  // emel/WhatsApp/QR; Guest bayar dgn token bertandatangan — checkout_token.py):
+  // halaman pulangan AWAM, butang Back TIDAK membatalkan Payment Request staf
+  // (pautan kekal boleh dibayar semula), timeout tanpa mesej "log in ke
+  // portal" dan tanpa emel Pending. Amaun sebenar (caj gabungan beberapa SO)
+  // disegerakkan daripada get_checkout_context.
+  var IS_DESK_LINK = SOURCE === "desk";
+
   // Teks asal butang ("Pay RM XXX.XX") dah betul-betul dirender server-side
   // dalam HTML — tangkap terus dari DOM sebelum ditukar ke "Processing...",
   // supaya tak perlu ulang format currency/amount dalam JS.
@@ -70,12 +78,17 @@
       })
       .catch(function () { /* senyap — biar kosong */ });
   }
-  initConvertedDisplay();
+  if (!IS_DESK_LINK) initConvertedDisplay();
 
   function returnUrl() {
     var base = window.location.origin;
     // Redirect ke booknow untuk confirmation (bukan /booking)
     if (SOURCE === "wizard" && REF) {
+      return base + "/booknow?ref=" + encodeURIComponent(REF) + "&step=confirm&pr=" + encodeURIComponent(PR_NAME);
+    }
+    // Pautan desk → halaman pengesahan AWAM (/traveller/* memerlukan login):
+    // get_wizard_confirmation mengesahkan Guest melalui `pr`.
+    if (IS_DESK_LINK && REF) {
       return base + "/booknow?ref=" + encodeURIComponent(REF) + "&step=confirm&pr=" + encodeURIComponent(PR_NAME);
     }
     // Pulangan portal — honori laluan asal customer
@@ -89,6 +102,27 @@
 
   function showPendingState() {
     if (paymentSettled) return; // elak race — bayaran sempat berjaya serentak
+    if (timeoutHandle) clearTimeout(timeoutHandle);
+
+    // Pautan desk: borang ditutup selepas 5 minit untuk keselamatan, tetapi
+    // PAUTAN masih sah (dikawal token + status Payment Request di server) —
+    // customer cuma perlu muat semula. Tiada emel Pending / "log in ke portal"
+    // (laluan itu milik wizard booking baharu).
+    if (IS_DESK_LINK) {
+      document.querySelector(".co-card").innerHTML =
+        '<div class="co-pending">' +
+          '<div class="co-pending-title">Payment Session Paused</div>' +
+          'For your security, the card form was closed after 5 minutes of inactivity. ' +
+          'Your payment link is still valid — restart to continue.' +
+          '<div style="margin-top:18px">' +
+            '<button type="button" class="co-modal-btn-primary" id="co-restart-btn">Restart Payment</button>' +
+          '</div>' +
+        '</div>';
+      var restartBtn = document.getElementById("co-restart-btn");
+      if (restartBtn) restartBtn.addEventListener("click", function() { window.location.reload(); });
+      return;
+    }
+
     document.querySelector(".co-card").innerHTML =
       '<div class="co-pending">' +
         '<div class="co-pending-title">Booking Pending</div>' +
@@ -192,6 +226,14 @@
         window.history.back();
         return;
       }
+      // Pautan desk: keluar TANPA membatalkan Payment Request / PaymentIntent
+      // yang dijana staf — pautan kekal boleh dibayar sehingga luput (token),
+      // dibatalkan, atau telah Paid (server menutupnya).
+      if (IS_DESK_LINK) {
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+        window.location.href = window.location.origin + "/trips";
+        return;
+      }
       // ITEM 7: Untuk aliran wizard (/booknow), syorkan pelanggan untuk
       // memegang (Hold) tempahan buat kemudian sebelum meninggalkan checkout.
       if (SOURCE === "wizard" && REF && abortModal) {
@@ -228,8 +270,35 @@
         document.querySelector(".co-card").innerHTML = '<div class="co-paid">✓ This payment has already been completed.<br>You can close this page.</div>';
         return;
       }
+      // Server menutup pautan ni: PR dibatalkan, booking tamat, ATAU amaun
+      // pautan tidak lagi sah terhadap baki Sales Order (checkout dilakukan
+      // beberapa hari selepas pautan dijana / bayaran lain telah masuk).
+      if (ctx.status === "link_invalid") {
+        paymentSettled = true;
+        document.querySelector(".co-card").innerHTML =
+          '<div class="co-pending">' +
+            '<div class="co-pending-title">Payment Link No Longer Valid</div>' +
+            (ctx.reason === "balance_changed"
+              ? 'The outstanding balance of this order has changed, so this payment link can no longer be used. Please request a new payment link.'
+              : 'This payment link is no longer active. Please request a new payment link.') +
+            '<br><a href="/trips">Back to website &rarr;</a>' +
+          '</div>';
+        return;
+      }
       if (ctx.status !== "ok") {
         throw new Error(ctx.message || "Failed to load the payment form.");
+      }
+
+      // Pautan desk: amaun pada halaman ialah jumlah PR utama sahaja bila
+      // pemetaan intent telah luput dari cache — segerakkan dengan jumlah
+      // SEBENAR yang telah disahkan server (caj gabungan beberapa SO).
+      if (IS_DESK_LINK && ctx.amount != null && ctx.currency) {
+        var amtText = ctx.currency + " " + Number(ctx.amount).toFixed(2);
+        var amtEl = document.querySelector(".co-amount-value");
+        if (amtEl) amtEl.textContent = amtText;
+        submitBtnOriginalText = "Pay " + amtText;
+        document.getElementById("submit-btn").textContent = submitBtnOriginalText;
+        initConvertedDisplay();
       }
 
       var stripe   = Stripe(ctx.publishable_key);

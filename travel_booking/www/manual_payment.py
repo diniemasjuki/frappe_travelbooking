@@ -9,6 +9,7 @@
 import frappe
 import frappe.sessions
 
+from travel_booking.api._helpers import sanitize_portal_return_path
 from travel_booking.www._json import json_safe
 from travel_booking.api.pricing import get_payment_settings
 from travel_booking.api.so_helpers import _get_primary_so
@@ -16,7 +17,9 @@ from travel_booking.api.so_helpers import _get_primary_so
 
 def _manual_payment_authorized(booking_number: str, token: str):
     """Sahkan akses ke `/manual-payment` melalui token 24 jam di cache atau
-    sesi pemilik/staf booking. Pulangkan (authorized: bool, mp_ctx: dict|None)."""
+    sesi pemilik/staf booking. Token itu sama samada diperoleh daripada
+    wizard (confirm_booking) ATAU portal traveller/onbehalf
+    (create_manual_payment_session). Pulangkan (authorized: bool, mp_ctx: dict|None)."""
     if not booking_number:
         return False, None
 
@@ -45,6 +48,12 @@ def get_context(context):
     ref = (frappe.form_dict.get("ref") or "").strip()
     token = (frappe.form_dict.get("t") or "").strip()
     source = (frappe.form_dict.get("src") or "wizard").strip()
+    # `return_to` (portal traveller/onbehalf sahaja): laluan balik butang
+    # Back & redirect selepas hantar — disanitize server-side (anti
+    # open-redirect) sebelum dibenamkan dalam pageData; wizard tanpa
+    # return_to kekal aliran confirmation /booknow.
+    return_to = sanitize_portal_return_path(
+        (frappe.form_dict.get("return_to") or "").strip())
 
     authorized, mp_ctx = _manual_payment_authorized(ref, token)
     if not authorized:
@@ -111,6 +120,7 @@ def get_context(context):
         "booking_number": bk.booking_number,
         "token": token,
         "source": source,
+        "return_to": return_to,
         "currency": currency,
         "requested_amount": requested_amount,
         "bank_info": bank_info,

@@ -14,6 +14,7 @@
   "column_break_recipient",
   "status",
   "period",
+  "released_early",
   "payout",
   "sale_section",
   "sales_order",
@@ -94,6 +95,14 @@
    "fieldtype": "Data",
    "label": "Period (YYYY-MM)",
    "length": 7,
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "Diluluskan awal oleh admin (lepaskan komisen daripada tahanan sebelum invois dibayar penuh). Auto-sync tidak menurunkan baris ini ke Provisional semula; batal SO/SI/booking tetap menolak (Denied).",
+   "fieldname": "released_early",
+   "fieldtype": "Check",
+   "label": "Released Early (Admin)",
    "read_only": 1
   },
   {

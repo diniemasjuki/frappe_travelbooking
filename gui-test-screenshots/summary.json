@@ -1,0 +1,71 @@
+{
+ "results": [
+  {
+   "id": "T0",
+   "name": "Login via GUI",
+   "ok": true,
+   "detail": "https://dev.rpwp.my/desk/module-admin-portal/travel-manager"
+  },
+  {
+   "id": "T1",
+   "name": "Page boot \u2014 sidebar rendered",
+   "ok": true,
+   "detail": "Travel Manager"
+  },
+  {
+   "id": "T2",
+   "name": "Sidebar Affiliates group \u2192 3 children, click 'Affiliates' \u2192 list route",
+   "ok": true,
+   "detail": "kids=['\ud83d\udcc7\\n\\t\\t\\t\\t\\t\\t\\tAffiliates'] url=https://dev.rpwp.my/desk/module-admin-portal/travel-manager/affiliates"
+  },
+  {
+   "id": "T3",
+   "name": "List renders \u2014 Smoke Test row, orphan profile row, + New Affiliate, count pill",
+   "ok": false,
+   "detail": "rows=25 pill=36 rows_txt=Smoke Test\n\t\t\t\tSmoke Test\n\t\t\t\n\t\t\t\n\t\t\t\tSMOKETES | Mohamad Saipul Nang\n\t\t\t\tMohamad Saipul Nang | IZMAN ISHAK\n\t\t\t\tIZMAN ISHAK\n\t\t\t\n\t\t\t\n\t\t\t\tIZMANISH | SARIAH BINTI SEPIHIE\n\t\t\t\tSARIAH BINTI SEPIHIE | NORHAIDI BIN AHMAD\n\t\t\t\tNORHAIDI BIN AHMAD | ROSMA BINTI NGAH\n\t\t\t\tROSMA BINTI NGAH\n\t\t\t\n\t\t\t\n\t\t\t\tR"
+  },
+  {
+   "id": "T4",
+   "name": "+ New Affiliate dialog renders fields",
+   "ok": true,
+   "detail": "title=1 fields=True"
+  },
+  {
+   "id": "T5",
+   "name": "Affiliate detail dialog renders profile content (v17 fix)",
+   "ok": true,
+   "detail": "body_len=1138 head=Sales Partner\n\t\t\t\tSmoke Test\n\t\t\t\n\t\t\t\t\n\t\t\t\n\t\t\t\tReferral Code\n\t\t\t\tSMOKETES\n\t\t\t\n\t\t\t\t\n\t\t\t\n\t\t\t\tRate\n\t\t\t\t2%\n\t\t\t\n\t\t\t\t\n\t\t\t\t\n\t\t\t\n"
+  },
+  {
+   "id": "T6",
+   "name": "Detail dialog 'Commissions' \u2192 affiliates/commission view",
+   "ok": true,
+   "detail": "url=https://dev.rpwp.my/desk/module-admin-portal/travel-manager/affiliates/commission/AFF-2026-00048"
+  },
+  {
+   "id": "T7",
+   "name": "Commission view empty-state + breadcrumb + sidebar highlight",
+   "ok": true,
+   "detail": "crumb=Travel ManagerSalesAffiliates (Sales Partner)Affiliate Commissions active=\ud83e\udd1d\n\t\t\t\t\t\t\tAffiliates (Sales Partner) | \ud83e\uddfe\n\t\t\t\t\t\t\tAffiliate Commissions"
+  },
+  {
+   "id": "T8",
+   "name": "Sidebar 'Affiliate Payouts' \u2192 payout view",
+   "ok": true,
+   "detail": "url=https://dev.rpwp.my/desk/module-admin-portal/travel-manager/affiliates/payout"
+  },
+  {
+   "id": "T9",
+   "name": "Legacy URL travel-manager/affiliates \u2192 list view",
+   "ok": true,
+   "detail": "url=https://dev.rpwp.my/desk/module-admin-portal/travel-manager/affiliates smoke_rows=1"
+  },
+  {
+   "id": "T10",
+   "name": "Bonus: B2B detail dialog renders (v17 fix)",
+   "ok": true,
+   "detail": "no b2b rows on dev site \u2014 skipped (no data)"
+  }
+ ],
+ "console_errors": []
+}

@@ -480,6 +480,10 @@ const cur_sub_line = (a, cur, field) => {
 			else show_detail(seg[0], seg[1]);
 		} else if (seg[0] === 'rooming' && seg[1] && seg[2]) {
 			show_rooming(seg[1], seg[2]);   // /booking/rooming/<kind>/<id>
+		} else if (seg[0] === 'rooming') {
+			// rooming tanpa kind/id lengkap (URL rosak/terpotong) — balik ke
+			// senarai, BUKAN show_booking('rooming') (nama bukan booking).
+			show_list();
 		} else if (seg[0]) {
 			show_booking(seg[0], ctx);      // /booking-group/<BK...>
 		} else {
@@ -530,7 +534,9 @@ const cur_sub_line = (a, cur, field) => {
 		const found = find_item(key);
 		if (found) return item_groups(found);
 		const kind = key.startsWith('batch:') ? 'batch' : 'group';
-		const it = await resolve_item(kind, key.slice(kind.length + 1), key);
+		// ID = selepas prefix sebenar key ('batch:' 6 / 'grp:' 4 aksara) —
+		// kind.length+1 memotong 'TD' untuk key grp: (slice(6) → '-2026-…').
+		const it = await resolve_item(kind, key.slice(key.indexOf(':') + 1), key);
 		return it ? item_groups(it) : [];
 	}
 
@@ -1527,6 +1533,17 @@ const cur_sub_line = (a, cur, field) => {
 			show_message_dialog($(this).data('title') || __('Customer Message'), $(this).data('message'));
 		});
 
+		// Sales Person (rail L3) — butang pencil buka dialog tukar Consultant
+		// (TM/SM; butang hanya dirender bila ada hak, gate sebenar di server).
+		// Profil dari cache view (sales_persons untuk pilihan dialog).
+		$d.on('click', '.mba-bkg-sp-btn', function (ev) {
+			ev.preventDefault();
+			ev.stopPropagation();
+			const b = $(this).data('booking');
+			const p = S.cache['bkg:' + b]?.profile?.profile;
+			if (b && p) open_sales_person_dialog(p);
+		});
+
 		// Quick view lampiran Payment Entry.
 		$d.on('click', '.mba-file-view-btn', function (ev) {
 			ev.preventDefault();
@@ -1542,6 +1559,27 @@ const cur_sub_line = (a, cur, field) => {
 			let t = null;
 			try { t = JSON.parse($(this).closest('[data-trav]').attr('data-trav')); } catch (e) { /* ignore */ }
 			if (t) show_guest_link_dialog(t);
+		});
+
+		// Link / tukar & unlink traveller slot (kad/baris tab Travellers —
+		// Dis 2026). Gate status booking dipaksa di server; di sini cuma
+		// bawa kunci item sumber utk muat semula tab selepas berjaya.
+		const trav_btn_ctx = (el) => {
+			let t = null;
+			try { t = JSON.parse($(el).closest('[data-trav]').attr('data-trav')); } catch (e) { /* ignore */ }
+			return { t, key: $(el).closest('.mba-group[data-item]').data('item') || null };
+		};
+		$d.on('click', '.mba-tv-assign-btn', function (ev) {
+			ev.preventDefault();
+			ev.stopPropagation();
+			const { t, key } = trav_btn_ctx(this);
+			if (t) show_link_traveller_dialog(t, key);
+		});
+		$d.on('click', '.mba-tv-unlink-btn', function (ev) {
+			ev.preventDefault();
+			ev.stopPropagation();
+			const { t, key } = trav_btn_ctx(this);
+			if (t) confirm_unlink_traveller(t, key);
 		});
 	}
 

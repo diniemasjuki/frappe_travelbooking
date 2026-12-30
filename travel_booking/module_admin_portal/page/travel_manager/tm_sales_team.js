@@ -1,14 +1,19 @@
 // travel_booking/module_admin_portal/page/travel_manager/tm_sales_team.js
 // SALES TEAM — DIREKTORI SALES GROUP + SALES PERSON + LEDGER KOMISEN
-// (routes: 'sales-groups[/<NAME>]', 'sales-persons[/<NAME>]',
+// (routes: 'sales-groups[/<NAME>]', 'sales-persons[/<NAME>|dashboard]',
 //  'sales-commissions')
+//
+// [Dec 2026 reorganize — arahan pemilik] Semua view di sini kini ANAK
+// menu INDUK "Sales Person" (dashboard = page utama, lihat
+// tm_sales_dashboard.js). Label menu standard: Sales Person (senarai),
+// Sales Commission (ledger), Sales Payout, Sales Groups, Sales Setting.
 //
 // [v80 Dis 2026] Modul Sales Team — jentera jualan sales person:
 //   • Sales Groups — kumpulan jualan (Head of Sales, tier komisen mengikut
 //     jualan group bulanan, prestasi bulanan/tahunan, ahli).
 //   • Sales Persons — profil (syarikat berdaftar / mata wang payout /
 //     keahlian group), prestasi & senarai komisen.
-//   • Commission Ledger — baris Sales Commission per Sales Order (status
+//   • Sales Commission — baris Sales Commission per Sales Order (status
 //     Provisional → Approved → … / Denied), invois & tindakan "Semak semula".
 // Model multi-syarikat: amaun komisen dalam mata wang SO; penilaian &
 // pemantauan dalam mata wang HQ (MYR) — kedua-duanya dipaparkan.
@@ -113,7 +118,8 @@
 		stCommissionDialog($(this).attr('data-commission'));
 	});
 	$body.on('click', '#tm-stc-resync', () => stResync(_stCommissionCache?.name));
-	$body.on('click', '#tm-st-settings', () => frappe.set_route('sales-team-settings'));
+	$body.on('click', '#tm-st-settings', () =>
+		frappe.set_route('travel-manager', 'sales-settings'));
 	$body.on('click', '#tm-stp-new', () => frappe.new_doc('Sales Person'));
 
 	// ══════════════ SALES GROUPS — direktori ══════════════
@@ -150,6 +156,7 @@
 		breadcrumb([
 			{ label: 'Travel Manager', route: ['travel-manager'] },
 			{ label: 'Sales' },
+			{ label: 'Sales Person', route: ['travel-manager', 'sales-persons'] },
 			{ label: 'Sales Groups' },
 		]);
 		const [data] = await Promise.all([stm('get_sales_groups'), stLoadOverview()]);
@@ -216,8 +223,29 @@
 			.map((t) => ({ min_amount: t.min_amount, rate_percent: t.rate_percent }));
 		const nodeOpts = [['', '— no node —']]
 			.concat((o.group_nodes || []).map((n) => [n.name, n.sales_person_name || n.name]));
-		const personOpts = [['', '—']]
-			.concat((o.persons || []).map((p) => [p.name, p.sales_person_name || p.name]));
+
+		// [v82] HoS MESTI ahli group — pilihan ditapis ikut subtree node
+		// terpilih (lft/rgt). Ketua sedia ada tetap dipaparkan (bertanda)
+		// supaya tidak terpadam secara senyap; validasi pelayan yang menolak.
+		const nodeBounds = {};
+		(o.group_nodes || []).forEach((n) => { nodeBounds[n.name] = n; });
+		const headOpts = (nodeName, mkNode) => {
+			const current = g?.head_of_sales;
+			let list = (o.persons || []);
+			const n = nodeBounds[nodeName];
+			if (n && n.lft != null) {
+				list = list.filter((p) => p.lft != null && p.lft >= n.lft && p.rgt <= n.rgt);
+			} else if (mkNode) {
+				list = []; // node baharu (auto-create) — belum ada ahli lagi
+			}
+			const opts = [['', (mkNode && !nodeName) ? '— set after members are added —' : '— none —']]
+				.concat(list.map((p) => [p.name, p.sales_person_name || p.name]));
+			if (current && !list.some((p) => p.name === current)) {
+				const cur = (o.persons || []).find((p) => p.name === current);
+				opts.push([current, `${cur?.sales_person_name || current} (not a member — save will be rejected)`]);
+			}
+			return opts;
+		};
 
 		const d = new frappe.ui.Dialog({
 			title: isEdit ? '✏️ Edit Sales Group' : '＋ New Sales Group',
@@ -244,8 +272,9 @@
 					<div class="form-group">
 						<label class="text-muted d-block" for="tm-stg-head">Head of Sales</label>
 						<select id="tm-stg-head" class="form-control">
-							${stOptHtml(personOpts, g?.head_of_sales)}
+							${stOptHtml(headOpts(g?.sales_person_node || '', !isEdit), g?.head_of_sales)}
 						</select>
+						<div class="text-muted text-small mt-1">Must be a member of this group — a Sales Person under the selected node.</div>
 					</div>
 				</div>
 				<div class="col-12 col-md-6">
@@ -313,6 +342,17 @@
 				</tr>`).join(''));
 		};
 		renderTiers();
+		// [v82] pilihan Head of Sales ikut keahlian node terpilih —
+		// re-render (kekalkan pilihan semasa) bila node / auto-create berubah.
+		const refreshHeadOpts = () => {
+			const keep = d.$body.find('#tm-stg-head').val();
+			d.$body.find('#tm-stg-head').html(stOptHtml(
+				headOpts(d.$body.find('#tm-stg-node').val() || '',
+					d.$body.find('#tm-stg-mknode').is(':checked')),
+				keep,
+			));
+		};
+		d.$body.find('#tm-stg-node, #tm-stg-mknode').on('change', refreshHeadOpts);
 		d.$body.on('input', '.tm-stg-min', function () {
 			tiers[+$(this).data('i')].min_amount = parseFloat($(this).val()) || 0;
 		});
@@ -450,6 +490,8 @@
 	async function load_sales_group(name) {
 		breadcrumb([
 			{ label: 'Travel Manager', route: ['travel-manager'] },
+			{ label: 'Sales' },
+			{ label: 'Sales Person', route: ['travel-manager', 'sales-persons'] },
 			{ label: 'Sales Groups', route: ['travel-manager', 'sales-groups'] },
 			{ label: name },
 		]);
@@ -557,7 +599,7 @@
 		breadcrumb([
 			{ label: 'Travel Manager', route: ['travel-manager'] },
 			{ label: 'Sales' },
-			{ label: 'Sales Persons' },
+			{ label: 'Sales Person' },
 		]);
 		const [data] = await Promise.all([stm('get_sales_persons', { limit: 500 }), stLoadOverview()]);
 		stpRows = (data?.rows || []).slice();
@@ -704,7 +746,8 @@
 	async function load_sales_person(name) {
 		breadcrumb([
 			{ label: 'Travel Manager', route: ['travel-manager'] },
-			{ label: 'Sales Persons', route: ['travel-manager', 'sales-persons'] },
+			{ label: 'Sales' },
+			{ label: 'Sales Person', route: ['travel-manager', 'sales-persons'] },
 			{ label: name },
 		]);
 		$body.html(loading());
@@ -771,11 +814,20 @@
 
 	// ══════════════ COMMISSION LEDGER ══════════════
 
+	// [v82] mod komisen per order — Estimasi (prestasi group semasa) / Akhir
+	// (terkunci tutup bulan); kosong bagi baris bukan-Base (bonus HoS dll.).
+	const stcModeBadge = (m) => (m === 'Akhir') ? badge('Akhir', C.green)
+		: (m === 'Estimasi') ? badge('Estimasi', C.orange)
+		: '<span class="text-muted">—</span>';
+
 	const stcSum = (key) => stcRows.reduce((s, r) => s + (parseFloat(r[key]) || 0), 0);
 	const stcSummaryHtml = () => summaryStrip(
 		[
 			{ label: 'Rows', value: fmtNum(stcRows.length) },
 			{ label: `Amount (${esc(stHq)})`, value: stHqMoney(stcSum('commission_amount_hq')) },
+			// [v82] jumlah NET per order (asas + bonus tier − clawback).
+			{ label: `Net per order (${esc(stHq)})`,
+				value: stHqMoney(stcData.net_total_hq || 0), tone: C.green },
 		].concat((stcData.by_status || []).map((b) => ({
 			label: `${b.status} (${b.count})`, value: stHqMoney(b.amount_hq),
 			tone: ST_STATUS_COLORS[b.status],
@@ -796,6 +848,11 @@
 			<td>${stDash(r.period)}</td>
 			<td class="text-right">${stMoney(r.commission_amount, r.currency)}</td>
 			<td class="text-right">${stHqMoney(r.commission_amount_hq)}</td>
+			<td class="text-center">${r.tier_rate != null ? stPct(r.tier_rate) : '<span class="text-muted">—</span>'}</td>
+			<td class="text-right text-success">${parseFloat(r.bonus_amount) ? '+' + stMoney(r.bonus_amount, r.currency) : '—'}</td>
+			<td class="text-right text-danger">${parseFloat(r.clawback_amount) ? '−' + stMoney(Math.abs(parseFloat(r.clawback_amount)), r.currency) : '—'}</td>
+			<td class="text-right font-weight-bold">${r.net_amount != null ? stMoney(r.net_amount, r.currency) : '<span class="text-muted">—</span>'}</td>
+			<td>${stcModeBadge(r.commission_mode)}</td>
 		</tr>`;
 
 	const stcFetch = async (extra) => {
@@ -813,7 +870,8 @@
 		breadcrumb([
 			{ label: 'Travel Manager', route: ['travel-manager'] },
 			{ label: 'Sales' },
-			{ label: 'Commission Ledger' },
+			{ label: 'Sales Person', route: ['travel-manager', 'sales-persons'] },
+			{ label: 'Sales Commission' },
 		]);
 		// Overview dimuat bersama data — stCanWrite (butang "Semak semula"
 		// dialog komisen) dan simbol mata wang mesti sedia walaupun ledger
@@ -822,7 +880,7 @@
 		$body.html(`<div id="tm-stc-dt"></div>`);
 
 		tmDataTable('#tm-stc-dt', stcRows, {
-			title: '🧾 Commission Ledger (Sales Person)',
+			title: '🧾 Sales Commission (Sales Person ledger)',
 			countId: 'tm-stc-count',
 			summary: stcSummaryHtml,
 			pageSize: 25,
@@ -830,6 +888,8 @@
 			headers: [
 				'Date', 'Sales Person', 'Group', 'Sales Order', 'Type', 'Status', 'Period',
 				'Amount (original)', `Amount (${esc(stHq)})`,
+				// [v82] pecahan per order — baris Base sahaja
+				`Tier (${esc(stHq)})`, 'Tier Bonus', 'Clawback', 'Net Commission', 'Mode',
 			],
 			rowHtml: stcRowHtml,
 			serverSearch: (q) => stcFetch({ search: (q || '').trim() }),
@@ -840,6 +900,7 @@
 				{ key: 'status', label: 'All status', of: (r) => r.status || '' },
 				{ key: 'type', label: 'All Types', of: (r) => r.commission_type || '' },
 				{ key: 'group', label: 'All Groups', of: (r) => r.sales_group || '' },
+				{ key: 'mode', label: 'All Modes', of: (r) => r.commission_mode || '' },
 			],
 			sortable: [
 				{ key: 'date', val: (r) => r.creation || '' },
@@ -851,6 +912,11 @@
 				{ key: 'period', val: (r) => r.period || '' },
 				{ key: 'amt', val: (r) => parseFloat(r.commission_amount) || 0 },
 				{ key: 'hq', val: (r) => parseFloat(r.commission_amount_hq) || 0 },
+				{ key: 'tier', val: (r) => parseFloat(r.tier_rate) || 0 },
+				{ key: 'bonus', val: (r) => parseFloat(r.bonus_amount) || 0 },
+				{ key: 'claw', val: (r) => parseFloat(r.clawback_amount) || 0 },
+				{ key: 'net', val: (r) => parseFloat(r.net_amount) || 0 },
+				{ key: 'mode', val: (r) => r.commission_mode || '' },
 			],
 		});
 	}
@@ -886,6 +952,15 @@
 					stDash(r.paying_company) + (r.payout_currency ? ` · ${esc(r.payout_currency)}` : ''), 'col-6')}
 				${field('Commission Base', `${stMoney(r.sales_amount, r.currency)} × ${stPct(r.rate_percent)}`, 'col-6')}
 				${field('Amount', `<b>${stMoney(r.commission_amount, r.currency)}</b> = ${stHqMoney(r.commission_amount_hq)}`, 'col-6')}
+				${r.net_amount != null ? field(`Group Sales MTD → Tier (${esc(stHq)})`,
+					`${stHqMoney(r.running_total_hq)} → ${stPct(r.tier_rate)}`, 'col-6') : ''}
+				${r.net_amount != null ? field('Breakdown',
+					`${stMoney(r.commission_amount, r.currency)}`
+					+ (parseFloat(r.bonus_amount) ? ` + ${stMoney(r.bonus_amount, r.currency)}` : '')
+					+ (parseFloat(r.clawback_amount) ? ` − ${stMoney(Math.abs(parseFloat(r.clawback_amount)), r.currency)}` : ''), 'col-6') : ''}
+				${r.net_amount != null ? field('Net (on SO / SI / Booking)',
+					`<b>${stMoney(r.net_amount, r.currency)}</b> · effective ${stPct(r.effective_rate)}`, 'col-6') : ''}
+				${r.net_amount != null ? field('Mode', stcModeBadge(r.commission_mode), 'col-6') : ''}
 				${r.stacked_affiliate ? field('Affiliate on same order', stDash(r.stacked_affiliate), 'col-12') : ''}
 				${r.base_commission ? field('Base row (bonus)', stDash(r.base_commission), 'col-6') : ''}
 				${r.payout ? field('Payout', stDash(r.payout), 'col-6') : ''}

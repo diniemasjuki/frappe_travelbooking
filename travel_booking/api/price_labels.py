@@ -6,7 +6,7 @@ import frappe
 from frappe import _
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT", "DELETE"], rate_limit=None)
 def get_price_category_config(trip_type: str = "non_cruise"):
     """DEPRECATED: Use price_config.fetch_price_labels instead."""
     frappe.throw(

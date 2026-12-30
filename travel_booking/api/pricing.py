@@ -22,7 +22,7 @@ from travel_booking.api.so_helpers import _get_primary_so, _compute_payment_stat
 # 0. GET PAYMENT SETTINGS (Bank Account + Cashback)
 # ══════════════════════════════════════════════
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"], rate_limit=None)
 def get_payment_settings():
     """Bank account & cashback info untuk papar di booking.html.
 
@@ -186,15 +186,45 @@ def get_my_sales_person():
 # 1. GET BOOKING DETAILS
 # ══════════════════════════════════════════════
 
-@frappe.whitelist(allow_guest=True)
+def _pr_belongs_to_booking(pr: str, booking_number: str) -> bool:
+    """True bila `pr` ialah Payment Request yang wujud dan merujuk Sales Order
+    yang didaftarkan pada booking ni (registri Booking.sales_orders — SO
+    utama ATAU addon; pautan desk boleh berpaut pada SO mana-mana). Bukan
+    endpoint — gate untuk get_wizard_confirmation (allow_guest)."""
+    ref = frappe.db.get_value(
+        "Payment Request", pr, ["reference_doctype", "reference_name"], as_dict=True)
+    if not ref or ref.reference_doctype != "Sales Order" or not ref.reference_name:
+        return False
+    booking_name = frappe.db.get_value("Booking", {"booking_number": booking_number}, "name")
+    if not booking_name:
+        return False
+    return bool(frappe.db.exists("Booking Sales Order", {
+        "parenttype": "Booking", "parent": booking_name,
+        "sales_order": ref.reference_name,
+    }))
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"], rate_limit=None)
 def get_wizard_confirmation(booking_number: str, pr: str = None, token: str = None):
     """Data ringan untuk papar step Confirm selepas redirect dari checkout
     (Stripe `/checkout`), manual payment (`/manual-payment`), atau Held Booking.
     Tiada data sensitif traveller — hanya untuk paparan status booking.
     Disahkan melalui 'pr' (Payment Request), 'token' (confirm/manual token),
-    atau sesi pemilik/staf bagi elak sesiapa teka booking_number."""
+    atau sesi pemilik/staf bagi elak sesiapa teka booking_number.
+
+    Halaman ni turut menjadi HALAMAN PULANGAN AWAM pautan bayaran desk
+    (Guest tanpa login) — lihat checkout_token.py / manage_trip_booking
+    ._paylink_checkout_url()."""
     token = (token or "").strip()
     pr = (pr or "").strip()
+
+    # SECURITY: 'pr' mesti Payment Request yang BENAR-BENAR wujud dan
+    # merujuk Sales Order milik booking ni. Sebelum ini mana-mana string
+    # `pr` melangkau semakan di bawah — Guest yang tahu booking_number
+    # sahaja boleh baca ringkasan booking. Semak AWAL, sebelum sebarang data
+    # dibaca.
+    if pr and not _pr_belongs_to_booking(pr, booking_number):
+        frappe.throw("Invalid or missing payment reference.", frappe.PermissionError)
 
     token_authorized = False
     if token and booking_number:
@@ -269,14 +299,6 @@ def get_wizard_confirmation(booking_number: str, pr: str = None, token: str = No
             pass
 
     primary_so = _get_primary_so(booking.name)
-
-    if pr:
-        try:
-            pr_so = frappe.db.get_value("Payment Request", pr, "reference_name")
-        except Exception:
-            pr_so = None
-        if pr_so and pr_so != primary_so:
-            frappe.throw("Invalid reference.", frappe.PermissionError)
 
     grand_total = 0
     advance_paid = 0
@@ -602,7 +624,7 @@ def _get_booking_details_offer(offer_name: str):
     }
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"], rate_limit=None)
 def get_booking_details(travel_date: str = None, package_offer: str = None):
     """Return trip + sailing info + kategori kabin dengan harga —
     sumber tunggal: Package Offer.price_matrix + kolam cabin_rates
@@ -653,7 +675,7 @@ def _currency_symbol(currency):
     return frappe.db.get_value("Currency", currency, "symbol") or currency
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"], rate_limit=None)
 def get_display_currencies() -> list:
     """Senarai currency yang boleh DIBELI (paksi currency multi-company).
 
@@ -701,7 +723,7 @@ def get_display_currencies() -> list:
     return out
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"], rate_limit=None)
 def get_currency_rate(from_currency: str, to_currency: str) -> dict:
     """Rate exchange (for_selling) dari -> ke. Wrapper atas
     erpnext.setup.utils.get_exchange_rate dengan cache redis 5 minit.
@@ -752,7 +774,7 @@ def get_currency_rate(from_currency: str, to_currency: str) -> dict:
     return {"from": from_currency, "to": to_currency, "rate": float(rate) if rate else None}
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"], rate_limit=None)
 def convert_amount(amount: float, to_currency: str) -> dict:
     """Tukar satu amaun (dalam company currency) ke currency paparan.
 
@@ -1136,7 +1158,7 @@ def _validate_guest_list(selections, is_cruise=True):
 
 
 # DEPRECATED: Diagnostic test endpoint — should not be in production
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"], rate_limit=None)
 def test_endpoint():
 	"""DEPRECATED: Remove in next version. For diagnostics only."""
 	import warnings
@@ -1144,7 +1166,7 @@ def test_endpoint():
 	return {"test": "hello", "list": [1, 2, 3]}
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"], rate_limit=None)
 def get_price_category_config(trip_type: str = "non_cruise"):
     """
     Return active price category labels untuk trip type tertentu.
@@ -1203,7 +1225,7 @@ def get_price_category_config(trip_type: str = "non_cruise"):
 # (rujuk package_catalog.py / pricing._get_booking_details_offer).
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST"], rate_limit=None)
 def share_trip_link(url: str):
     """Generate a QR code for a trip share URL.
 

@@ -1,4 +1,8 @@
 // travel_booking/module_admin_portal/page/travel_manager/tm_sales_payout.js
+// [Dec 2026] RELEASE EARLY (advanced payout) — kad "🔓 Release Early"
+// pada overview: admin pilih baris komisen Provisional (base) dan
+// lepaskan awal ke period bulan semasa (bendera released_early; bahagian
+// base sahaja — bonus tier/HoS tetap ketika tutup bulan).
 // SALES TEAM — TUTUP BULAN & PAYOUT
 // (routes: 'sales-payouts', 'sales-payouts/<PERIOD>', 'sales-payouts/<PAYOUT>')
 //
@@ -136,9 +140,15 @@
 				{ label: res.dry_run ? 'To be created' : 'Created', value: fmtNum(res.created) },
 				{ label: 'Updated', value: fmtNum(res.updated) },
 				{ label: 'Already paid (unchanged)', value: fmtNum(res.skipped_settled) },
+				// [v82] write-back komisen muktamad ke SO/SI/Booking.
+				{ label: res.dry_run ? 'Orders to write back' : 'Orders written back',
+					value: fmtNum(res.orders_written_back || 0) },
+				{ label: res.dry_run ? 'Bookings affected' : 'Bookings updated',
+					value: fmtNum(res.bookings_written_back || 0) },
 			])}
 			<div class="text-muted text-small mt-2">Amounts in ${esc(res.evaluation_currency || stHq)}. HoS bonus is
-				HoS rate × group approved sales; tier bonus = (tier − base) × each row's sales base.</div>
+				HoS rate × group approved sales; tier bonus = (tier − base) × each row's sales base.
+				[v82] Closing also writes the final commission (base + locked tier) back onto Sales Order / Sales Invoice / Booking records.</div>
 		`);
 		if (stCanWrite && res.period_ended) {
 			d.set_primary_action(__(res.closed ? 'Re-close This Month' : 'Close Month'), () => {
@@ -346,7 +356,8 @@
 		breadcrumb([
 			{ label: 'Travel Manager', route: ['travel-manager'] },
 			{ label: 'Sales' },
-			{ label: 'Close Month & Payout' },
+			{ label: 'Sales Person', route: ['travel-manager', 'sales-persons'] },
+			{ label: 'Sales Payout' },
 		]);
 		const [data, payouts] = await Promise.all([
 			stm('get_sales_period_closes'), stm('get_sales_payouts'),
@@ -390,7 +401,16 @@
 
 		$body.html(`
 			<div class="my-2">
-				<h3 class="mb-2">💰 Close Month & Payout</h3>
+				<h3 class="mb-2">💰 Sales Payout</h3>
+				${stCanWrite ? card(12, '🔓 Release Early (Advanced Payout)', `
+					<div class="d-flex flex-wrap align-items-center gap-2">
+						<button type="button" class="btn btn-primary btn-sm" id="tm-sty-release">
+							🔓 Pick Transactions to Release</button>
+						<span class="text-muted text-small">Commission still Provisional (invoices not fully paid)
+							can be released early for chosen orders — it joins <b>this month's</b> period and pays the
+							<b>base rate</b> at this month's payout; the tier / HoS bonus is still decided at month close
+							from the month's real totals. Cancellation later still denies the row (clawback rules apply).</span>
+					</div>`, null, null, 'py-2') : ''}
 				${card(12, '🗓️ Close Month', `
 					<div class="d-flex flex-wrap align-items-end gap-2">
 						<div class="form-group mb-0">
@@ -420,6 +440,174 @@
 		`);
 	}
 
+	// ══════════════ LEPUSSKAN AWAL (advanced payout) ══════════════
+	// Dialog pilih baris komisen Provisional untuk diluluskan awal ke
+	// period bulan semasa. Backend: get_releasable_sales_commissions /
+	// release_sales_commissions (sales_team_admin). Baris dilepaskan
+	// membawa bendera released_early — auto-sync kekal Approved.
+
+	const stReleaseDialog = async () => {
+		const o = await stGetOptions();
+		const d = new frappe.ui.Dialog({
+			title: '🔓 Release Commission Early — pick held transactions',
+			size: 'large',
+		});
+		let relRows = [];
+		const relSel = new Set();
+		const personOpts = [['', 'All Sales Persons']]
+			.concat((o.persons || []).map((p) => [p.name, p.sales_person_name || p.name]));
+		const groupOpts = [['', 'All Groups']]
+			.concat((o.groups || []).map((g) => [g.name, g.group_name || g.name]));
+
+		d.$body.html(`
+			<div class="d-flex flex-wrap align-items-end gap-2 mb-2">
+				<div class="form-group mb-0 flex-grow-1">
+					<label class="text-muted d-block" for="tm-sty-rel-q">Search commission / SO / booking / person / customer</label>
+					<input id="tm-sty-rel-q" class="form-control" placeholder="Search…">
+				</div>
+				<div class="form-group mb-0">
+					<label class="text-muted d-block" for="tm-sty-rel-person">Sales Person</label>
+					<select id="tm-sty-rel-person" class="form-control">${stOptHtml(personOpts, '')}</select>
+				</div>
+				<div class="form-group mb-0">
+					<label class="text-muted d-block" for="tm-sty-rel-group">Group</label>
+					<select id="tm-sty-rel-group" class="form-control">${stOptHtml(groupOpts, '')}</select>
+				</div>
+				<button type="button" class="btn btn-xs btn-default" id="tm-sty-rel-refresh">↻ Refresh</button>
+			</div>
+			<div class="alert alert-info py-2">Released rows join <b>this month's</b> period
+				(<span id="tm-sty-rel-period" class="font-weight-bold">…</span>) and pay the <b>base rate</b> at this
+				month's payout. Tier / HoS bonus is still decided at month close. Cancel later → Denied (clawback).</div>
+			<div style="max-height:55vh;overflow:auto">
+				<table class="table table-sm table-hover mb-1">
+					<thead><tr>
+						<th style="width:28px"><input type="checkbox" id="tm-sty-rel-selall" aria-label="Select all displayed"></th>
+						<th>Commission</th><th>Sales Person</th><th>Sales Order</th>
+						<th>Invoices</th><th class="text-right">Amount</th>
+					</tr></thead>
+					<tbody id="tm-sty-rel-tbody">
+						<tr><td colspan="6" class="text-muted text-center py-3">Loading…</td></tr>
+					</tbody>
+				</table>
+			</div>
+			<div class="d-flex justify-content-between align-items-baseline mt-1">
+				<span class="text-muted text-small" id="tm-sty-rel-count">0 rows</span>
+				<span class="font-weight-bold" id="tm-sty-rel-total"></span>
+			</div>
+		`);
+
+		const relFetch = async () => {
+			const q = (d.$body.find('#tm-sty-rel-q').val() || '').trim();
+			d.$body.find('#tm-sty-rel-tbody').html(
+				'<tr><td colspan="6" class="text-muted text-center py-3">Loading…</td></tr>');
+			const res = await stm('get_releasable_sales_commissions', {
+				search: q,
+				sales_person: d.$body.find('#tm-sty-rel-person').val() || '',
+				sales_group: d.$body.find('#tm-sty-rel-group').val() || '',
+				limit: 500,
+			});
+			relRows = res?.rows || [];
+			if (res?.evaluation_currency) stHq = res.evaluation_currency;
+			if (res?.period) d.$body.find('#tm-sty-rel-period').text(stYmLabel(res.period));
+			relSel.clear();
+			relRender();
+		};
+
+		const relFooter = () => {
+			d.$body.find('#tm-sty-rel-count').text(
+				`${relRows.length} row(s) held — ${relSel.size} selected`);
+			const sum = relRows
+				.filter((r) => relSel.has(r.name))
+				.reduce((s, r) => s + (parseFloat(r.commission_amount_hq) || 0), 0);
+			d.$body.find('#tm-sty-rel-total').text(
+				relSel.size ? `Selected base commission (${esc(stHq)}): ${stHqMoney(sum)}` : '');
+			d.set_primary_label(`🔓 Release (${relSel.size})`);
+		};
+
+		const relRender = () => {
+			const rowsHtml = relRows.length ? relRows.map((r) => `
+				<tr class="tm-sty-rel-row">
+					<td><input type="checkbox" class="tm-sty-rel-sel" data-name="${esc(r.name)}"
+						${relSel.has(r.name) ? 'checked' : ''}></td>
+					<td><div class="font-weight-bold">${esc(r.name)}</div>
+						<div class="text-muted text-small">${esc(stDate(r.creation?.slice(0, 10)))}</div></td>
+					<td>${esc(r.sales_person_name || r.sales_person || '—')}
+						<div class="text-muted text-small">${esc(r.group_name || 'no group')}</div></td>
+					<td><div class="font-weight-bold">${esc(r.sales_order || '—')}</div>
+						<div class="text-muted text-small">${esc(r.so_status || '—')}
+							${r.transaction_date ? '· ' + esc(stDate(r.transaction_date)) : ''}
+							${r.customer ? '<br>' + esc(r.customer) : ''}</div></td>
+					<td class="text-small">${esc(r.si_summary || '—')}</td>
+					<td class="text-right"><div class="font-weight-bold">${stMoney(r.commission_amount, r.currency)}</div>
+						<div class="text-muted text-small">${stHqMoney(r.commission_amount_hq)} · base ${stPct(r.rate_percent)}</div></td>
+				</tr>`).join('')
+				: '<tr><td colspan="6" class="text-muted text-center py-3">Nothing held — no Provisional commission rows.</td></tr>';
+			d.$body.find('#tm-sty-rel-tbody').html(rowsHtml);
+			const allChecked = relRows.length && relRows.every((r) => relSel.has(r.name));
+			d.$body.find('#tm-sty-rel-selall').prop('checked', allChecked)
+				.prop('indeterminate', !allChecked && relRows.some((r) => relSel.has(r.name)));
+			relFooter();
+		};
+
+		// Handler DALAM dialog — modal di-append ke document.body (di luar
+		// $body page); ikat pada d.$body (corak dialog sedia ada).
+		d.$body.on('change', '.tm-sty-rel-sel', function () {
+			const name = $(this).attr('data-name');
+			if ($(this).is(':checked')) relSel.add(name); else relSel.delete(name);
+			relFooter();
+			const allChecked = relRows.length && relRows.every((r) => relSel.has(r.name));
+			d.$body.find('#tm-sty-rel-selall').prop('checked', allChecked)
+				.prop('indeterminate', !allChecked && relRows.some((r) => relSel.has(r.name)));
+		});
+		d.$body.on('change', '#tm-sty-rel-selall', function () {
+			if ($(this).is(':checked')) relRows.forEach((r) => relSel.add(r.name));
+			else relSel.clear();
+			relRender();
+		});
+		d.$body.on('change', '#tm-sty-rel-person, #tm-sty-rel-group', relFetch);
+		let relTimer = null;
+		d.$body.find('#tm-sty-rel-q').on('input', () => {
+			clearTimeout(relTimer);
+			relTimer = setTimeout(relFetch, 300);
+		});
+		d.$body.find('#tm-sty-rel-refresh').on('click', relFetch);
+
+		d.set_primary_action('🔓 Release (0)', async () => {
+			if (!relSel.size) {
+				frappe.show_alert({ message: 'Select at least one row.', indicator: 'orange' });
+				return;
+			}
+			const sum = relRows
+				.filter((r) => relSel.has(r.name))
+				.reduce((s, r) => s + (parseFloat(r.commission_amount_hq) || 0), 0);
+			frappe.confirm(
+				`Release <b>${relSel.size}</b> commission row(s) early? `
+				+ `Base commission ${esc(stHq)} <b>${stHqMoney(sum)}</b> joins this month's period `
+				+ `and the auto-sync will keep them Approved.`,
+				async () => {
+					try {
+						const res = await stm('release_sales_commissions', {
+							names: [...relSel],
+							note: '',
+						});
+						stCloseDialog(d);
+						const n = (res?.released || []).length;
+						const sk = (res?.skipped || []).length;
+						frappe.show_alert({
+							message: `Released ${n} row(s) to ${stYmLabel(res?.period)}`
+								+ (sk ? ` — ${sk} skipped.` : '.'),
+							indicator: n ? 'green' : 'orange',
+						});
+						load_sales_payouts();
+					} catch (e) { /* ralat dipapar frappe.call */ }
+				});
+		});
+		d.show();
+		relFetch();
+	};
+
+	$body.on('click', '#tm-sty-release', () => stReleaseDialog());
+
 	// ══════════════ TUTUP BULAN & PAYOUT — detail satu period ══════════════
 
 	// Dipanggil shell handle_route() untuk 'sales-payouts/<NAMA>' — buka
@@ -437,7 +625,8 @@
 		breadcrumb([
 			{ label: 'Travel Manager', route: ['travel-manager'] },
 			{ label: 'Sales' },
-			{ label: 'Close Month & Payout', route: ['travel-manager', 'sales-payouts'] },
+			{ label: 'Sales Person', route: ['travel-manager', 'sales-persons'] },
+			{ label: 'Sales Payout', route: ['travel-manager', 'sales-payouts'] },
 			{ label: stYmLabel(period) },
 		]);
 		const [d, options] = await Promise.all([
@@ -498,7 +687,7 @@
 		$body.html(`
 			<div class="my-2">
 				<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-					<h3 class="mb-0">💰 Close Month &amp; Payout — ${esc(stYmLabel(d.period))}</h3>
+					<h3 class="mb-0">💰 Sales Payout — ${esc(stYmLabel(d.period))}</h3>
 					${badge('Closed ' + esc(stDate((d.closed_on || '').slice(0, 10))), C.green)}
 					<div class="ml-auto d-flex flex-wrap gap-1">
 						<button type="button" class="btn btn-xs btn-default tm-sty-back-periods">← All Periods</button>

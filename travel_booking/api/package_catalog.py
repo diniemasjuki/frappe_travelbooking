@@ -28,7 +28,7 @@ def _days_nights(departure_date, return_date):
 	return 0, 0
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT", "DELETE"])
 @rate_limit(key="itin_effective", limit=30, seconds=60)
 def get_effective_itinerary(trip: str, travel_date: str = None,
 							offer: str = None) -> dict:

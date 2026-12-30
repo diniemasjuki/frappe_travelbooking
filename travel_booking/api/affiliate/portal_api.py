@@ -62,7 +62,7 @@ def _estimate(by_currency: dict, target: str):
 	return frappe.utils.flt(total, 2)
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT", "DELETE"], rate_limit=None)
 def get_google_login_url(redirect_to: str = "/affiliate") -> str:
 	"""Returns the fully-formed Google OAuth authorize URL (client_id,
 	redirect_uri, scope, and a CSRF state token all included), so the

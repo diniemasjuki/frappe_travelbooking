@@ -16,7 +16,7 @@
 import frappe
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT", "DELETE"], rate_limit=None)
 def has_permission(doctype: str, name: str, ptype: str = "read") -> bool:
 	if name.startswith("new-"):
 		# Dokumen belum pernah disimpan — gunakan semakan aras doctype.

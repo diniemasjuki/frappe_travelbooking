@@ -6,6 +6,41 @@ import frappe
 # jadi "</script>" dalam query param (src/ref) boleh breakout & inject JS.
 from travel_booking.www._json import json_safe
 
+_NOTICE_INVALID = (
+    "This payment link is no longer valid or has expired. "
+    "If you have not paid yet, please request a new link, or log in to "
+    "your traveller portal to continue your payment."
+)
+_NOTICE_EXPIRED = (
+    "This payment link has expired. "
+    "Please request a new link to continue your payment."
+)
+
+
+def _unauthorized_notice(pr_name, token):
+    """Notice bagi pautan checkout yang TIDAK dibenarkan, atau None bila
+    dibenarkan (token cache wizard/portal, token bertandatangan pautan desk,
+    atau sesi pemilik/staf — rujuk _checkout_authorized).
+
+    Respons SERAGAM, tanpa oracle kewujudan PR: PR tiada / token salah / tiada
+    token sebagai Guest → notice 'invalid' yang sama (tingkah laku lama
+    redirect "/" — yang membawa Guest ke halaman LOGIN — kini digantikan
+    halaman mesej). Hanya token yang TANDATANGANNYA SAH tetapi telah luput
+    dibezakan sebagai 'expired' — ia memerlukan token yang benar, jadi tiada
+    maklumat bocor."""
+    from travel_booking.api.checkout_token import decode_link_token
+    from travel_booking.api.stripe_checkout import _checkout_authorized
+
+    if not pr_name or not frappe.db.exists("Payment Request", pr_name):
+        frappe.log_error(f"Checkout: Payment Request not found | pr={pr_name}", "Checkout Redirect")
+        return {"kind": "invalid", "title": "Payment Link Not Valid", "message": _NOTICE_INVALID}
+    if _checkout_authorized(pr_name, token, need="pay"):
+        return None
+    payload, state = decode_link_token(token)
+    if state == "expired" and payload.get("pr") == pr_name:
+        return {"kind": "expired", "title": "Payment Link Expired", "message": _NOTICE_EXPIRED}
+    return {"kind": "invalid", "title": "Payment Link Not Valid", "message": _NOTICE_INVALID}
+
 
 def get_context(context):
     pr_name = frappe.form_dict.get("pr")
@@ -16,18 +51,13 @@ def get_context(context):
     # dijana bersama Payment Intent. Nombor PR boleh diteka; token TIDAK.
     token   = frappe.form_dict.get("t", "")
 
-    if not pr_name or not frappe.db.exists("Payment Request", pr_name):
-        frappe.log_error(f"Checkout: Payment Request not found | pr={pr_name}", "Checkout Redirect")
-        frappe.local.flags.redirect_location = "/"
-        raise frappe.Redirect
-
-    # SECURITY FIX (P2/W1 — F9): laluan guest WAJIB bawa token yang sah;
-    # sesi owner SO / staff diluluskan juga (bayar semula dari portal).
-    # Gagal → redirect "/" — respons seragam, tanpa oracle kewujudan PR.
-    from travel_booking.api.stripe_checkout import _checkout_authorized
-    if not _checkout_authorized(pr_name, token):
-        frappe.local.flags.redirect_location = "/"
-        raise frappe.Redirect
+    # Pautan tidak sah / luput → halaman mesej (render biasa tanpa borang).
+    notice = _unauthorized_notice(pr_name, token)
+    if notice:
+        context.link_notice = notice
+        context.no_cache    = 1
+        context.title       = "Payment — Rarecation"
+        return
 
     try:
         pr = frappe.get_doc("Payment Request", pr_name)

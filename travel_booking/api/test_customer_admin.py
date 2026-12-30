@@ -247,3 +247,109 @@ class CustomerAdminSaveTestCase(IntegrationTestCase):
 			customer_admin.save_customer_address(self.customer_name, json.dumps({
 				"address_line1": "X", "city": "Y",
 				"country": "Atlantis"}))
+
+
+class CustomerAdminCreateDeleteTestCase(IntegrationTestCase):
+	"""CRUD penuh direktori (v18): create_customer (+ Contact pilihan) dan
+	delete_customer (manager-gated; outstanding SO / booking berpaut
+	menyekat)."""
+
+	def setUp(self):
+		super().setUp()
+		frappe.set_user("Administrator")
+		if not frappe.db.exists("Role", "Tour Operator"):
+			frappe.get_doc({"doctype": "Role", "role_name": "Tour Operator"}).insert()
+		self.operator = "test-cust-operator@example.test"
+		if not frappe.db.exists("User", self.operator):
+			frappe.get_doc({
+				"doctype": "User",
+				"email": self.operator,
+				"first_name": "Test",
+				"last_name": "Operator",
+				"send_welcome_email": 0,
+				"roles": [{"role": "Tour Operator"}],
+			}).insert(ignore_permissions=True)
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		super().tearDown()
+
+	def test_create_customer_minimal_and_group_default(self):
+		import json
+		out = customer_admin.create_customer(json.dumps({
+			"customer_name": "Test Created Customer"}))
+		self.assertTrue(frappe.db.exists("Customer", out["name"]))
+		cn, ctype = frappe.db.get_value("Customer", out["name"],
+			["customer_name", "customer_type"])
+		self.assertEqual(cn, "Test Created Customer")
+		self.assertEqual(ctype, "Individual")
+		# Group kosong → default leaf group pertama dari DB.
+		cg = frappe.db.get_value("Customer", out["name"], "customer_group")
+		self.assertTrue(cg)
+		# Direktori kini memaparkan customer baharu + senarai group utk
+		# dialog create.
+		direktori = customer_admin.get_customers_directory()
+		self.assertIn("customer_groups", direktori)
+		self.assertTrue(any(c["name"] == out["name"]
+			for c in direktori["customers"]))
+
+	def test_create_customer_with_contact(self):
+		import json
+		out = customer_admin.create_customer(json.dumps({
+			"customer_name": "Test Created Contact",
+			"customer_type": "Company",
+			"email": "created@example.test",
+			"phone": "+60-123456789",
+		}))
+		# Contact berpaut (Dynamic Link) + email/telefon primary — resolusi
+		# portal terus nampaknya.
+		contact_name = frappe.db.get_value("Dynamic Link",
+			{"parenttype": "Contact", "link_doctype": "Customer",
+			"link_name": out["name"]}, "parent")
+		self.assertTrue(contact_name)
+		email = frappe.db.get_value("Contact Email",
+			{"parent": contact_name, "is_primary": 1}, "email_id")
+		self.assertEqual(email, "created@example.test")
+		self.assertTrue(frappe.db.get_value("Contact Phone",
+			{"parent": contact_name, "is_primary_phone": 1}, "phone"))
+
+	def test_create_customer_invalid_group_throws(self):
+		import json
+		with self.assertRaises(frappe.ValidationError):
+			customer_admin.create_customer(json.dumps({
+				"customer_name": "Test Bad Group",
+				"customer_group": "ZZZ-NO-SUCH-GROUP"}))
+
+	def test_delete_customer_clean(self):
+		import json
+		out = customer_admin.create_customer(json.dumps({
+			"customer_name": "Test Deleted Customer"}))
+		name = out["name"]
+		out = customer_admin.delete_customer(name)
+		self.assertEqual(out["deleted"], name)
+		self.assertFalse(frappe.db.exists("Customer", name))
+
+	def test_delete_customer_requires_manager(self):
+		import json
+		out = customer_admin.create_customer(json.dumps({
+			"customer_name": "Test Operator Delete"}))
+		frappe.set_user(self.operator)
+		# Operator boleh cipta (write-gated) TAPI tidak boleh padam.
+		with self.assertRaises(frappe.PermissionError):
+			customer_admin.delete_customer(out["name"])
+
+	def test_delete_customer_blocked_by_booking(self):
+		import json
+		out = customer_admin.create_customer(json.dumps({
+			"customer_name": "Test Blocked Delete"}))
+		name = out["name"]
+		# Booking berpaut (docstatus 0 — rollback antara test) menyekat.
+		frappe.get_doc({
+			"doctype": "Booking",
+			"naming_series": "BK.YY.MM.###",
+			"booking_number": "BKTEST-DELETE-1",
+			"customer": name,
+			"status": "Pending",
+		}).insert(ignore_permissions=True)
+		with self.assertRaises(frappe.ValidationError):
+			customer_admin.delete_customer(name)

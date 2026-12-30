@@ -295,7 +295,7 @@
 			breadcrumb([
 				{ label: 'Travel Manager', route: ['travel-manager'] },
 				{ label: 'Trip', route: ['travel-manager', 'trip'] },
-				{ label: 'Travel Dates' },
+				{ label: 'Travel Date' },  // v83 — ikut label menu baharu
 			]);
 			$body.html(loading());
 			await webFmtLoad();

@@ -1,19 +1,22 @@
 // travel_booking/module_admin_portal/page/travel_manager/tm_promotions.js
-// PROMOTIONS DASHBOARD — RINGKASAN VOUCHER + PRICE RULE (route
-// 'promotions')
+// DASHBOARD PROMOSI BERASINGAN — VOUCHER & PRICE RULE (routes
+// 'vouchers/dashboard' & 'price-rules/dashboard')
 //
-// [v15 Dec 2026] Satu halaman dashboard untuk DUA enjin promosi (arahan
-// pemilik — "dashboard summary yang menarik"):
-//   • Vouchers — KPI (jumlah/status/penggunaan/pelanggan/discaj diberi),
-//     TOP 5 voucher ikut penggunaan sebenar (Voucher Usage) dgn bar
-//     perkadaran, voucher Active hampir tamat (30 hari), aktiviti
-//     penggunaan terkini.
-//   • Price Rules — KPI (jumlah/status/booking ber-snapshot/pelanggan),
-//     TOP 5 rule ikut bilangan booking yang membawanya (snapshot
-//     Booking.applied_price_rules), rule Active hampir tamat, aktiviti
-//     terkini.
-// Setiap bahagian ada pautan terus: Manage → list, Usage History →
-// sejarah. Bacaan sahaja — backend gate sama dengan direktori.
+// [v15 Dec 2026] Promotions Dashboard gabungan (satu halaman dua
+// bahagian).
+// [v16 Dec 2026] BERASINGAN (arahan pemilik): setiap enjin promosi ada
+// dashboard SENDIRI dan dashboard ialah PAGE UTAMA mereka di sidebar:
+//   • vouchers/dashboard      — KPI (jumlah/status/penggunaan/pelanggan/
+//     discaj diberi), TOP 5 voucher ikut penggunaan sebenar (Voucher
+//     Usage) dgn bar perkadaran, voucher Active hampir tamat (30 hari),
+//     aktiviti terkini.
+//   • price-rules/dashboard   — KPI (jumlah/status/booking ber-snapshot/
+//     pelanggan), TOP 5 rule ikut bilangan booking (snapshot
+//     Booking.applied_price_rules), rule hampir tamat, aktiviti terkini.
+// Sidebar: item parent Voucher / Price Rules membawa route dashboard
+// masing-masing (klik parent → dashboard); anak = Dashboard / List /
+// Usage History. Sumber & gate = endpoint dashboard direktori (bacaan 4
+// role desk). Hanya entri berpaut ID rekod wujud dikira (tiada yatim).
 //
 // Di-include ke dalam scope IIFE page oleh render_include (concatenation)
 // — kongsi closure dengan fail seksyen lain (gateway `vch` + `prl`).
@@ -21,7 +24,7 @@
 // Susun atur = kad KPI (corak stKpi tm_sales_team) + bar perkadaran.
 
 	/* ══════════════════════════════════════════════════════════════════════
-	   SEKSYEN: PROMOTIONS DASHBOARD (tm_promotions.js)
+	   SEKSYEN: DASHBOARD VOUCHER + PRICE RULE (tm_promotions.js)
 	   ══════════════════════════════════════════════════════════════════════ */
 
 	// ── Keadaan seksyen ──
@@ -47,10 +50,6 @@
 			<div style="width:${Math.max(4, Math.round(share * 100))}%;
 				background:${color};height:6px;border-radius:4px"></div>
 		</div>`;
-
-	// Status badge kecil untuk senarai dashboard (Active/Inactive sahaja).
-	const pmStatus = (on) => on
-		? badge('Active', C.green) : badge('Inactive', C.gray);
 
 	// ── Handler delegated — SEKALI sahaja (pautan navigasi kad). ──
 	$body.on('click', '#tm-pm-vouchers', () =>
@@ -221,33 +220,65 @@
 			</div>`, null, null, 'py-2');
 	};
 
-	// Dipanggil shell handle_route() untuk kata kunci 'promotions'.
-	async function load_promotions_dashboard() {
-		state.view = 'promotions';
+	// ══════════════ DASHBOARD VOUCHER (vouchers/dashboard) ══════════════
+	// Dipanggil shell handle_route() — sub-view 'dashboard' kata kunci
+	// 'vouchers'; PAGE UTAMA item sidebar Voucher.
+	async function load_voucher_dashboard() {
+		state.view = 'vouchers-dashboard';
 		render_nav();
 		breadcrumb([
 			{ label: 'Travel Manager', route: ['travel-manager'] },
 			{ label: 'Sales' },
-			{ label: 'Promotions Dashboard' },
+			{ label: 'Voucher', route: ['travel-manager', 'vouchers', 'list'] },
+			{ label: 'Dashboard' },
 		]);
 		$body.html(loading());
 		await webFmtLoad();
 
-		[pmVoucher, pmRule] = await Promise.all([
-			vch('get_voucher_dashboard'),
-			prl('get_price_rule_dashboard'),
-		]);
+		pmVoucher = await vch('get_voucher_dashboard');
 
 		$body.html(`
 			${summaryStrip([
 				{ label: 'Vouchers', value: fmtNum(pmVoucher?.total || 0),
 					tone: C.green },
-				{ label: 'Voucher uses', value: fmtNum(pmVoucher?.usage?.uses || 0) },
-				{ label: 'Price Rules', value: fmtNum(pmRule?.total || 0),
-					tone: C.blue },
-				{ label: 'Bookings w/ rules', value: fmtNum(pmRule?.usage?.bookings || 0) },
+				...Object.entries(pmVoucher?.by_status || {})
+					.filter(([, n]) => n)
+					.map(([st, n]) => ({ label: st, value: n })),
+				{ label: 'Uses', value: fmtNum(pmVoucher?.usage?.uses || 0) },
+				{ label: 'Discount Given',
+					value: fmtNum(pmVoucher?.usage?.total_discount || 0) },
 			])}
 			${pmVoucherSection(pmVoucher)}
+		`);
+	}
+
+	// ══════════════ DASHBOARD PRICE RULE (price-rules/dashboard) ════════
+	// Dipanggil shell handle_route() — sub-view 'dashboard' kata kunci
+	// 'price-rules'; PAGE UTAMA item sidebar Price Rules.
+	async function load_price_rule_dashboard() {
+		state.view = 'price-rules-dashboard';
+		render_nav();
+		breadcrumb([
+			{ label: 'Travel Manager', route: ['travel-manager'] },
+			{ label: 'Sales' },
+			{ label: 'Price Rules', route: ['travel-manager', 'price-rules', 'list'] },
+			{ label: 'Dashboard' },
+		]);
+		$body.html(loading());
+		await webFmtLoad();
+
+		pmRule = await prl('get_price_rule_dashboard');
+
+		$body.html(`
+			${summaryStrip([
+				{ label: 'Price Rules', value: fmtNum(pmRule?.total || 0),
+					tone: C.blue },
+				{ label: 'Active', value: fmtNum(pmRule?.by_active?.active || 0) },
+				{ label: 'Bookings w/ rules',
+					value: fmtNum(pmRule?.usage?.bookings || 0) },
+				{ label: 'Customers',
+					value: fmtNum(pmRule?.usage?.customers || 0) },
+			])}
 			${pmRuleSection(pmRule)}
 		`);
 	}

@@ -23,6 +23,9 @@
 #     hooks mesti fire.
 #   • Enjin (price_rule.get_active_price_rules) membaca is_active terus —
 #     toggle di sini BERKESAN serta-merta pada harga baharu.
+#   • Rule Tambahan (is_stackable) ditanda di BORANG doctype (Edit),
+#     bersama scope — guard validate doctype menuntut sekurang-kurangnya
+#     satu scope dan menyekat dua rule Tambahan aktif ber scope identik.
 #   • Sunting penuh peraturan (skop, amount per guest type) kekal di
 #     borang doctype standard (deep-link dari halaman).
 #   • Sejarah penggunaan = snapshot Booking.applied_price_rules (audit
@@ -96,6 +99,7 @@ def get_price_rules(search: str = "", is_active: str = "",
 			r.min_days_before_departure,
 			r.discount_type,
 			r.discount_percent,
+			r.is_stackable,
 			(SELECT COUNT(*) FROM `tabTravel Price Rule Trip` t
 			 WHERE t.parent = r.name) AS trip_count,
 			(SELECT COUNT(*) FROM `tabTravel Price Rule Group Date` d
@@ -177,6 +181,12 @@ def create_price_rule(
 	"""Cipta price rule baharu daripada dialog halaman Price Rules —
 	PERCENTAGE sahaja (medan teras: nama, percent, validiti, prioriti).
 	doc.insert() penuh: autoname PR.YY.MM.##, validate doctype + hooks.
+
+	Dialog ni TIADA medan scope, jadi rule yang dicipta sentiasa Rule
+	Tunggal (is_stackable = 0 — guard doctype membenarkan rule tunggal
+	tanpa scope). Untuk Rule Tambahan (stackable): cipta di sini dahulu,
+	kemudian tick "Stackable" + set scope di borang doctype (Edit) —
+	guard doctype menuntut sekurang-kurangnya satu scope.
 
 	Fixed Amount TIDAK boleh dicipta di sini — validate doctype WAJIB
 	sekurang-kurangnya satu row Discount Amount (currency + amount),
@@ -299,7 +309,12 @@ def get_price_rule_usage(rule: str = "", search: str = "",
 	(price-rules/history). Sumber: snapshot promosi
 	Booking.applied_price_rules (JSON). Param `rule` menapis SATU rule
 	(pautan "Usage History" footer modal); carian server-side: booking,
-	pelanggan. Ringkasan: bilangan booking + pelanggan berbeza."""
+	pelanggan. Ringkasan: bilangan booking + pelanggan berbeza.
+
+	[v15] HANYA booking yang snapshot-nya merujuk rule MASIH WUJUD
+	(linked by ID) — snapshot yatim (rule dipadam terus, cth bench/
+	cleanup script) tidak disenarai: semakan EXISTS ke doctype rule,
+	kemudian entri di-parsed semula dan ditapis ikut rule wujud."""
 	_require_read()
 	limit = max(1, min(cint(limit) or 500, 1000))
 
@@ -308,6 +323,15 @@ def get_price_rule_usage(rule: str = "", search: str = "",
 	if (rule or "").strip():
 		params["rule_like"] = '%"{0}"%'.format(rule.strip())
 		conds.append("b.applied_price_rules LIKE %(rule_like)s")
+		conds.append("""EXISTS (SELECT 1 FROM `tabTravel Price Rule` pr
+			WHERE pr.name = %(rule_exact)s)""")
+		params["rule_exact"] = rule.strip()
+	else:
+		# Pandangan semua: booking mesti membawa sekurang-kurangnya SATU
+		# rule yang masih wujud dalam snapshot-nya.
+		conds.append("""EXISTS (SELECT 1 FROM `tabTravel Price Rule` pr
+			WHERE INSTR(b.applied_price_rules,
+				CONCAT('"', pr.name, '"')) > 0)""")
 	if (search or "").strip():
 		params["search"] = "%{}%".format(search.strip())
 		conds.append("""(b.name LIKE %(search)s
@@ -340,9 +364,12 @@ def get_price_rule_usage(rule: str = "", search: str = "",
 	)
 
 	rule = (rule or "").strip()
+	# Paparan: entri snapshot untuk rule MASIH WUJUD sahaja.
+	existing_rules = set(frappe.get_all("Travel Price Rule", pluck="name"))
 	for row in rows:
 		raw = row.pop("applied_price_rules")
-		row["rules_applied"] = _parse_rule_snapshot(raw, rule or None)
+		row["rules_applied"] = [e for e in _parse_rule_snapshot(raw, rule or None)
+			if e["rule"] in existing_rules]
 		row["rules_count"] = len(row["rules_applied"])
 		# Snapshot top-level currency (Booking tiada kolom currency —
 		# snapshot promosi ialah sumber mata wang harga semasa booking).
@@ -394,7 +421,10 @@ def get_price_rule_dashboard() -> dict:
 		by_active[cint(r.is_active)] = r.c
 
 	# Snapshot promosi booking terkini (had 2000) — kira penggunaan per
-	# rule + pelanggan berbeza di Python.
+	# rule + pelanggan berbeza di Python. HANYA entri yang rule-nya masih
+	# wujud (linked by ID) dikira; booking yang snapshot-nya semuanya
+	# yatim diabaikan.
+	existing_rules = set(frappe.get_all("Travel Price Rule", pluck="name"))
 	snap_rows = frappe.db.sql(
 		"""
 		SELECT name, creation, customer, status, applied_price_rules
@@ -409,8 +439,13 @@ def get_price_rule_dashboard() -> dict:
 	per_rule: dict = {}
 	customers: set = set()
 	recent = []
+	bookings_with_valid_rules = 0
 	for row in snap_rows:
-		entries = _parse_rule_snapshot(row.applied_price_rules)
+		entries = [e for e in _parse_rule_snapshot(row.applied_price_rules)
+			if e["rule"] in existing_rules]
+		if not entries:
+			continue
+		bookings_with_valid_rules += 1
 		if row.customer:
 			customers.add(row.customer)
 		recent.append({
@@ -474,7 +509,7 @@ def get_price_rule_dashboard() -> dict:
 		"total": by_active[1] + by_active[0],
 		"by_active": {"active": by_active[1], "inactive": by_active[0]},
 		"usage": {
-			"bookings": len(snap_rows),
+			"bookings": bookings_with_valid_rules,
 			"customers": len(customers),
 		},
 		"top_rules": top,

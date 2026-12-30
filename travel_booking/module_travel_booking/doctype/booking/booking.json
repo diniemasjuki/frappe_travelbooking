@@ -44,6 +44,12 @@
   "voucher",
   "voucher_discount",
   "price_rule_discount",
+  "commission_snapshot_section",
+  "commission_amount",
+  "commission_rate",
+  "column_break_commission",
+  "commission_status",
+  "commission_period",
   "applied_price_rules",
   "column_break_betz",
   "company",
@@ -272,6 +278,46 @@
    "fieldtype": "Currency",
    "label": "Price Rule Discount Amount",
    "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "commission_snapshot_section",
+   "fieldtype": "Section Break",
+   "label": "Commission (Snapshot)"
+  },
+  {
+   "description": "Komisen bersih TERKINI semua sales person pada SO booking ini (mata wang order) — ditulis balik oleh modul Sales Team (commission_writeback): asas + bonus tier ikut prestasi group semasa − clawback. Estimasi sehingga tutup bulan, kadar muktamad selepas itu.",
+   "fieldname": "commission_amount",
+   "fieldtype": "Currency",
+   "label": "Commission Amount",
+   "options": "currency",
+   "precision": "2",
+   "read_only": 1
+  },
+  {
+   "description": "Kadar berkesan komisen (bersih ÷ asas jualan) — berubah mengikut tier group sehingga tutup payout.",
+   "fieldname": "commission_rate",
+   "fieldtype": "Percent",
+   "label": "Commission Rate (%)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_commission",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Estimasi = prestasi group bulan itu masih berubah (belum tutup payout); Akhir = period sudah ditutup, kadar terkunci.",
+   "fieldname": "commission_status",
+   "fieldtype": "Data",
+   "label": "Commission Mode",
+   "read_only": 1
+  },
+  {
+   "description": "Bulan (YYYY-MM) yang dinilai untuk snapshot komisen ini.",
+   "fieldname": "commission_period",
+   "fieldtype": "Data",
+   "label": "Commission Period",
+   "length": 7,
    "read_only": 1
   },
   {

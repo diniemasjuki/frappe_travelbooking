@@ -77,6 +77,9 @@ class PriceRuleAdminTestCase(IntegrationTestCase):
 		row = next((r for r in out["rows"] if r["name"] == self.rule_name), None)
 		self.assertIsNotNone(row)
 		self.assertEqual(row["discount_percent"], 5)
+		# Rule lalai = Rule Tunggal (bukan stackable).
+		self.assertIn("is_stackable", row)
+		self.assertEqual(row["is_stackable"], 0)
 
 	def test_create_price_rule(self):
 		out = price_rule_admin.create_price_rule(
@@ -96,6 +99,9 @@ class PriceRuleAdminTestCase(IntegrationTestCase):
 		self.assertEqual(doc.is_active, 1)
 		# Autoname ekspresi PR.YY.MM.## — nama bermula "PR" + YYMM.
 		self.assertTrue(out["name"].startswith("PR"))
+		# Dialog cipta TIADA scope → sentiasa Rule Tunggal (guard doctype
+		# menuntut scope untuk rule Tambahan; ia ditanda di borang doctype).
+		self.assertEqual(doc.is_stackable, 0)
 
 	def test_create_fixed_amount_rejected(self):
 		# Dialog halaman = PERCENTAGE sahaja: validate doctype WAJIB rows
@@ -204,6 +210,27 @@ class PriceRuleAdminTestCase(IntegrationTestCase):
 			for r in out["recent_usage"]))
 		for row in out["expiring"]:
 			self.assertIn("valid_until", row)
+
+	def test_usage_orphan_snapshot_excluded(self):
+		# [v15] Snapshot merujuk rule yang TIDAK WUJUD (yatim — rule
+		# dipadam terus) tidak disenarai dalam sejarah/dashboard.
+		booking = self._make_booking_with_snapshot("PR.GONE.99")
+		self.assertEqual(
+			price_rule_admin.get_price_rule_usage(
+				rule="PR.GONE.99")["total"], 0)
+		self.assertFalse(any(r["name"] == booking
+			for r in price_rule_admin.get_price_rule_usage()["rows"]))
+		dash = price_rule_admin.get_price_rule_dashboard()
+		self.assertFalse(any(e.get("rule") == "PR.GONE.99"
+			for r in dash["recent_usage"]
+			for e in (r.get("rules") or [])))
+		self.assertFalse(any(r["name"] == "PR.GONE.99"
+			for r in dash["top_rules"]))
+		# Snapshot VALID (rule wujud) kekal disenarai.
+		booking2 = self._make_booking_with_snapshot(self.rule_name)
+		self.assertTrue(any(r["name"] == booking2
+			for r in price_rule_admin.get_price_rule_usage(
+				rule=self.rule_name)["rows"]))
 
 	def test_price_rule_dashboard_guest_rejected(self):
 		frappe.set_user("Guest")

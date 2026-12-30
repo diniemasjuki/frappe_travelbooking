@@ -31,7 +31,7 @@ import frappe
 from frappe import _
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET", "POST", "PUT", "DELETE"], rate_limit=None)
 def register_affiliate(
 	first_name: str = "", last_name: str = "", email: str = "", password: str = ""
 ) -> dict:

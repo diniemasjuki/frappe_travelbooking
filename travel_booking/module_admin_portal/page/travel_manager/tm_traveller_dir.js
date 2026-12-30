@@ -103,13 +103,14 @@
 			<td class="text-nowrap">${esc(t.creation ? webFmtDate(t.creation) : '—')}</td>
 		</tr>`;
 
-	// ── MODAL PROFIL TRAVELLER (v10.1) — MODAL KONGSI difaktorkan dari
-	// keluarga Booking (BookingManagement.show_traveller_dialog — paparan
-	// IDENTIK dengan desk page booking/booking-group: preview pasport,
-	// tab Traveller/Booking/Addon/Rooming & Flight). Baris direktori
-	// dipeta ke bentuk medan modal (tvd_to_modal_t); footer [🗑 Delete]
-	// + [✏️ Edit] ditambah selepas render (→ page suntingan
-	// traveller/<name>, arahan pemilik). ──
+	// ── MODAL PROFIL TRAVELLER (v10.1) — MODAL KONGSI keluarga Booking
+	// (BookingManagement.show_traveller_dialog). [Dec 2026] ctx.profileOnly
+	// — MOD PROFIL (arahan pemilik): direktori papar tab Traveller Info +
+	// Trip Reservation SAHAJA (sejarah perjalanan traveller, lazy-load
+	// tva get_traveller_trip_history); tab Booking/Addon/Rooming & Flight
+	// digunakan SEMASA sahaja (halaman booking/booking-group & rooms).
+	// Footer [🗑 Delete][✏️ Edit] membawa ke page suntingan
+	// traveller/<name> (v10.1). ──
 	function tvd_to_modal_t(r) {
 		return {
 			traveller: r.name,
@@ -147,7 +148,10 @@
 
 	function tvd_open_profile(t, index) {
 		const list = tvdRows.map(tvd_to_modal_t);
-		window.BookingManagement.show_traveller_dialog(list[index], { list, index });
+		// profileOnly — direktori tiada konteks booking: tab Traveller Info
+		// + Trip Reservation (sejarah perjalanan) sahaja — lihat modal kongsi.
+		window.BookingManagement.show_traveller_dialog(list[index],
+			{ list, index, profileOnly: true });
 
 		// Footer msgprint — [🗑 Delete] + [✏️ Edit] (arahan pemilik):
 		// Edit → page suntingan traveller/<name>; Delete → konfirmasi,
@@ -204,7 +208,12 @@
 					options: 'Country' },
 				{ fieldname: 'email', fieldtype: 'Data', label: 'Email',
 					options: 'Email' },
-				{ fieldname: 'phone', fieldtype: 'Phone', label: 'Phone' },
+				// DATA (bukan fieldtype Phone): race frappe v17 ControlPhone —
+				// Dialog.make → refresh → set_default_country berjalan sebelum
+				// country_code_picker siap bila cache localStorage warm →
+				// TypeError, dialog gagal dibuka.
+				{ fieldname: 'phone', fieldtype: 'Data', label: 'Phone',
+					options: 'Phone' },
 			],
 			primary_action_label: '＋ Create Traveller',
 			primary_action: (values) => {

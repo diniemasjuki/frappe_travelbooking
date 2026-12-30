@@ -21,6 +21,10 @@
 	   • render_bkg_travellers(key)  — binding L3 (booking).
 	   • load_bkg_travellers(key)    — loader L3 (lazy).
 	   • show_traveller_dialog(t, ctx) — modal detail traveller.
+	       ctx.profileOnly — MOD PROFIL (direktori traveller,
+	       tm_traveller_dir.js): tab Traveller Info + Trip Reservation
+	       SAHAJA (sejarah perjalanan traveller); tab Booking/Addon/
+	       Rooming & Flight DISENGKAP (konteks booking tiada).
 	 • open_traveller_edit_form / open_traveller_bulk_dialog /
 	     open_traveller_status_dialog / open_booking_status_dialog /
 	     open_booking_contact_dialog / open_reservation_status_dialog /
@@ -90,7 +94,7 @@
 				trip_end: ends[ends.length - 1] || '',
 				// Skop muat turun ikut tapisan group aktif — manifest
 				// penuh batch, atau group tunggal bila ditapis.
-				trip_groups: st.tv.group ? [st.tv.group] : item_groups(it),
+				travel_dates: st.tv.group ? [st.tv.group] : item_groups(it),
 			},
 			toolbar_extras: `<span class="mba-tv-extras">
 				${tv_cf_toggle_html(st.tv)}
@@ -252,7 +256,7 @@
 		} else {
 			const it = find_item(key);
 			if (!it) return;
-			args.trip_groups = st.tv.group ? [st.tv.group] : item_groups(it);
+			args.travel_dates = st.tv.group ? [st.tv.group] : item_groups(it);
 		}
 		api('get_traveller_filter_values', args).then((d) => {
 			const cur = S.state[key]?.tv?.custom?.[idx];
@@ -270,6 +274,42 @@
 		$pane.find('.mba-cf-row').each(function () {
 			if ($(this).find('.mba-cf-field-input').val()) tv_cf_fill_datalist(key, $(this));
 		});
+	}
+
+	// ── Tab Trip Reservation (MOD PROFIL — direktori traveller): kandungan
+	// awal pane. Cache baris ctx (t.trip_history) → render terus; belum ada
+	// → placeholder '…', diisi tva('get_traveller_trip_history') selepas
+	// modal dibuka (lazy — corak sama Order Summary booking).
+	function tv_trip_history_pane(t) {
+		if (t.trip_history) return tv_trip_history_html(t.trip_history);
+		return `<div class="mba-bkg-card"><div class="mba-bkg-card-title">${__('Travel History')}</div>
+			<div class="mba-tvtrip-load text-muted" data-traveller="${esc(t.traveller || '')}">${__('Loading…')}</div></div>`;
+	}
+
+	// Jadual sejarah perjalanan — 1 baris per Booking Reservation berpaut:
+	// Trip (tajuk + no booking) | Dates (berangkat → pulang) | status
+	// Reservation / Booking / Payment. Klik baris → halaman Booking (L3)
+	// dalam direktori Booking Group (corak halaman profil traveller).
+	function tv_trip_history_html(trips) {
+		if (!trips || !trips.length) {
+			return `<div class="mba-empty">${__('No trip reservations yet — '
+				+ 'travel history with us will appear here.')}</div>`;
+		}
+		const rows = trips.map((b) => `
+			<tr class="mba-tvtrip-row pointer" data-bk="${esc(b.booking || '')}"
+				title="${esc(__('Open this booking'))}">
+				<td><strong>${esc(b.trip_title || b.booking_number || b.booking || '—')}</strong>
+					<div class="text-muted text-small">${esc(b.booking_number || b.booking || '')}</div></td>
+				<td class="text-nowrap">${b.departure_date ? esc(fmtDate(b.departure_date)) : '—'}${b.return_date
+					? ' <span class="text-muted">→</span> ' + esc(fmtDate(b.return_date)) : ''}</td>
+				<td>${badge(b.reservation_status || '-', RES_STATUS_COLORS[b.reservation_status] || 'gray')}</td>
+				<td>${badge(b.booking_status || '-', BOOK_STATUS_COLORS[b.booking_status] || 'gray')}</td>
+				<td>${badge(b.payment_status || '-', PAYMENT_STATUS_COLORS[b.payment_status] || 'gray')}</td>
+			</tr>`).join('');
+		return `<div class="mba-bkg-card">
+			<div class="mba-bkg-card-title">${__('Travel History')} (${trips.length})</div>
+			${tmTable([__('Trip'), __('Dates'), __('Reservation'), __('Booking'), __('Payment')], rows, '')}
+		</div>`;
 	}
 
 	// Modal detail traveller — SEMUA maklumat traveller + reservation.
@@ -590,22 +630,34 @@
 		// ── TAB kolum info — Traveller / Booking / Addon / Rooming & Flight.
 		// Kandungan tab dirender dahulu, disembunyikan melalui CSS; klik
 		// tab menukar kelas aktif (delegasi di bawah).
+		//
+		// MOD PROFIL (ctx.profileOnly — direktori traveller,
+		// tm_traveller_dir.js): tab Traveller Info + Trip Reservation
+		// SAHAJA — baris direktori tiada konteks booking/reservation, jadi
+		// tab Booking/Addon/Rooming & Flight DISENGKAP; sejarah perjalanan
+		// traveller digumpal dalam tab Trip Reservation (lazy-load).
+		const profileOnly = !!ctx?.profileOnly;
 		const addonCount = t.addons_count || 0;
 		const tabsDef = [
 			{ id: 'tv', label: __('Traveller Info'),
 				body: [docStatusHeader, personal, docs, contact, health].filter(Boolean).join('') },
-			{ id: 'bkg', label: __('Booking Info'),
-				body: [bookingCard, reservation].filter(Boolean).join('') },
-			{ id: 'adn', label: __('Booking Addon Info'),
-				body: addonCount
-					? `<div class="mba-bkg-card"><div class="mba-bkg-card-title">${__('Addons')} (${addonCount})</div>${(t.addons_summary || '')
-						.split('; ').filter(Boolean).map((a) => {
-							const m = a.match(/^(.*) \((.*)\)$/);
-							return crowS(m ? m[1] : a, m ? esc(m[2]) : '');
-						}).join('')}</div>`
-					: `<div class="mba-empty">${__('No addons for this reservation.')}</div>` },
-			{ id: 'rmf', label: __('Rooming & Flight Info'),
-				body: [rooming, cruise, flightCard].filter(Boolean).join('') },
+			...(profileOnly ? [{
+				id: 'trip', label: __('Trip Reservation'),
+				body: tv_trip_history_pane(t),
+			}] : [
+				{ id: 'bkg', label: __('Booking Info'),
+					body: [bookingCard, reservation].filter(Boolean).join('') },
+				{ id: 'adn', label: __('Booking Addon Info'),
+					body: addonCount
+						? `<div class="mba-bkg-card"><div class="mba-bkg-card-title">${__('Addons')} (${addonCount})</div>${(t.addons_summary || '')
+							.split('; ').filter(Boolean).map((a) => {
+								const m = a.match(/^(.*) \((.*)\)$/);
+								return crowS(m ? m[1] : a, m ? esc(m[2]) : '');
+							}).join('')}</div>`
+						: `<div class="mba-empty">${__('No addons for this reservation.')}</div>` },
+				{ id: 'rmf', label: __('Rooming & Flight Info'),
+					body: [rooming, cruise, flightCard].filter(Boolean).join('') },
+			]),
 		];
 		const tvTabsHtml = `
 			<div class="mba-tvtabs">
@@ -797,6 +849,41 @@
 						.text(val || '-')
 						.removeClass('mba-bkg-osum--load');
 				}).catch(() => {}); // api() sudah papar alert ralat
+			}
+
+			// Tab Trip Reservation (MOD PROFIL — direktori traveller) —
+			// sejarah perjalanan LAZY: tva('get_traveller_trip_history')
+			// selepas modal dibuka. Modal mungkin telah bertukar traveller
+			// (Prev/Next) — hanya isi bila placeholder traveller yang sama
+			// masih dipapar (data-traveller). Berjaya → cache baris ctx
+			// supaya navigasi Prev/Next tidak fetch semula.
+			if (profileOnly && t.traveller && !t.trip_history) {
+				tva('get_traveller_trip_history', { traveller: t.traveller }).then((out) => {
+					const trips = out?.trips || [];
+					Object.assign(t, { trip_history: trips });
+					if (ctx?.list && ctx.list[ctx.index]) ctx.list[ctx.index].trip_history = trips;
+					const $load = frappe.msg_dialog?.$wrapper?.find('.mba-tvtrip-load')
+						.filter((_, el) => el.dataset.traveller === t.traveller);
+					if (!$load?.length) return; // modal sudah papar traveller lain
+					$load.closest('.mba-bkg-card').replaceWith(tv_trip_history_html(trips));
+				}).catch(() => {
+					frappe.msg_dialog?.$wrapper?.find('.mba-tvtrip-load')
+						.filter((_, el) => el.dataset.traveller === t.traveller)
+						.text(__('Unable to load trip history.'));
+				});
+			}
+			// Klik baris sejarah (tab Trip Reservation) → halaman Booking
+			// (L3) dalam direktori Booking Group. Delegasi namespaced pada
+			// wrapper dialog (modal di luar container page; wrapper
+			// berterusan antara msgprint — off() elak handler bertindan).
+			if (profileOnly && frappe.msg_dialog?.$wrapper) {
+				frappe.msg_dialog.$wrapper.off('click.mbaTvTrip')
+					.on('click.mbaTvTrip', '.mba-tvtrip-row', function () {
+						const bk = $(this).data('bk');
+						if (!bk) return;
+						frappe.msg_dialog.hide();
+						frappe.set_route('travel-manager', 'booking-group', bk);
+					});
 			}
 
 			 // Header sticky tab Traveller Info — laraskan offset tepat di
@@ -2005,6 +2092,161 @@
 		else img.onload = init;
 	}
 
+	// ── Link / tukar / unlink traveller slot (Dis 2026) — butang pada
+	// kad/baris tab Travellers (link_btns). Endpoint:
+	//   • search_linkable_travellers  — carian profil (server-side)
+	//   • link_reservation_traveller  — link / tukar (replace=1)
+	//   • unlink_reservation_traveller — nyahpaut slot
+	// Gate status booking (Accepted / Processing) DIPAKSA di server;
+	// bila needs_confirmation (slot sudah berlinkung) dialog minta
+	// pengesahan admin lalu hantar semula replace=1 (corak sama IC merge
+	// update_traveller_info). Berjaya → muat semula tab sumber. ──
+
+	// Muat semula tab Travellers sumber selepas mutation (L3 booking
+	// 'bkg:' guna loader booking; L2 group guna load_tab aras group).
+	function refresh_slot_travellers_tab(bkgKey) {
+		if (!bkgKey) return;
+		if (bkgKey.startsWith('bkg:')) load_bkg_travellers(bkgKey, true);
+		else load_tab(bkgKey, 'traveller', true);
+	}
+
+	function show_link_traveller_dialog(t, bkgKey) {
+		if (!t.reservation) return;
+		const replacing = !!t.traveller;
+		const slotLabel = (t.traveller_name && t.traveller_name !== '-')
+			? t.traveller_name : (t.guest_label || t.reservation);
+		const dlg = new frappe.ui.Dialog({
+			title: (replacing ? '🔁 ' : '👤 ')
+				+ __(replacing ? 'Change Traveller' : 'Link Traveller')
+				+ ' — ' + slotLabel,
+		});
+		let picked = null;
+		let searchTimer = null;
+
+		const results_html = (rows) => rows.length ? rows.map((r) => `
+			<div class="mba-lt-row" data-t="${esc(JSON.stringify(r))}">
+				<div class="mba-lt-main"><b>${esc(r.full_name || r.name)}</b>
+					${r.same_customer ? '' : badge(__('Other customer'), 'orange')}</div>
+				<div class="mba-lt-sub">${[
+					r.ic_number ? 'IC: ' + esc(r.ic_number) : '',
+					r.passport_no ? 'PP: ' + esc(r.passport_no) : '',
+					r.status ? esc(__(r.status)) : '',
+				].filter(Boolean).join(' · ')}</div>
+			</div>`).join('')
+			: `<div class="mba-lt-empty">${__('No traveller matches your search.')}</div>`;
+
+		const render_results = (rows, searching) => {
+			dlg.$body.find('.mba-lt-results').html(searching
+				? `<div class="mba-loading">${__('Searching...')}</div>`
+				: results_html(rows));
+		};
+
+		const search = async () => {
+			const q = dlg.$body.find('.mba-lt-search').val() || '';
+			render_results([], true);
+			try {
+				const out = await api('search_linkable_travellers', {
+					search: q, booking: t.booking || null, limit: 20,
+				});
+				render_results((out && out.rows) || [], false);
+			} catch (e) { /* api() sudah papar alert ralat */ }
+		};
+
+		// Panel pengesahan — amaran cross-customer dipapar di sini
+		// (traveller berdaftar di bawah customer lain; server merekod
+		// Comment audit bagi setiap kes).
+		const confirm_pick = (r) => {
+			picked = r;
+			const warn = r.same_customer ? '' : `
+				<div class="mba-lt-warn">⚠ ${__('This traveller is registered under a different customer. The link will be recorded in the audit trail.')}</div>`;
+			dlg.$body.find('.mba-lt-confirm').html(`
+				<div class="mba-lt-confirm-box">
+					<div>${esc(__('Link'))} <b>${esc(r.full_name || r.name)}</b>${r.ic_number ? ' (' + esc(r.ic_number) + ')' : ''} ${esc(__('to slot'))} <b>${esc(t.guest_label || t.reservation)}</b>?${replacing ? `<br><span class="mba-muted">${esc(__('This replaces the traveller currently linked to this slot.'))}</span>` : ''}</div>
+					${warn}
+					<div class="mba-file-actions" style="margin-top:10px;">
+						<button type="button" class="btn btn-primary btn-sm mba-lt-go">${replacing ? __('Change Traveller') : __('Link Traveller')}</button>
+						<button type="button" class="btn btn-default btn-sm mba-lt-back">${__('Back')}</button>
+					</div>
+				</div>`);
+		};
+
+		const do_link = async ($btn, forceReplace) => {
+			if (!picked) return;
+			$btn.prop('disabled', true);
+			try {
+				const out = await api('link_reservation_traveller', {
+					reservation: t.reservation,
+					traveller: picked.name,
+					replace: forceReplace ? 1 : 0,
+				});
+				if (out && out.needs_confirmation) {
+					// Slot sudah bawa traveller lain — minta pengesahan
+					// eksplisit sebelum hantar semula replace=1.
+					frappe.confirm(
+						__('This slot already carries {0}. Replace it with {1}?',
+							[out.current?.full_name || out.current?.traveller || '',
+								picked.full_name || picked.name]),
+						() => do_link($btn, true),
+						() => $btn.prop('disabled', false),
+					);
+					return;
+				}
+				dlg.hide();
+				frappe.show_alert({
+					message: __('Traveller linked to slot'), indicator: 'green',
+				});
+				refresh_slot_travellers_tab(bkgKey);
+			} catch (e) {
+				$btn.prop('disabled', false);
+			}
+		};
+
+		dlg.$body.html(`
+			<div class="mba-lt">
+				<input type="text" class="form-control mba-lt-search"
+					placeholder="${esc(__('Search name / IC / passport / email / phone...'))}">
+				<div class="mba-lt-results"></div>
+				<div class="mba-lt-confirm"></div>
+			</div>`);
+		dlg.$body.find('.mba-lt-search').on('input', function () {
+			clearTimeout(searchTimer);
+			searchTimer = setTimeout(search, 400);
+		}).on('keydown', function (ev) {
+			if (ev.key === 'Enter') { ev.preventDefault(); clearTimeout(searchTimer); search(); }
+		});
+		dlg.$body.on('click', '.mba-lt-row', function () {
+			let r = null;
+			try { r = JSON.parse($(this).attr('data-t')); } catch (e) { /* ignore */ }
+			if (r) confirm_pick(r);
+		});
+		dlg.$body.on('click', '.mba-lt-back', () => {
+			picked = null;
+			dlg.$body.find('.mba-lt-confirm').html('');
+		});
+		dlg.$body.on('click', '.mba-lt-go', function () { do_link($(this), false); });
+		dlg.show();
+		search(); // senarai awal — traveller terkini tanpa perlu taip
+	}
+
+	function confirm_unlink_traveller(t, bkgKey) {
+		if (!t.reservation || !t.traveller) return;
+		frappe.confirm(
+			__('Unlink {0} from this slot? The slot becomes empty again — verified document counts, the manifest and the guest list will reflect the change.',
+				[t.traveller_name || t.traveller]),
+			async () => {
+				try {
+					await api('unlink_reservation_traveller', {
+						reservation: t.reservation,
+					});
+					frappe.show_alert({
+						message: __('Traveller unlinked from slot'), indicator: 'green',
+					});
+					refresh_slot_travellers_tab(bkgKey);
+				} catch (e) { /* api() sudah papar alert ralat */ }
+			},
+		);
+	}
+
 	// ── Guest passport link — jana link selamat utk slot reservation
 	// (endpoint portal request_guest_passport_link; token disimpan pada
 	// Booking Reservation), papar link + QR + butang WhatsApp (no. telefon
@@ -2211,6 +2453,32 @@
 				aria-label="${esc(__('Create guest passport link'))}">${frappe.utils.icon('share-2', 'sm')}</button>`
 			: '';
 
+		// Butang link / tukar / unlink traveller pada slot (Dis 2026 —
+		// pengurusan slot kosong oleh admin; endpoint
+		// link_reservation_traveller / unlink_reservation_traveller).
+		// Gate status booking DISEKAT di server (Accepted / Processing
+		// sahaja) — di sini ia hanya penapis paparan: booking di luar
+		// status dibenarkan kekal tanpa butang supaya baris bersih.
+		// Slot Cancelled & baris tanpa reservation tiada butang.
+		const SLOT_LINK_STATUSES = ['Accepted', 'Processing'];
+		const link_btns = (t) => {
+			if (!t.reservation || t.reservation_status === 'Cancelled') return '';
+			if (t.booking_status && !SLOT_LINK_STATUSES.includes(t.booking_status)) return '';
+			if (t.traveller) {
+				return `
+				<button type="button" class="mba-tv-link-btn mba-tv-assign-btn"
+					title="${esc(__('Change traveller'))}"
+					aria-label="${esc(__('Change traveller'))}">${frappe.utils.icon('repeat', 'sm')}</button>
+				<button type="button" class="mba-tv-link-btn mba-tv-unlink-btn"
+					title="${esc(__('Unlink traveller'))}"
+					aria-label="${esc(__('Unlink traveller'))}">${frappe.utils.icon('unlink', 'sm')}</button>`;
+			}
+			return `
+				<button type="button" class="mba-tv-link-btn mba-tv-assign-btn mba-tv-assign-btn--primary"
+					title="${esc(__('Link traveller'))}"
+					aria-label="${esc(__('Link traveller'))}">${frappe.utils.icon('user-plus', 'sm')}</button>`;
+		};
+
 		const cards = list.map((t) => {
 			const cancelled = t.reservation_status === 'Cancelled';
 			// Tanpa rekod Traveller — nama papar guest_label; modal tetap
@@ -2249,7 +2517,7 @@
 							${badge(t.document_status, DOC_STATUS_COLORS[t.document_status])}
 							${t.passport_to_expire ? badge(__('TO EXPIRED'), 'red') : ''}
 						</span>
-						${status_btns(t)}
+						${status_btns(t)}${link_btns(t)}
 					</div>
 					<div class="mba-tvcard-sub">${sub}</div>
 					${showBk ? `<div class="mba-tvcard-sub">${esc(t.booking_number || t.booking || '')}${t.customer_name ? ' · ' + esc(t.customer_name) : ''}</div>` : ''}
@@ -2303,6 +2571,7 @@
 							badge(t.document_status, DOC_STATUS_COLORS[t.document_status]),
 							t.passport_to_expire ? badge(__('TO EXPIRED'), 'red') : '',
 							status_btns(t),
+							link_btns(t),
 						].filter(Boolean).join(' ');
 						return docsExtra ? `<div class="mba-cell-sub">${docsExtra}</div>` : '';
 					})()}
@@ -2360,11 +2629,11 @@
 		const dlBase = '/api/method/travel_booking.api.manage_trip_booking.';
 		// Skop muat turun — booking (L3) ATAU group/batch (L2). Kedua-duanya
 		// menggunakan enjin download server yang sama; skop dihantar sebagai
-		// query string (booking=... atau trip_groups=[...]).
+		// query string (booking=... atau travel_dates=[...]).
 		const dlQuery = ctx.booking
 			? 'booking=' + encodeURIComponent(ctx.booking)
-			: ((ctx.trip_groups || []).length
-				? 'trip_groups=' + encodeURIComponent(JSON.stringify(ctx.trip_groups))
+			: ((ctx.travel_dates || []).length
+				? 'travel_dates=' + encodeURIComponent(JSON.stringify(ctx.travel_dates))
 				: '');
 		const showDl = opts.show_downloads !== false && !!dlQuery;
 		const dlTitle = ctx.booking
@@ -2548,7 +2817,7 @@
 					: '';
 				// Menu espresso DIRENDER DI LUAR .mba-tv-dl (es-menu di badan
 				// dokumen) — cari pautan ikut endpoint + dlQuery pane ini
-				// (dlQuery unik per skop: booking=… / trip_groups=…).
+				// (dlQuery unik per skop: booking=… / travel_dates=…).
 				const endpoints = ['download_traveller_images?',
 					'download_travellers_excel?', 'download_travellers_csv?'];
 				document.querySelectorAll('a[href*="download_traveller"]').forEach((a) => {

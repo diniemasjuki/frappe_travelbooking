@@ -75,7 +75,7 @@ def get_active_terms_record():
     return row
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["GET"], rate_limit=None)
 def get_active_terms():
     """Endpoint paparan ringan untuk klien (guest OK — kandungan T&C memang
     bahan awam). Wizard /booknow TIDAK guna endpoint ni (kandungan dirender

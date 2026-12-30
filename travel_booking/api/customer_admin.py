@@ -257,11 +257,120 @@ def get_customers_directory(search: str = "", customer_type: str = "",
 		c["credit_total"] = flt(sum(
 			(b.get("credit") or 0.0) for b in c["balances"]))
 		c["loyalty_points"] = loyalty_agg.get(c.name, 0) if loyalty_enabled else None
+	# Pilihan Customer Group utk dialog + New Customer (Select, corak
+	# detail customer_groups — elak Link field 403 DocPerm utk role custom).
+	customer_groups = frappe.db.get_all("Customer Group",
+		filters={"is_group": 0}, pluck="name", order_by="name")
+
 	return {
 		"customers": customers,
 		"total": cint(total),
 		"loyalty_enabled": loyalty_enabled,
+		"customer_groups": customer_groups,
 	}
+
+
+# ══════════════════════════════════════════════
+# CIPTA / PADAM — customer (v18 Dec 2026 — CRUD penuh direktori)
+# ══════════════════════════════════════════════
+
+@frappe.whitelist()
+def create_customer(values: str) -> dict:
+	"""Cipta customer baharu daripada dialog halaman Customer (Travel
+	Manager). `values` JSON: customer_name (wajib), customer_type,
+	customer_group, territory, email, phone.
+
+	Cipta = takrifan awal rekod — write-gated (Manager/Operator, corak
+	create_traveller); perubahan struktur SELEPAS cipta kekal manager-gated
+	(save_customer_info). Email/telefon pilihan → Contact berpaut
+	(Dynamic Link) — helper _upsert_contact_primary yang SAMA dengan
+	resolusi portal, jadi customer terus boleh diresolusi by-email.
+	doc.insert() penuh — validasi & hooks ERPNext berjalan."""
+	_require_customer_write()
+	data = json.loads(values or "{}")
+	if not isinstance(data, dict):
+		frappe.throw(_("Invalid values."))
+
+	customer_name = str(data.get("customer_name") or "").strip()
+	if not customer_name:
+		frappe.throw(_("Customer name is required."))
+
+	customer_type = str(data.get("customer_type") or "Individual").strip()
+	if customer_type not in ("Individual", "Company"):
+		frappe.throw(_("Invalid customer type {0}.").format(customer_type))
+
+	customer_group = str(data.get("customer_group") or "").strip()
+	if customer_group and not frappe.db.exists("Customer Group", customer_group):
+		frappe.throw(_("Customer Group {0} not found.").format(customer_group))
+
+	territory = str(data.get("territory") or "").strip()
+	if territory and not frappe.db.exists("Territory", territory):
+		frappe.throw(_("Territory {0} not found.").format(territory))
+
+	doc = frappe.new_doc("Customer")
+	doc.customer_name = customer_name
+	doc.customer_type = customer_type
+	doc.customer_group = customer_group or frappe.db.get_value(
+		"Customer Group", {"is_group": 0}, "name")
+	if territory:
+		doc.territory = territory
+	doc.flags.ignore_permissions = True
+	doc.insert()
+
+	# Contact pilihan (email/telefon) — berpaut ke customer supaya
+	# resolusi portal & agregat direktori terus nampaknya.
+	email = str(data.get("email") or "").strip().lower()
+	phone = str(data.get("phone") or "").strip()
+	if email or phone:
+		if email and not frappe.utils.validate_email_address(email):
+			frappe.throw(_("Please enter a valid email address."))
+		from travel_booking.api._helpers import standardize_phone_to_hyphen
+		from travel_booking.api.portal_booking import _upsert_contact_primary
+		contact = frappe.new_doc("Contact")
+		contact.first_name = customer_name
+		contact.append("links", {"link_doctype": "Customer",
+			"link_name": doc.name})
+		if email:
+			_upsert_contact_primary(contact, "email_ids", "email_id",
+				email, "is_primary")
+		if phone:
+			_upsert_contact_primary(contact, "phone_nos", "phone",
+				standardize_phone_to_hyphen(phone), "is_primary_phone")
+		contact.flags.ignore_permissions = True
+		contact.insert()
+
+	return {"name": doc.name, "customer_name": doc.customer_name}
+
+
+@frappe.whitelist()
+def delete_customer(name: str) -> dict:
+	"""Padam SATU customer (pengurusan sahaja — corak delete_traveller).
+	DITOLAK bila outstanding SO > 0 atau Booking masih berpaut; link
+	ERPNext lain (SO/SI/Contact/Address) ditolak oleh link-check standard
+	frappe.delete_doc."""
+	if not (_MANAGER_ONLY & set(frappe.get_roles())):
+		frappe.throw(_("Only Tour Manager / System Manager can delete "
+			"customers."), frappe.PermissionError)
+	if not name or not frappe.db.exists("Customer", name):
+		frappe.throw(_("Customer {0} not found.").format(name or ""),
+			frappe.DoesNotExistError)
+
+	outstanding = frappe.db.sql("""
+		SELECT SUM(grand_total - IFNULL(advance_paid, 0)) AS outstanding
+		FROM `tabSales Order`
+		WHERE customer = %(name)s AND docstatus = 1
+	""", {"name": name}, as_dict=True)[0].outstanding or 0
+	if flt(outstanding) > 0:
+		frappe.throw(_("Customer has an outstanding balance of {0} — "
+			"settle it before deleting.").format(flt(outstanding)))
+
+	bookings = frappe.db.count("Booking", {"customer": name})
+	if bookings:
+		frappe.throw(_("{0} booking(s) still link to this customer — "
+			"reassign or delete them first.").format(bookings))
+
+	frappe.delete_doc("Customer", name, ignore_permissions=True)
+	return {"deleted": name}
 
 
 # ══════════════════════════════════════════════

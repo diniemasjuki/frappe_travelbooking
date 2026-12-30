@@ -1178,6 +1178,44 @@ body:has(.bnw-main) .rc-public-main {
   margin-bottom: 10px;
 }
 
+/* Consultant searchable autocomplete (bnwConsultantAc) */
+.bnw-ac { position: relative; }
+.bnw-ac-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 30;
+  background: var(--bnw-white);
+  border: 1px solid var(--bnw-border);
+  border-radius: var(--bnw-radius-sm);
+  box-shadow: var(--bnw-shadow-lg);
+  max-height: 220px;
+  overflow-y: auto;
+}
+.bnw-ac-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--bnw-dark);
+}
+.bnw-ac-item:hover,
+.bnw-ac-item--active { background: var(--bnw-gold-light); }
+.bnw-ac-item-code {
+  font-size: 11px;
+  color: var(--bnw-text-light);
+  white-space: nowrap;
+}
+.bnw-ac-empty {
+  padding: 12px 14px;
+  font-size: 12px;
+  color: var(--bnw-text-light);
+}
+
 .bnw-optional {
   font-weight: 400;
   color: var(--bnw-text-light);

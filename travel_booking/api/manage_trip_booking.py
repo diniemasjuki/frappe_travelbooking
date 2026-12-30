@@ -50,6 +50,7 @@ from frappe import _
 from frappe.utils import getdate, validate_email_address
 
 from travel_booking.api._helpers import standardize_phone_to_hyphen
+from travel_booking.api.checkout_token import link_ttl_hours
 from travel_booking.api.constants import DEFAULT_CURRENCY
 from travel_booking.api.currency_axis import get_rate_to_default
 from travel_booking.api.passport_maintenance import _ensure_private_url
@@ -145,9 +146,12 @@ def _s(val):
 	return str(val)
 
 
-def _parse_groups(travel_date: str = None, travel_dates=None):
+def _parse_groups(travel_date: str = None, travel_dates=None, required: bool = True):
 	"""Normalize input (single / list / JSON string) kepada senarai nama
 	Travel Date yang sah. Satu batch = beberapa tarikh.
+
+	required=False — kembalikan [] tanpa throw bila input kosong / tiada
+	nama sah (direktori kosong yang sah, cth navigasi jiran booking).
 	"""
 	names = []
 	if travel_dates:
@@ -161,12 +165,16 @@ def _parse_groups(travel_date: str = None, travel_dates=None):
 		names = [str(travel_date)]
 
 	if not names:
-		frappe.throw(_("Travel Date is required"))
+		if required:
+			frappe.throw(_("Travel Date is required"))
+		return []
 
 	valid = frappe.get_all("Travel Date",
 		filters={"name": ["in", names]}, pluck="name")
 	if not valid:
-		frappe.throw(_("Travel Date {0} not found").format(", ".join(names[:3])))
+		if required:
+			frappe.throw(_("Travel Date {0} not found").format(", ".join(names[:3])))
+		return []
 	return valid
 
 
@@ -1549,7 +1557,8 @@ def get_booking_neighbours(booking: str = None, scope: str = "all",
 
 	Return {booking, found, index, total, prev, next}. `found` false bila
 	booking TIADA dalam direktori itu (deep-link ke booking di luar senarai /
-	telah ditapis) — frontend menyembunyikan prev/next. prev = baris SEBELUM
+	telah ditapis) ATAU direktori kosong (scope group tanpa travel_dates sah)
+	— frontend menyembunyikan prev/next. prev = baris SEBELUM
 	(atas), next = baris SESUDAH (bawah) dalam susunan senarai.
 	"""
 	_require_access()
@@ -1561,7 +1570,13 @@ def get_booking_neighbours(booking: str = None, scope: str = "all",
 		custom_filters, custom_match, all_scope=(scope != "group"), batch=batch)
 
 	if scope == "group":
-		fmt["groups"] = _parse_groups(None, travel_dates)
+		fmt["groups"] = _parse_groups(None, travel_dates, required=False)
+		if not fmt["groups"]:
+			# Direktori kosong (deep-link gagal resolve skop klien / tiada
+			# kumpulan sah): tiada jiran — found=false tanpa throw supaya
+			# klien sembunyikan butang Prev/Next secara senyap (bukan ralat).
+			return {"booking": booking, "found": False, "index": 0,
+				"total": 0, "prev": None, "next": None}
 		conditions.append("b.travel_date IN %(groups)s")
 	elif scope == "customer":
 		if not customer:
@@ -2990,6 +3005,341 @@ def update_reservation_info(reservation: str, values: "dict | str" = None) -> di
 	}
 
 
+# ════════════════════════════════════════════════════════════════════
+# LINK / UNLINK SLOT ↔ TRAVELLER (tab Travellers, travel-manager)
+# ════════════════════════════════════════════════════════════════════
+# Admin (MANAGE_TRIP_ROLES) boleh assign/tukar/nyahpaut Traveller pada
+# slot Booking Reservation yang masih unlinked (guest tak lengkapkan
+# borang portal). Perbincangan reka bentuk (Dis 2026):
+#   • Gate status — HANYA Booking.status Accepted / Processing dibenarkan
+#     (keputusan pengguna: Confirmed / Completed / Pending / Abandoned /
+#     Cancelled disekat). Slot Cancelled juga disekat.
+#   • Sekatan di API travel-manager SAHAJA — medan Link `traveller` di
+#     Desk form standard kekal boleh diedit sebagai lorong kecemasan
+#     (cth. baiki booking Completed lama) tanpa guard ni.
+#   • Tukar langsung (reassign) disokong — replace=1 selepas pengesahan.
+#   • Cross-customer dibenarkan DENGAN amaran di klien + Comment audit.
+#   • Save penuh doc.save() (BUKAN db.set_value) — seluruh rantaian
+#     validate() doctype jalan: sync_document_status tarik status
+#     traveller baharu, compute_trip_flags, snapshot, dsb.
+#   • Unlink JANGAN padam rekod Traveller (mungkin dipakai booking lain)
+#     — hanya kosongkan link + document_status + snapshot fetch_from
+#     traveller_* supaya slot kosong tak kekal papar PII traveller lama
+#     (sync_document_status return awal bila traveller kosong, jadi
+#     pembersihan mesti dibuat eksplisit di sini).
+
+# Status Booking yang membenarkan operasi link/tukar/unlink slot traveller
+# (keputusan reka bentuk Dis 2026 — tegas, TANPA Confirmed).
+LINK_ALLOWED_BOOKING_STATUSES = ("Accepted", "Processing")
+
+# Snapshot fetch_from `traveller.*` pada Booking Reservation — dikosongkan
+# semasa unlink. Senarai cermin medan ReadOnly booking_reservation.json.
+TRAVELLER_SNAPSHOT_FIELDS = (
+	"traveller_title", "traveller_first_name", "traveller_last_name",
+	"traveller_full_name", "traveller_ic", "traveller_gender",
+	"traveller_datebirth", "traveller_nationality", "traveller_passportno",
+	"traveller_passportexpiry", "traveller_passportimg", "traveller_email",
+	"traveller_phone", "traveller_address_line1", "traveller_city",
+	"traveller_state", "traveller_postcode", "traveller_country",
+	"traveller_emergency_contact_name", "traveller_emergency_contact_phone",
+	"traveller_emergency_contact_relationship", "traveller_status",
+	"traveller_visa_photo", "traveller_wheelchair_assistant",
+	"traveller_age_category",
+)
+
+# Medan ringkas doctype Traveller utk snapshot respons & dialog carian.
+_TRAVELLER_BRIEF_FIELDS = (
+	"full_name", "ic_number", "passport_no", "passport_expiry",
+	"date_of_birth", "gender", "nationality", "email", "phone", "status",
+	"passport_image",
+)
+
+
+def _slot_link_gate(doc) -> str:
+	"""Gate bersama link/tukar/unlink slot traveller — pulangkan booking name.
+
+	Semakan (ikut urutan):
+	  1. Booking induk wujud.
+	  2. Booking.status dalam LINK_ALLOWED_BOOKING_STATUSES.
+	  3. Slot bukan Cancelled (slot terminal tidak boleh disentuh).
+	"""
+	if not doc.booking or not frappe.db.exists("Booking", doc.booking):
+		frappe.throw(_("Booking {0} not found").format(doc.booking or "—"))
+	booking_status = frappe.db.get_value("Booking", doc.booking, "status")
+	if booking_status not in LINK_ALLOWED_BOOKING_STATUSES:
+		frappe.throw(_(
+			"Link / unlink traveller is only allowed while the booking status "
+			"is Accepted or Processing. The current status of booking {0} is "
+			"{1} — use the standard Desk form if you really need to change "
+			"this slot."
+		).format(frappe.bold(doc.booking), frappe.bold(booking_status or "—")))
+	if doc.status == "Cancelled":
+		frappe.throw(_("Cancelled reservation slots cannot be linked or unlinked."))
+	return doc.booking
+
+
+def _slot_traveller_conflict(doc, traveller: str) -> str | None:
+	"""Slot LAIN dalam booking yang sama yang sudah bawa traveller ini.
+
+	Cermin guard portal (portal_traveller.py): semak Booking Reservation
+	DAN Booking Item (slot pra-bayar, exclude Cancelled) — satu orang
+	satu slot per booking."""
+	res_conflict = frappe.db.get_value(
+		"Booking Reservation",
+		{"booking": doc.booking, "traveller": traveller,
+		 "name": ["!=", doc.name]},
+		"name",
+	)
+	if res_conflict:
+		return res_conflict
+	return frappe.db.get_value(
+		"Booking Item",
+		{"booking": doc.booking, "traveller": traveller,
+		 "status": ["!=", "Cancelled"]},
+		"name",
+	)
+
+
+def _traveller_customers(traveller: str) -> set:
+	"""Set customer yang "memiliki" traveller — customer booking yang
+	membawa traveller itu pada sekurang-kurangnya satu reservation
+	(semantik sama dengan _customer_traveller_names portal)."""
+	rows = frappe.db.sql(
+		"""SELECT DISTINCT b.customer
+		     FROM `tabBooking Reservation` res
+		     JOIN `tabBooking` b ON b.name = res.booking
+		    WHERE res.traveller = %s
+		      AND b.customer IS NOT NULL AND b.customer != ''""",
+		(traveller,), as_list=True,
+	)
+	return {r[0] for r in rows}
+
+
+def _slot_link_audit(reference_doctype: str, reference_name: str, content: str):
+	"""Comment audit (Info) — corak sama dengan consent log PDPA portal."""
+	frappe.get_doc({
+		"doctype":          "Comment",
+		"comment_type":     "Info",
+		"reference_doctype": reference_doctype,
+		"reference_name":   reference_name,
+		"content":          content,
+	}).insert(ignore_permissions=True)
+
+
+def _reservation_traveller_snapshot(doc) -> dict:
+	"""Snapshot terkini slot selepas link/unlink — utk kemaskini cache
+	klien (corak respons update_reservation_status)."""
+	t = None
+	if doc.traveller and frappe.db.exists("Traveller", doc.traveller):
+		t = frappe.db.get_value("Traveller", doc.traveller,
+			list(_TRAVELLER_BRIEF_FIELDS), as_dict=True)
+	return {
+		"reservation": doc.name,
+		"booking": doc.booking or "",
+		"traveller": doc.traveller or "",
+		"traveller_name": (t.full_name if t else "") or "",
+		"ic_number": (t.ic_number if t else "") or "",
+		"passport_no": (t.passport_no if t else "") or "",
+		"passport_expiry": _s(t.passport_expiry if t else None),
+		"date_of_birth": _s(t.date_of_birth if t else None),
+		"gender": (t.gender if t else "") or "",
+		"nationality": (t.nationality if t else "") or "",
+		"email": (t.email if t else "") or "",
+		"phone": (t.phone if t else "") or "",
+		"traveller_status": (t.status if t else "") or "",
+		"passport_image": (t.passport_image if t else "") or "",
+		"document_status": doc.document_status or "",
+		"reservation_status": doc.status or "",
+	}
+
+
+@frappe.whitelist()
+def link_reservation_traveller(reservation: str, traveller: str,
+							   replace: int = 0) -> dict:
+	"""Link (atau tukar) Traveller pada slot Booking Reservation — butang
+	"Link Traveller" / "Tukar" kad slot kosong/berlinkung (tab Travellers,
+	travel-manager).
+
+	Gate: MANAGE_TRIP_ROLES + Booking.status Accepted/Processing + slot
+	bukan Cancelled. Slot yang SUDAH berlinkung pulangkan
+	needs_confirmation (tanpa tulisan) — klien minta pengesahan admin lalu
+	hantar semula replace=1 (corak sama update_traveller_info IC merge).
+	Guard konflik: traveller yang sama pada slot lain dalam booking yang
+	sama ditolak (cermin portal). Cross-customer dibenarkan — client-side
+	memaparkan amaran dan setiap kes direkod Comment audit pada reservation
+	DAN traveller.
+
+	doc.save() penuh — before_save doctype (sync_document_status menarik
+	status traveller baharu ke document_status; compute_trip_flags dsb.)
+	kekal berjalan. Pulangkan snapshot terkini utk cache klien."""
+	_require_access()
+	if not reservation or not frappe.db.exists("Booking Reservation", reservation):
+		frappe.throw(_("Booking Reservation {0} not found").format(reservation))
+	if not traveller or not frappe.db.exists("Traveller", traveller):
+		frappe.throw(_("Traveller {0} not found").format(traveller))
+	replace = 1 if replace in (1, True, "1", "true", "True") else 0
+
+	doc = frappe.get_doc("Booking Reservation", reservation)
+	booking = _slot_link_gate(doc)
+	old_traveller = doc.traveller
+
+	if old_traveller == traveller:
+		return {"unchanged": True, **_reservation_traveller_snapshot(doc)}
+	if old_traveller and not replace:
+		# Tukar tanpa pengesahan — pulang TANPA sebarang tulisan.
+		old = frappe.db.get_value("Traveller", old_traveller,
+			["full_name", "ic_number"], as_dict=True) or frappe._dict()
+		return {
+			"needs_confirmation": True,
+			"current": {
+				"traveller": old_traveller,
+				"full_name": old.full_name or old_traveller,
+				"ic_number": old.ic_number or "",
+			},
+		}
+
+	conflict = _slot_traveller_conflict(doc, traveller)
+	if conflict:
+		frappe.throw(_(
+			"This traveller is already linked to another slot in this "
+			"booking ({0}). Each traveller must have a different slot."
+		).format(frappe.bold(conflict)))
+
+	booking_customer = frappe.db.get_value("Booking", booking, "customer")
+	cross_customer = (bool(booking_customer)
+		and booking_customer not in _traveller_customers(traveller))
+
+	doc.traveller = traveller
+	# Kosongkan mirror supaya sync_document_status tarik status traveller
+	# BAHARU (bila traveller_changed ia tarik juga, tapi kosong awal itu
+	# eksplisit — elak nilai lama kekal bila status traveller kosong).
+	doc.document_status = ""
+	doc.save(ignore_permissions=True)
+
+	actor = frappe.session.user
+	note = [
+		_("Traveller linked via travel-manager"),
+		f"{traveller} ({frappe.db.get_value('Traveller', traveller, 'full_name') or traveller})",
+	]
+	if old_traveller:
+		note.append(_("replacing {0}").format(old_traveller))
+	if cross_customer:
+		note.append(_("traveller registered under a different customer"))
+	note.append(f"{frappe.utils.now()} by {actor}")
+	content = " — ".join(str(n) for n in note)
+	_slot_link_audit("Booking Reservation", doc.name, content)
+	_slot_link_audit("Traveller", traveller,
+		_("Linked to reservation {0} (booking {1}) via travel-manager — {2}").format(
+			doc.name, booking, f"{frappe.utils.now()} by {actor}"))
+
+	out = _reservation_traveller_snapshot(doc)
+	out["previous_traveller"] = old_traveller or ""
+	out["cross_customer"] = cross_customer
+	return out
+
+
+@frappe.whitelist()
+def unlink_reservation_traveller(reservation: str) -> dict:
+	"""Nyahpaut Traveller daripada slot Booking Reservation — butang
+	"Unlink" kad slot berlinkung (tab Travellers, travel-manager).
+
+	Gate sama dengan link. Slot menjadi kosong SEMULA: link, mirror
+	document_status DAN semua snapshot fetch_from traveller_* dikosongkan
+	eksplisit — sync_document_status return awal bila traveller tiada,
+	jadi tanpa pembersihan ni slot kosong kekal memaparkan PII traveller
+	lama (manifest/export). Rekod Traveller TIDAK dipadam — ia mungkin
+	dipakai booking lain. Audit Comment pada kedua-dua dokumen."""
+	_require_access()
+	if not reservation or not frappe.db.exists("Booking Reservation", reservation):
+		frappe.throw(_("Booking Reservation {0} not found").format(reservation))
+
+	doc = frappe.get_doc("Booking Reservation", reservation)
+	booking = _slot_link_gate(doc)
+	old_traveller = doc.traveller
+	if not old_traveller:
+		frappe.throw(_("This slot has no traveller linked."))
+
+	doc.traveller = ""
+	doc.document_status = ""
+	for f in TRAVELLER_SNAPSHOT_FIELDS:
+		doc.set(f, "")
+	doc.save(ignore_permissions=True)
+
+	actor = frappe.session.user
+	content = " — ".join([
+		_("Traveller unlinked via travel-manager"),
+		f"{old_traveller} ({frappe.db.get_value('Traveller', old_traveller, 'full_name') or old_traveller})",
+		f"{frappe.utils.now()} by {actor}",
+	])
+	_slot_link_audit("Booking Reservation", doc.name, content)
+	_slot_link_audit("Traveller", old_traveller,
+		_("Unlinked from reservation {0} (booking {1}) via travel-manager — {2}").format(
+			doc.name, booking, f"{frappe.utils.now()} by {actor}"))
+
+	out = _reservation_traveller_snapshot(doc)
+	out["previous_traveller"] = old_traveller
+	return out
+
+
+@frappe.whitelist()
+def search_linkable_travellers(search: str = "", booking: "str | None" = None,
+							   limit: int = 20) -> dict:
+	"""Carian profil traveller utk dialog "Link Traveller" (travel-manager)
+	— nama / nama dokumen (IC) / IC / passport / emel / telefon, carian
+	server-side (corak get_travellers_directory). Setiap baris dibawa
+	`same_customer` — traveller milik customer booking semasa ditanda,
+	latitude klien utk badge amaran cross-customer. Bacaan sahaja."""
+	_require_access()
+	search = (search or "").strip()
+	limit = max(1, min(int(limit) or 20, 50))
+
+	like = f"%{search}%"
+	travellers = frappe.get_all(
+		"Traveller",
+		filters={"docstatus": ["<", 2]},
+		or_filters=[[f, "like", like] for f in (
+			"name", "full_name", "ic_number", "passport_no", "email", "phone",
+		)] if search else [],
+		fields=["name", "modified", *_TRAVELLER_BRIEF_FIELDS],
+		order_by="modified desc",
+		limit=limit,
+	)
+
+	booking_customer = (frappe.db.get_value("Booking", booking, "customer")
+		if booking and frappe.db.exists("Booking", booking) else None)
+	customers_by_traveller: dict[str, set] = {}
+	if travellers:
+		rows = frappe.db.sql(
+			"""SELECT res.traveller, b.customer
+			     FROM `tabBooking Reservation` res
+			     JOIN `tabBooking` b ON b.name = res.booking
+			    WHERE res.traveller IN %s
+			      AND b.customer IS NOT NULL AND b.customer != ''""",
+			(tuple(t.name for t in travellers),), as_list=True,
+		)
+		for tname, cust in rows:
+			customers_by_traveller.setdefault(tname, set()).add(cust)
+
+	rows = [{
+		"name": t.name,
+		"full_name": t.full_name or t.name,
+		"ic_number": t.ic_number or "",
+		"passport_no": t.passport_no or "",
+		"passport_expiry": _s(t.passport_expiry),
+		"date_of_birth": _s(t.date_of_birth),
+		"gender": t.gender or "",
+		"nationality": t.nationality or "",
+		"email": t.email or "",
+		"phone": t.phone or "",
+		"status": t.status or "",
+		"customers": sorted(customers_by_traveller.get(t.name, ())),
+		"same_customer": (not booking_customer)
+			or (booking_customer in customers_by_traveller.get(t.name, ())),
+	} for t in travellers]
+	return {"rows": rows, "total": len(rows),
+		"truncated": len(rows) >= limit}
+
+
 # Opsyen status doctype Booking Reservation (medan "status") — cermin
 # DF.Literal booking_reservation.json, utk katalog bulk edit di bawah.
 RESERVATION_STATUS_OPTIONS = (
@@ -4302,6 +4652,7 @@ def get_booking_profile(booking: str = None) -> dict:
 		       b.departure_date, b.return_date,
 		       b.is_a_cruise_trip, b.cruise_start, b.cruise_end,
 		       b.total_days, b.total_night,
+		       b.sales_person, spn.sales_person_name,
 		       b.affiliate, b.referral_code_used, b.b2b_partner,
 		       b.end_customer, b.voucher, b.prog_payment,
 		       b.booked_pax,
@@ -4314,6 +4665,7 @@ def get_booking_profile(booking: str = None) -> dict:
 		       NULLIF({_PRIMARY_SO_CUR}, '') AS booking_currency
 		FROM tabBooking b
 		LEFT JOIN tabCustomer c ON c.name = b.customer
+		LEFT JOIN `tabSales Person` spn ON spn.name = b.sales_person
 		LEFT JOIN `tabTravel Date` td ON td.name = b.travel_date
 		LEFT JOIN `tabTrip` tm ON tm.name = td.trip
 		LEFT JOIN `tabTravel Batch` tbb ON tbb.name = td.batch
@@ -4387,6 +4739,8 @@ def get_booking_profile(booking: str = None) -> dict:
 		"cruise_end": _s(r.cruise_end),
 		"total_days": _i(r.total_days),
 		"total_night": _i(r.total_night),
+		"sales_person": r.sales_person or "",
+		"sales_person_name": r.sales_person_name or "",
 		"affiliate": r.affiliate or "",
 		"referral_code_used": r.referral_code_used or "",
 		"b2b_partner": r.b2b_partner or "",
@@ -4412,6 +4766,16 @@ def get_booking_profile(booking: str = None) -> dict:
 		"default_totals": default_totals,
 		"order_summary": order_summary,
 	}
+
+	# ── Pilihan Sales Person (Consultant) — senarai server untuk dialog
+	# tukar consultant pada rail "Sales & Channel" (corak customer_admin:
+	# Select dari senarai, elak keperluan kebenaran Link Sales Person di UI). ──
+	profile["sales_persons"] = frappe.get_all(
+		"Sales Person",
+		filters={"enabled": 1, "is_group": 0},
+		fields=["name", "sales_person_name"],
+		order_by="sales_person_name ASC",
+	)
 
 	# ── Reservations + traveller — DOCTYPE TRAVELLER DIUTAMAKAN (sumber
 	# utama modal traveller), fallback snapshot Booking Reservation (add-on).
@@ -4868,6 +5232,67 @@ def get_booking_profile(booking: str = None) -> dict:
 	}
 
 
+@frappe.whitelist()
+def set_booking_sales_person(booking: str = None, sales_person: str = None) -> dict:
+	"""Tukar Sales Person (Consultant) booking terus dari page Booking Info
+	(Travel Manager) — rail "Sales & Channel".
+
+	Booking.sales_person ialah medan ringkas (Link), tetapi ia TIDAK boleh
+	diubah bersama-sendirian: baris Sales Team pada SO submitted ialah
+	SUMBER KEBENARAN atribusi komisen (sales_team_rows_for_booking
+	mengutamakan baris SO utama), jadi perubahan consultant mesti ditulis
+	semula ke SEMUA SO submitted dalam registri Booking.sales_orders.
+	doc.save() pada SO (sales_team = allow_on_submit) memicu hook
+	on_update_after_submit → commission_sync.sync_from_sales_order —
+	ledger Sales Commission mengikut atribusi baru secara automatik.
+
+	Gate: peranan page (MANAGE_TRIP_ROLES) + Tour Manager/System Manager
+	sahaja — selari set_booking_status (pindaan atribusi jualan).
+	sales_person kosong = buang consultant (baris Sales Team SO dikosongkan;
+	SO sekunder yang BARU kembali ke fallback standard so_helpers).
+
+	Return {booking, sales_person, sales_person_name, updated_sos}.
+	"""
+	_require_access()
+	user_roles = frappe.get_roles()
+	if not ("Tour Manager" in user_roles or "System Manager" in user_roles):
+		frappe.throw(_("Only Tour Manager / System Manager can change the booking consultant here."),
+					 frappe.PermissionError)
+	if not booking or not frappe.db.exists("Booking", booking):
+		frappe.throw(_("Booking {0} not found").format(booking or ""))
+
+	sp = (sales_person or "").strip()
+	if sp and not frappe.db.exists("Sales Person", {"name": sp, "enabled": 1, "is_group": 0}):
+		frappe.throw(_("Sales Person {0} is disabled, a group node, or does not exist").format(sp))
+
+	changed = (frappe.db.get_value("Booking", booking, "sales_person") or "") != sp
+	if changed:
+		frappe.db.set_value("Booking", booking, "sales_person", sp or None)
+
+	# ── Sync Sales Team semua SO registered (utama + addon) — SO cancelled
+	# dibiarkan (attribusi mati), SO draft/submitted dikemas kini. ──
+	updated_sos = []
+	if changed:
+		for reg in frappe.get_all("Booking Sales Order",
+				filters={"parenttype": "Booking", "parent": booking},
+				fields=["sales_order"]):
+			if frappe.db.get_value("Sales Order", reg.sales_order, "docstatus") == 2:
+				continue
+			so = frappe.get_doc("Sales Order", reg.sales_order)
+			so.set("sales_team",
+				[{"sales_person": sp, "allocated_percentage": 100.0}] if sp else [])
+			so.save(ignore_permissions=True)
+			updated_sos.append(reg.sales_order)
+
+	return {
+		"booking": booking,
+		"sales_person": sp,
+		"sales_person_name": (frappe.db.get_value("Sales Person", sp, "sales_person_name")
+			if sp else ""),
+		"updated_sos": updated_sos,
+	}
+
+
 # ── Tab Travellers — muat turun pukal (zip imej / excel maklumat) ──
 # Kedua-dua endpoint guna semula get_booking_profile (satu sumber data,
 # termasuk fallback snapshot reservation → Traveller) dan balas sebagai
@@ -5269,16 +5694,44 @@ def _booking_paylink_context(booking: str):
 	return b, sos
 
 
-def _paylink_checkout_url(pr_name: str, booking_number: str) -> str:
-	"""URL checkout (mutlak) untuk satu Payment Request — struktur sama
-	dengan create_payment_intent() (stripe_checkout.py): /checkout?pr=...&
-	src=portal&ref=<booking_number>. PR sedia ada boleh dibina semula URL-nya
-	tanpa panggilan Stripe (intent dipulihkan checkout.html melalui cache /
-	carian metadata)."""
+def _paylink_checkout_url(pr_name: str, booking_number: str, host: str = None) -> str:
+	"""URL checkout (mutlak) untuk satu Payment Request — pautan yang dihantar
+	kepada customer (emel/WhatsApp/QR), BOLEH DIBUKA OLEH GUEST.
+
+	/checkout?pr=...&t=<token bertandatangan>&src=desk&ref=<booking_number>
+
+	`t` — token skop "pay" (checkout_token.issue_link_token), sah selama
+	Travel Settings.payment_link_expiry_hours (default 72 jam), tanpa
+	keadaan (tidak bergantung pada Redis) — jadi URL/QR boleh dibina semula
+	bila-bila masa bagi PR aktif tanpa menyimpan token. Tanpa token,
+	_checkout_authorized() menolak Guest (nombor siri PR boleh diteka) —
+	itulah punca lama "pautan desk minta customer login". Token luput ikut
+	masa ATAU bila PR Paid/Cancelled; amaun disahkan semula terhadap baki SO
+	pada setiap checkout (stripe_checkout.get_checkout_context).
+
+	`host` — origin yang dipilih staf dalam modal Payment Link (dropdown
+	"site/host"); mesti dalam Travel Settings.checkout_public_hosts.
+	Kosong/tidak sah → origin semasa (request). Tandatangan token ialah
+	per-SITE (bukan per-host), jadi token yang sama sah di SEMUA hostname
+	site ini — pemilihan host hanya menentukan URL yang customer buka.
+
+	`src=desk` — checkout.js gunakannya untuk halaman pulangan AWAM
+	(/booknow?...&step=confirm&pr=...), butang Back tanpa membatalkan PR, dan
+	mesej timeout tanpa "log in ke portal"."""
 	from urllib.parse import quote
-	return frappe.utils.get_url(
-		"/checkout?pr=" + quote(pr_name, safe="") +
-		"&src=portal" +
+
+	from travel_booking.api._helpers import sanitize_checkout_host
+	from travel_booking.api.checkout_token import issue_link_token
+
+	origin = sanitize_checkout_host(host)
+	if not origin:
+		# tiada origin langsung (tiada request + tiada host_name) — teruskan
+		# dengan relative URL (frappe.utils.get_url elak None di URL).
+		origin = ""
+	return (
+		origin + "/checkout?pr=" + quote(pr_name, safe="") +
+		"&t=" + quote(issue_link_token(pr_name), safe="") +
+		"&src=desk" +
 		("&ref=" + quote(booking_number, safe="") if booking_number else "")
 	)
 
@@ -5301,13 +5754,21 @@ def _qr_svg_data_uri(text: str) -> str:
 
 
 @frappe.whitelist()
-def get_booking_payment_links(booking: str = None) -> dict:
+def get_booking_payment_links(booking: str = None, host: str = None) -> dict:
 	"""Data modal Payment Link — SO outstanding (calon dipautkan) + senarai
 	pautan AKTIF (Payment Request submitted, belum Paid, bagi SO booking)
-	berserta URL checkout semula + QR untuk pautan utama."""
+	berserta URL checkout semula + QR untuk pautan utama.
+
+	`host` (opsyenal): origin yang dipilih staf untuk URL pautan (dropdown
+	site/host) — disahkan terhadap Travel Settings.checkout_public_hosts;
+	kosong = origin semasa. Respons juga bawa `hosts` (senarai pilihan) dan
+	`host` (origin yang digunakan)."""
 	_require_access()
 	if not booking:
 		frappe.throw(_("Booking is required"))
+	from travel_booking.api._helpers import get_allowed_checkout_origins, sanitize_checkout_host
+
+	chosen_host = sanitize_checkout_host(host)
 
 	b, sos = _booking_paylink_context(booking)
 	booking_number = b.booking_number or b.name
@@ -5336,7 +5797,7 @@ def get_booking_payment_links(booking: str = None) -> dict:
 				"amount": _f(pr.grand_total),
 				"currency": pr.currency or _def_cur(),
 				"creation": _s(pr.creation),
-				"checkout_url": _paylink_checkout_url(pr.name, booking_number),
+				"checkout_url": _paylink_checkout_url(pr.name, booking_number, host=chosen_host),
 			})
 	# QR utama — pautan terawal yang masih aktif (biasanya PR gabungan
 	# terakhir yang dijana untuk set SO yang sama).
@@ -5363,15 +5824,23 @@ def get_booking_payment_links(booking: str = None) -> dict:
 		"cust_phone": b.cust_phone or "",
 		"sos": outstanding,
 		"links": links,
+		"link_valid_hours": link_ttl_hours(),
+		"hosts": get_allowed_checkout_origins(),
+		"host": chosen_host,
 	}
 
 
 @frappe.whitelist()
 def create_booking_payment_link(booking: str = None,
 								sales_orders: "list | str" = None,
-								amounts: "dict | str" = None) -> dict:
+								amounts: "dict | str" = None,
+								host: str = None) -> dict:
 	"""Jana pautan bayaran untuk SO outstanding booking — SATU caj Stripe
 	(PaymentIntent) untuk SEMUA SO terpilih.
+
+	`host` (opsyenal): origin yang dipilih staf untuk URL pautan (dropdown
+	site/host dalam modal) — disahkan terhadap Travel Settings.checkout_
+	public_hosts; kosong = origin semasa (host desk yang digunakan).
 
 	'amounts' (opsyenal): {nama SO: jumlah} — alokasi DIKUSTOM per SO untuk
 	bayaran separa (lalai = baki penuh SO itu bila SO tiada dalam dict).
@@ -5392,7 +5861,7 @@ def create_booking_payment_link(booking: str = None,
 	ERPNext tidak mengumpul PR lapuk dalam semakan jumlahnya."""
 	import stripe
 
-	from travel_booking.api._helpers import get_customer_email
+	from travel_booking.api._helpers import get_customer_email, sanitize_checkout_host
 	from travel_booking.api.stripe_checkout import _get_stripe_settings
 
 	_require_access()
@@ -5531,6 +6000,12 @@ def create_booking_payment_link(booking: str = None,
 				"reference_name": so_name,
 				"grand_total": alloc[so_name],
 				"currency": currency,
+				# WAJIB semasa insert (ERPNext v16 validate_payment_destination
+				# menolak PR Inward submitted tanpa payment_gateway/bank_account).
+				# payment_account ditinggalkan kosong semasa submit supaya
+				# before_submit TAK jana payment_url (rujuk nota panjang
+				# create_payment_intent di stripe_checkout.py).
+				"payment_gateway": gateway_account.payment_gateway,
 				"email_to": email,
 				"mute_email": 1,
 			})
@@ -5570,7 +6045,7 @@ def create_booking_payment_link(booking: str = None,
 							 expires_in_sec=7200)
 	frappe.db.commit()
 
-	checkout_url = _paylink_checkout_url(pr_names[0], booking_number)
+	checkout_url = _paylink_checkout_url(pr_names[0], booking_number, host=host)
 	return {
 		"status": "ok",
 		"payment_requests": pr_names,
@@ -5578,6 +6053,10 @@ def create_booking_payment_link(booking: str = None,
 		"qr": _qr_svg_data_uri(checkout_url),
 		"total": total,
 		"currency": currency,
+		# Tempoh sah pautan (jam) — dipapar staf supaya mereka tahu pautan
+		# perlu dijana semula selepas tempoh ini / selepas bayaran selesai.
+		"link_valid_hours": link_ttl_hours(),
+		"host": sanitize_checkout_host(host),
 		"orders": [{
 			"sales_order": so_name,
 			"payment_request": pr_names[i],
@@ -5588,11 +6067,17 @@ def create_booking_payment_link(booking: str = None,
 
 @frappe.whitelist()
 def send_booking_payment_email(booking: str = None,
-							   payment_requests: "list | str" = None) -> dict:
+							   payment_requests: "list | str" = None,
+							   host: str = None) -> dict:
 	"""Emel pautan bayaran kepada customer booking — jumlah & URL DIKIRA
 	SEMULA di server daripada rekod Payment Request (nama PR sahaja diterima
-	dari klien; nilai wang tidak dipercayai daripada request)."""
-	from travel_booking.api._helpers import get_customer_email
+	dari klien; nilai wang tidak dipercayai daripada request).
+
+	`host` (opsyenal): origin yang dipilih staf untuk URL pautan — disemak
+	terhadap Travel Settings.checkout_public_hosts; kosong = origin semasa."""
+	from travel_booking.api._helpers import get_customer_email, sanitize_checkout_host
+
+	chosen_host = sanitize_checkout_host(host)
 
 	_require_access()
 	if not booking:
@@ -5634,7 +6119,7 @@ def send_booking_payment_email(booking: str = None,
 			"sales_order": pr.reference_name,
 			"amount": _f(pr.grand_total),
 			"currency": pr.currency or _def_cur(),
-			"checkout_url": _paylink_checkout_url(pr.name, booking_number),
+			"checkout_url": _paylink_checkout_url(pr.name, booking_number, host=chosen_host),
 		})
 	if not rows:
 		frappe.throw(_("The payment links are no longer active — regenerate them first."))
@@ -5656,6 +6141,8 @@ def send_booking_payment_email(booking: str = None,
 	total_html = " + ".join(
 		f"{cur} {frappe.utils.fmt_money(v, currency=cur)}"
 		for cur, v in totals.items())
+	# Tempoh sah pautan — sama dengan tempoh yang ditandatangani pada token.
+	link_valid_hours = link_ttl_hours()
 	order_rows = "".join(
 		"<tr>"
 		f"<td style='padding:6px 12px;border-bottom:1px solid #eee;'>"
@@ -5681,7 +6168,8 @@ def send_booking_payment_email(booking: str = None,
 	<td style="padding:8px 12px;font-weight:700;text-align:right;">{total_html}</td></tr>
 </table>
 <p>Please complete your payment securely using the link below
-(also shown as a scannable QR code in your payment message):</p>
+(also shown as a scannable QR code in your payment message).
+This payment link is valid for {link_valid_hours} hours and can no longer be used once payment is completed:</p>
 <ul style="padding-left:18px;">{links_html}</ul>
 <p>If you have already paid, please ignore this email.</p>
 <p>Thank you.</p>

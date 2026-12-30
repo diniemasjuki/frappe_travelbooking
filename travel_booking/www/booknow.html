@@ -458,27 +458,6 @@ if ('serviceWorker' in navigator) {
         {# LEFT COLUMN #}
         <div class="bnw-pay-col">
 
-          {# Payment Amount Card #}
-          <div class="bnw-card" id="bnwPaymentAmountCard">
-            <h3 class="bnw-card-title">Payment Amount</h3>
-            <div class="bnw-pay-amount">
-              <span class="bnw-pay-prefix" id="bnwPayAmountPrefix">RM</span>
-              <input type="number" class="bnw-pay-input" id="bnwPayAmountInput"
-                     inputmode="decimal" step="50" placeholder="0"/>
-              <i class="ti ti-pencil bnw-pay-icon"></i>
-            </div>
-            <p class="bnw-pay-hint">Tap to enter a custom or split payment amount</p>
-            <div class="bnw-payment-term-note bnw-payment-term-note--card" id="bnwPayCardPaymentTermNote" style="display:none"></div>
-            <div class="bnw-pay-error" id="bnwPayAmountError" style="display:none"></div>
-            <div class="bnw-deposit-notice" id="bnwDepositNotice" style="display:none">
-              <i class="ti ti-alert-triangle"></i>
-              <span>
-                <strong>Without full payment, the booking cannot be processed.</strong><br/>
-                Balance of <strong id="bnwBalanceAmt">RM 0</strong> due before departure.
-              </span>
-            </div>
-          </div>
-
           {# Payment Method Card #}
           <div class="bnw-card">
             <h3 class="bnw-card-title">Payment Method</h3>
@@ -509,6 +488,27 @@ if ('serviceWorker' in navigator) {
                   <small class="bnw-radio-note">Secure your booking now, pay anytime via your portal</small>
                 </div>
               </label>
+            </div>
+          </div>
+
+          {# Payment Amount Card #}
+          <div class="bnw-card" id="bnwPaymentAmountCard">
+            <h3 class="bnw-card-title">Payment Amount</h3>
+            <div class="bnw-pay-amount">
+              <span class="bnw-pay-prefix" id="bnwPayAmountPrefix">RM</span>
+              <input type="number" class="bnw-pay-input" id="bnwPayAmountInput"
+                     inputmode="decimal" step="50" placeholder="0"/>
+              <i class="ti ti-pencil bnw-pay-icon"></i>
+            </div>
+            <p class="bnw-pay-hint">Tap to enter a custom or split payment amount</p>
+            <div class="bnw-payment-term-note bnw-payment-term-note--card" id="bnwPayCardPaymentTermNote" style="display:none"></div>
+            <div class="bnw-pay-error" id="bnwPayAmountError" style="display:none"></div>
+            <div class="bnw-deposit-notice" id="bnwDepositNotice" style="display:none">
+              <i class="ti ti-alert-triangle"></i>
+              <span>
+                <strong>Without full payment, the booking cannot be processed.</strong><br/>
+                Balance of <strong id="bnwBalanceAmt">RM 0</strong> due before departure.
+              </span>
             </div>
           </div>
 
@@ -561,23 +561,6 @@ if ('serviceWorker' in navigator) {
             <div class="bnw-message-count"><span id="bnwMessageCount">0</span> / 1000</div>
           </div>
 
-          {# ── CONSULTANT (Item 3: Sales Person di akhir borang checkout) ──
-             Jika user log masuk adalah Sales Person aktif, akaunnya dipra-pilih. #}
-          {% if consultants %}
-          <div class="bnw-card" id="bnwConsultantCard">
-            <h3 class="bnw-card-title"><i class="ti ti-user-check"></i> Consultant <span class="bnw-optional">(Optional)</span></h3>
-            <div class="bnw-field" style="margin-bottom:0">
-              <label class="bnw-label" for="bnwConsultantSelect">Select your travel consultant</label>
-              <select class="bnw-input" id="bnwConsultantSelect">
-                <option value="">No Consultant / Direct</option>
-                {% for sp in consultants %}
-                <option value="{{ sp.name }}" {% if default_consultant == sp.name %}selected{% endif %}>{{ sp.sales_person_name or sp.name }}</option>
-                {% endfor %}
-              </select>
-            </div>
-          </div>
-          {% endif %}
-
         </div>{# /.bnw-pay-col #}
 
         {# RIGHT COLUMN: Payment Summary — kad yang sama dengan Step 1 & 3
@@ -614,6 +597,25 @@ if ('serviceWorker' in navigator) {
               <span><i class="ti ti-building-bank"></i> Cashback (<span id="bnwCashbackPercentApplied"></span>%)</span>
               <span id="bnwCashbackDiscountAmt" class="bnw-discount-amt">-RM 0</span>
             </div>
+
+            {# ── CONSULTANT (Sales Person) — dipindahkan ke kad Payment
+               Summary, sebelum seksyen Voucher Code. Jika user log masuk
+               adalah Sales Person aktif, akaunnya dipra-pilih. #}
+            {% if consultants %}
+            <div class="bnw-divider"></div>
+            <div class="bnw-voucher-section" id="bnwConsultantCard">
+              <p class="bnw-card-title-sm">Consultant <span class="bnw-optional">(Optional)</span></p>
+              {# Searchable autocomplete — medan kelihatan untuk carian,
+                 hidden input `bnwConsultantSelect` kekal menyimpan docname
+                 Sales Person (semua JS sedia ada baca .value dari ID ini). #}
+              <div class="bnw-ac" id="bnwConsultantAc">
+                <input type="hidden" id="bnwConsultantSelect" value="{{ default_consultant or '' }}"/>
+                <input type="text" class="bnw-input" id="bnwConsultantSearch"
+                       placeholder="Search consultant…" autocomplete="off"/>
+                <div class="bnw-ac-list" id="bnwConsultantAcList" style="display:none"></div>
+              </div>
+            </div>
+            {% endif %}
 
             {# Voucher + Referral inputs #}
             <div class="bnw-divider"></div>
@@ -725,7 +727,7 @@ if ('serviceWorker' in navigator) {
 
 {# ── Page Data JSON (dari Frappe context) ── #}
 <script id="pageData" type="application/json">
-{"travel_dates": {{ travel_dates }}, "trip_packages": {{ trip_packages }}, "trip_cruise_flags": {{ trip_cruise_flags }}, "trip_master": {{ trip_master | tojson }}, "travel_date": {{ travel_date | tojson }}, "currency": {{ currency | tojson }}, "currency_native_only": {{ 'true' if currency_native_only else 'false' }}, "csrf_token": {{ csrf_token | tojson }}, "current_user": {{ current_user | tojson }}, "user_profile": {{ user_profile_json }}, "booking_actor": {{ booking_actor_json }}, "own_affiliate_code": {{ own_affiliate_code | tojson }}, "company_currency": {{ company_currency | tojson }}, "company_symbol": {{ company_symbol | tojson }}, "max_cabins": {{ max_cabins }}, "default_consultant": {{ default_consultant | tojson }}}
+{"travel_dates": {{ travel_dates }}, "trip_packages": {{ trip_packages }}, "trip_cruise_flags": {{ trip_cruise_flags }}, "trip_master": {{ trip_master | tojson }}, "travel_date": {{ travel_date | tojson }}, "currency": {{ currency | tojson }}, "currency_native_only": {{ 'true' if currency_native_only else 'false' }}, "csrf_token": {{ csrf_token | tojson }}, "current_user": {{ current_user | tojson }}, "user_profile": {{ user_profile_json }}, "booking_actor": {{ booking_actor_json }}, "own_affiliate_code": {{ own_affiliate_code | tojson }}, "company_currency": {{ company_currency | tojson }}, "company_symbol": {{ company_symbol | tojson }}, "max_cabins": {{ max_cabins }}, "consultants": {{ consultants | tojson }}, "default_consultant": {{ default_consultant | tojson }}}
 </script>
 
 {% endblock %}

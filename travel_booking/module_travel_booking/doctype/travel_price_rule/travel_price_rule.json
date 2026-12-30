@@ -14,6 +14,7 @@
   "column_break_basic",
   "is_active",
   "priority",
+  "is_stackable",
   "validity_section",
   "valid_from",
   "valid_until",
@@ -66,10 +67,18 @@
   },
   {
    "default": "0",
-   "description": "Tie-break bila lebih dari satu rule memberi potongan sama besar.",
+   "description": "Tie-break bila lebih dari satu rule tunggal memberi potongan sama besar (nilai tinggi menang). Bagi rule Stackable pula menentukan turutan ditambah atas harga.",
    "fieldname": "priority",
    "fieldtype": "Int",
    "label": "Priority"
+  },
+  {
+   "default": "0",
+   "description": "Tidak ditanda (lalai) = Rule Tunggal: bila beberapa rule tunggal match pada harga yang sama, hanya potongan TERBESAR yang menang. Ditanda = Rule Tambahan: rule ini tidak bersaing — ia ditambah ATAS harga selepas rule tunggal (peratus dikira atas harga yang sudah dipotong; Fixed Amount ditolak terus), bersama rule tambahan lain yang match. GUARD: rule Tambahan WAJIB ada sekurang-kurangnya satu scope, dan dua rule Tambahan AKTIF tidak boleh ber scope identik (sentiasa bertindih bersama).",
+   "fieldname": "is_stackable",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Stackable (Additional Rule)"
   },
   {
    "fieldname": "validity_section",

@@ -551,6 +551,113 @@ def create_payment_request(booking_number: str = None, amount: float = None,
     }
 
 # ══════════════════════════════════════════════
+# MANUAL PAYMENT SESSION — token halaman /manual-payment
+# ══════════════════════════════════════════════
+
+@frappe.whitelist()
+def create_manual_payment_session(booking_number: str, amount: float,
+                                  sales_order: str = None, return_to: str = ""):
+    """Konsep wizard booknow di portal traveller/onbehalf — minta sesi
+    bayaran manual untuk halaman berasingan `/manual-payment` (aliran sama
+    dengan confirm_booking(payment_method="Manual Transfer")).
+
+    Cipta token sesi 24 jam (`manual_pay_token_<booking_number>`) yang
+    DIBACA oleh manual_payment.py + submit_wizard_manual_payment() yang
+    sama — tiada laluan pengesahan baharu diperkenalkan. Token membawa:
+      - `so`                 SO sasaran (booking multi-SO bayar SO betul)
+      - `requested_amount`   amaun customer pilih di page billing (split
+                             payment disokong — page /manual-payment papar
+                             amaun tetap ini)
+    Token penting untuk manager ON-BEHALF yang mungkin bukan booked_by /
+    cust_email dan tiada role staff — kebenaran DISEMAK DI SINI melalui
+    gate "Full" yang sama dengan submit_manual_payment /
+    create_payment_request (milik sendiri ATAU managed booking).
+
+    `return_to`: laluan portal untuk butang Back & redirect selepas
+    hantar (cth "/traveller/billing?ref=RC-X") — disanitize dengan
+    sanitize_portal_return_path() (anti open-redirect); kosong/tak sah →
+    page /manual-payment guna fallback wizard.
+
+    Pulangkan `manual_payment_url` untuk redirect client."""
+    from urllib.parse import quote
+
+    from travel_booking.api.booking import _get_primary_so
+    from travel_booking.api.booking_engine import _assert_booking_payable
+
+    booking_number = (booking_number or "").strip()
+
+    # Akses portal — customer pemilik ATAU manager on-behalf (managed)
+    _user, customer_name, managed = _portal_access()
+
+    booking_name = frappe.db.get_value(
+        "Booking", {"booking_number": booking_number}, "name")
+    if not booking_name:
+        frappe.throw("Booking not found.")
+
+    # SO sasaran — eksplisit ATAU SO utama booking (arah sama dengan
+    # create_payment_request / submit_manual_payment)
+    so_name = sales_order or _get_primary_so(booking_name)
+    if not so_name or not frappe.db.exists("Sales Order", so_name):
+        frappe.throw("Sales Order not found for this booking.")
+    if not _so_action_allowed(so_name, customer_name, managed, "Full"):
+        frappe.throw("Access denied.", frappe.PermissionError)
+
+    # Fasa 1 (1f): booking Cancelled/Abandoned tidak menerima bayaran baharu
+    _assert_booking_payable(booking_name)
+
+    so = frappe.db.get_value(
+        "Sales Order", so_name,
+        ["currency", "grand_total", "advance_paid"], as_dict=True)
+    outstanding = round(
+        float(so.grand_total or 0) - float(so.advance_paid or 0), 2)
+    if outstanding <= 0:
+        frappe.throw("No balance to pay.")
+
+    # Amaun bebas (split payment) — semak atas/baki sahaja; had minimum
+    # deposit wizard TIDAK dikenakan di portal (polisi sama dengan
+    # submit_manual_payment / create_payment_request).
+    try:
+        req_amount = round(float(amount), 2)
+    except (TypeError, ValueError):
+        frappe.throw("Please enter a valid payment amount.")
+    if req_amount <= 0:
+        frappe.throw("Please enter a valid payment amount.")
+    if req_amount > outstanding + 0.01:
+        from travel_booking.api.booking import fmt_currency
+        frappe.throw("Amount exceeds the outstanding balance ({}).".format(
+            fmt_currency(outstanding, so.currency)))
+
+    token = frappe.generate_hash(length=32)
+    frappe.cache().set_value(
+        "manual_pay_token_" + booking_number,
+        {
+            "token": token,
+            "booking": booking_name,
+            "booking_number": booking_number,
+            "so": so_name,
+            "customer": customer_name or so.customer,
+            "currency": so.currency or "MYR",
+            "requested_amount": req_amount,
+            "source": "portal",
+        },
+        expires_in_sec=86400,
+    )
+
+    url = ("/manual-payment?ref=" + booking_number +
+           "&t=" + token + "&src=portal")
+    safe_return = sanitize_portal_return_path(return_to)
+    if safe_return:
+        url += "&return_to=" + quote(safe_return, safe="")
+
+    return {
+        "status": "ok",
+        "manual_payment_url": url,
+        "amount": req_amount,
+        "outstanding": outstanding,
+    }
+
+
+# ══════════════════════════════════════════════
 # SUBMIT MANUAL PAYMENT (customer upload bukti)
 # ══════════════════════════════════════════════
 
@@ -797,7 +904,7 @@ def _manual_method_config_map():
     return {m["mode_of_payment"]: m for m in methods if m.get("mode_of_payment")}
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["POST"], rate_limit=None)
 def submit_wizard_manual_payment(
     booking_number: str,
     t: str = "",
@@ -821,7 +928,6 @@ def submit_wizard_manual_payment(
     - Selesai disimpan → hantar emel 'Booking Pending' (dengan PDF Proforma)
       dan pulangkan `confirm_url` ke halaman pengesahan `/booknow`.
     """
-    from frappe.rate_limiter import rate_limit
     from travel_booking.api.so_helpers import (
         _create_manual_payment_entry,
         _get_primary_so,

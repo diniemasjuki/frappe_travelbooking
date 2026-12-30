@@ -36,6 +36,7 @@ sinkronisasi komisen TIDAK boleh menghalang simpanan SO atau pembayaran.
 import frappe
 from frappe.utils import flt, nowdate, random_string
 
+from travel_booking.api.sales_team import commission_writeback
 from travel_booking.api.sales_team.lookup import (
 	base_rate_for,
 	get_rate_to_hq,
@@ -174,6 +175,9 @@ def _sync_booking_links(booking) -> None:
 		frappe.db.set_value(
 			"Sales Commission", name, "booking", booking_name, update_modified=False
 		)
+	# [v82] snapshot komisen Booking — SO utama biasanya di-submit SEBELUM
+	# booking didaftar, jadi penulisan pertama snapshot berlaku di sini.
+	commission_writeback.writeback_booking_totals(booking_name)
 
 
 def _booking_orders(booking_name: str) -> list[str]:
@@ -198,6 +202,10 @@ def _sync_order(so) -> None:
 
 	if so.docstatus == 2:
 		_deny_rows_for_order(so_name, keep=set(), note="Sales Order dibatalkan.")
+		# [v82] tulis balik: komisen direkodkan pada SO/SI/Booking → 0, dan
+		# sibling group kehilangan jualan ini daripada prestasi semasa.
+		commission_writeback.writeback_order_commission(so_name)
+		commission_writeback.writeback_siblings_for_order(so_name)
 		return
 	if so.docstatus != 1:
 		# Draf belum pernah di-submit: tiada baris boleh wujud (enjin hanya
@@ -208,6 +216,10 @@ def _sync_order(so) -> None:
 		_deny_rows_for_order(
 			so_name, keep=set(), note="Sales Order addon — komisen addon dimatikan."
 		)
+		# [v82] tulis balik penolakan + kaskad sibling (jualan keluar daripada
+		# prestasi group semasa).
+		commission_writeback.writeback_order_commission(so_name)
+		commission_writeback.writeback_siblings_for_order(so_name)
 		return
 
 	present: set[str] = set()
@@ -222,6 +234,11 @@ def _sync_order(so) -> None:
 		so_name, keep=present, note="Sales Person dibuang daripada Sales Order."
 	)
 	_sync_order_status(so_name)
+	# [v82] tulis balik amaun terkini ke SO.sales_team / SI / Booking, kemudian
+	# kaskad sibling — jualan order ini menambah prestasi group semasa, jadi
+	# kadar tier sibling (group/bulan sama) boleh berlangsung.
+	commission_writeback.writeback_order_commission(so_name)
+	commission_writeback.writeback_siblings_for_order(so_name)
 
 
 def _is_addon_order(so_name: str) -> bool:
@@ -371,12 +388,22 @@ def _deny_for_void_booking(booking_name: str) -> None:
 		filters={"is_reversal": 0, "status": ("in", list(LIVE_STATUSES))},
 		or_filters=or_filters,
 		fields=["name", "status", "notes", "currency", "sales_amount",
-			"commission_amount", "period"],
+			"commission_amount", "period", "sales_order", "sales_group", "creation"],
 	)
 	for row in rows:
 		_apply_status(
 			row, STATUS_DENIED, "Booking dibatalkan / ditinggalkan (refund manual)."
 		)
+	# [v82] komisen direkodkan pada dokumen turut disifar — semua SO terjejas
+	# (registri + baris bermedan booking), snapshot booking, dan sibling group
+	# (jualan keluar daripada prestasi semasa).
+	affected = {r.sales_order for r in rows if r.sales_order} | set(so_names)
+	for so_name in affected:
+		commission_writeback.writeback_order_commission(so_name)
+	commission_writeback.writeback_booking_totals(booking_name)
+	commission_writeback.writeback_siblings(
+		commission_writeback._pairs_for_orders(list(affected)), exclude_sos=affected
+	)
 
 
 # ══════════════════════════════════════════════════
@@ -455,13 +482,14 @@ def _sync_order_status(so_name: str) -> None:
 			"status": ("in", list(LIVE_STATUSES)),
 		},
 		fields=["name", "status", "notes", "currency", "sales_amount",
-			"commission_amount", "period"],
+			"commission_amount", "period", "released_early"],
 	)
 	if not rows:
 		return
 
 	new_status = resolve_order_status(so_name)
 	invoices = [] if new_status == STATUS_DENIED else _order_invoices(so_name)
+	status_changed = False
 	for row in rows:
 		_sync_invoice_rows(row["name"], invoices)
 		if row["status"] == new_status:
@@ -470,6 +498,11 @@ def _sync_order_status(so_name: str) -> None:
 		# (→ clawback); status lain kekal dikunci payout.
 		if row["status"] in SETTLED_STATUSES and new_status != STATUS_DENIED:
 			continue
+		# Baris DILEPASKAN AWAL oleh admin kekal Approved — auto-sync tidak
+		# menurunkannya ke Provisional walaupun invois belum dibayar penuh
+		# (batal SO/SI/booking tetap Denied melalui cabang di bawah).
+		if row.get("released_early") and new_status == STATUS_PROVISIONAL:
+			continue
 		if new_status == STATUS_APPROVED:
 			note = "Diluluskan: semua invois dibayar & meliputi order."
 		elif new_status == STATUS_PROVISIONAL:
@@ -477,6 +510,14 @@ def _sync_order_status(so_name: str) -> None:
 		else:
 			note = "Ditolak: Sales Order / Sales Invoice dibatalkan atau dikembalikan."
 		_apply_status(row, new_status, note)
+		status_changed = True
+	# [v82] peralihan status (kelulusan / penolakan / kaskad bonus) mengubah
+	# bersih komisen → tulis balik rekod dokumen. Penolakan turut mengeluarkan
+	# jualan daripada prestasi group semasa → kaskad sibling.
+	if status_changed:
+		commission_writeback.writeback_order_commission(so_name)
+		if new_status == STATUS_DENIED:
+			commission_writeback.writeback_siblings_for_order(so_name)
 
 
 def _sync_invoice_rows(commission_name: str, invoices: list[dict]) -> None:
@@ -666,6 +707,11 @@ def _maybe_create_clawback(commission_name: str) -> None:
 		}
 	).insert(ignore_permissions=True)
 	_refresh_hq(doc.name, live=not rate)
+	# [v82] bersih komisen order berubah (ditarik balik) → tulis balik; jualan
+	# keluar daripada prestasi group semasa → kaskad sibling.
+	if original.sales_order:
+		commission_writeback.writeback_order_commission(original.sales_order)
+		commission_writeback.writeback_siblings_for_order(original.sales_order)
 
 
 # ══════════════════════════════════════════════════

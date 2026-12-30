@@ -307,7 +307,7 @@ def _price_rules_json(applied_price_info, rule_ctx):
 	return frappe.as_json(snap) if snap else None
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["POST"])
 @rate_limit(key="ip", limit=15, seconds=3600)
 def confirm_booking(travel_date: str, selections: str, billing: str,
                     payment_type: str = "Full Payment", payment_method: str = "Online Payment",
@@ -1850,7 +1850,12 @@ def _recompute_booking_status(so_name, exclude_current=False, fire_flows=True):
     # error kalau addon feature belum di-deploy (doctype belum wujud lagi
     # semasa migration progresif).
     if frappe.db.exists("DocType", "Booking Addon"):
-        addon_order_name = frappe.db.get_value("Booking Addon", {"sales_order": so_name}, "name")
+        # [v76] Booking Addon tiada link sales_order (medan dibuang) — SO
+        # addon dibaca melalui reverse link Sales Order.custom_booking_addon
+        # (corak sama manual_payment di atas). Corak filter lama
+        # {"sales_order": …} merosakkan submit PE (Unknown column).
+        addon_order_name = frappe.db.get_value(
+            "Sales Order", so_name, "custom_booking_addon")
         if addon_order_name:
             frappe.get_doc("Booking Addon", addon_order_name).refresh_payment_status()
 

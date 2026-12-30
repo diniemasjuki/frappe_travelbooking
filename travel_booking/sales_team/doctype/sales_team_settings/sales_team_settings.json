@@ -16,6 +16,7 @@
   "approve_commission_on_si_status",
   "column_break_calc",
   "clawback_on_cancel",
+  "writeback_sales_team",
   "fx_section",
   "fx_max_age_days",
   "company_accounts_section",
@@ -86,6 +87,13 @@
    "fieldname": "clawback_on_cancel",
    "fieldtype": "Check",
    "label": "Auto Deny / Clawback on Booking Cancel"
+  },
+  {
+   "default": 1,
+   "description": "Tulis balik komisen TERKINI ke dokumen jualan: medan standard commission_rate + incentives pada table Sales Team Sales Order / Sales Invoice, dan snapshot komisen pada Booking. Masa nyata (setiap perubahan SO / status invois / clawback) dan kadar terkunci semasa tutup bulan. Komisen per order sentiasa mencerminkan prestasi group semasa.",
+   "fieldname": "writeback_sales_team",
+   "fieldtype": "Check",
+   "label": "Write-back Commission to SO / SI / Booking"
   },
   {
    "fieldname": "fx_section",

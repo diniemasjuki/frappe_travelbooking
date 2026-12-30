@@ -109,7 +109,7 @@ function rooms_list_merge_guest(g, r) {
 		room_id: r.room_id, cabin_no: r.cabin_no,
 		stateroom_no: r.stateroom_no, room_category: r.room_category,
 		room_privacy: r.room_privacy, cabin_is_confirmed: r.cabin_confirmed,
-		delegate_no: r.delegate_no, trip_group: r.trip_group,
+		delegate_no: r.delegate_no, travel_date: r.travel_date,
 	};
 }
 

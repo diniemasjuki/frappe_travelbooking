@@ -19,6 +19,12 @@
 //     strip ringkasan).
 //   Skop penuh (trips/group dates/packages/guest types) & Discount
 //   Amounts (Fixed Amount) kekal borang doctype standard — Edit deep-link.
+// [Dec 2026] RULE TAMBAHAN (is_stackable): lalai rule = Rule Tunggal
+//   (best-only). Rule ditanda Stackable ditambah ATAS rule tunggal yang
+//   menang — enjin api/price_rule.py. GUARD validate doctype: rule
+//   Tambahan WAJIB ada scope, jadi ia hanya boleh ditanda di BORANG
+//   doctype (Edit) bersama scope-nya — bukan dalam dialog cipta.
+//   Badge "Stackable" pada senarai & modal detail (paparan sahaja).
 //
 // Di-include ke dalam scope IIFE page oleh render_include (concatenation)
 // — kongsi closure dengan fail seksyen lain. Backend: price_rule_admin
@@ -59,6 +65,11 @@
 		{ label: 'Inactive', value: prlByActive.inactive || 0, tone: C.gray },
 	]);
 
+	// Mode gabungan rule — Stackable (Rule Tambahan, ditambah atas rule
+	// tunggal) vs Single (Rule Tunggal, best-only).
+	const prlModeBadge = (r) => (r.is_stackable
+		? badge('Stackable', C.blue) : '<span class="text-muted">Single rule</span>');
+
 	const prlUsageSummaryHtml = () => summaryStrip([
 		{ label: 'Booking',
 			value: prlUsageTotal
@@ -74,7 +85,8 @@
 		<tr class="tm-prl-row" data-rule="${esc(r.name)}"
 			title="Click → price rule details">
 			<td>
-				<div class="font-weight-bold">${esc(r.rule_name || r.name)}</div>
+				<div class="font-weight-bold">${esc(r.rule_name || r.name)}
+					${r.is_stackable ? prlModeBadge(r) : ''}</div>
 				<div class="text-muted text-small">${esc(r.name)}${r.promo_label
 					? ' · ' + esc(r.promo_label) : ''}</div>
 			</td>
@@ -204,6 +216,7 @@
 						<span class="text-muted text-small font-weight-normal"> (Percentage)</span>`,
 					'col-6 col-md-3')}
 				${field('Priority', r.priority ?? 0, 'col-6 col-md-3')}
+				${field('Stacking', prlModeBadge(r), 'col-6 col-md-3')}
 				${field('Last Modified', esc(webFmtDate(r.modified)), 'col-6 col-md-3')}
 				${field('Valid From', esc(webFmtDate(r.valid_from)), 'col-6 col-md-3')}
 				${field('Valid Until', esc(webFmtDate(r.valid_until)), 'col-6 col-md-3')}
@@ -290,6 +303,10 @@
 						<label class="form-check-label" for="tm-prl-active">
 							Active — effective immediately for new prices</label>
 					</div>
+					<div class="text-muted text-small mt-2">To make this an <strong>additional
+						(stackable)</strong> rule instead of a single best-only rule, tick
+						"Stackable" in the doctype form together with its scope — a stackable
+						rule must have at least one scope (validate enforces it).</div>
 				</div>
 				<div class="col-12 col-md-6">
 					<div class="row">
@@ -431,6 +448,8 @@
 				{ key: 'active', label: 'All status',
 					of: (r) => (r.is_active ? 'Active' : 'Inactive') },
 				{ key: 'type', label: 'All types', of: (r) => r.discount_type || '' },
+				{ key: 'stack', label: 'All modes',
+					of: (r) => (r.is_stackable ? 'Stackable' : 'Single rule') },
 			],
 			sortable: [
 				{ key: 'name', val: (r) => (r.rule_name || r.name || '').toLowerCase() },

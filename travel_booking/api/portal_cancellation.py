@@ -356,10 +356,21 @@ def decide_cancellation_request(request: str, decision: str,
         bdoc = frappe.get_doc("Booking", booking_name)
         bdoc.status = "Cancelled"
         bdoc.save(ignore_permissions=True)
+        # [Dec 2026] REFUND TRACKING — rekod jumlah BAYAR semasa approval
+        # sebagai sasaran refund yang stabil (SO berbayar kekal selepas
+        # cascade); 'Not Required' bila tiada bayaran. Import lazy — elak
+        # litar import dengan cancellation_admin (yang delegate ke sini).
+        from travel_booking.api.cancellation_admin import (
+            _booking_paid_info,
+            _refund_init_fields,
+        )
+        paid, currency = _booking_paid_info(booking_name)
+        refund_fields = _refund_init_fields(paid, currency)
         frappe.db.set_value("Booking Cancellation Request", req.name, {
             "status": "Approved",
             "decided_by": frappe.session.user,
             "decision_reason": decision_reason,
+            **refund_fields,
         })
         frappe.db.commit()
         _audit(
@@ -367,7 +378,10 @@ def decide_cancellation_request(request: str, decision: str,
             "Booking Cancelled (Request Approved)",
             "Cancellation request " + req.name + " approved by " +
             frappe.session.user + ". Customer reason: " + req.reason +
-            ". Admin notes: " + (decision_reason or "-"),
+            ". Admin notes: " + (decision_reason or "-") +
+            (" Paid: " + str(paid) + " " + (currency or "") +
+             " — refund tracking set " + refund_fields["refund_status"] +
+             " (manual)." if paid > _EPS else ""),
         )
         try:
             _send_cancellation_email(booking_name, req.reason)
@@ -377,7 +391,9 @@ def decide_cancellation_request(request: str, decision: str,
                 message=frappe.get_traceback(),
             )
         return {"success": True, "request": req.name, "status": "Approved",
-                "booking_status": "Cancelled"}
+                "booking_status": "Cancelled",
+                "refund_status": refund_fields["refund_status"],
+                "refundable": paid, "refund_currency": currency}
 
     # Rejected
     frappe.db.set_value("Booking Cancellation Request", req.name, {

@@ -16,7 +16,7 @@ from travel_booking.api._helpers import get_customer_by_email, get_customer_phon
 # 2. SEND OTP
 # ══════════════════════════════════════════════
 
-@frappe.whitelist(allow_guest=True, methods=["POST"])
+@frappe.whitelist(allow_guest=True, methods=["POST"], rate_limit=None)
 def send_otp(email: str):
     email = (email or "").strip().lower()
     if not email:
@@ -175,7 +175,7 @@ def send_otp(email: str):
 # 3. VERIFY OTP
 # ══════════════════════════════════════════════
 
-@frappe.whitelist(allow_guest=True, methods=["POST"])
+@frappe.whitelist(allow_guest=True, methods=["POST"], rate_limit=None)
 def verify_otp(email: str, otp: str):
     email     = email.strip().lower()
     cache_key = "booking_otp_" + email
