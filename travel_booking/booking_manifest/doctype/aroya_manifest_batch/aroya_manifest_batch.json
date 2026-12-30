@@ -30,7 +30,12 @@
   "column_break_zkqr",
   "column_order",
   "column_kinds",
-  "upload_defaults"
+  "upload_defaults",
+  "cabin_list_section",
+  "cabin_list_filename",
+  "column_break_cbnl",
+  "cabin_list_updated_on",
+  "cabin_list_report"
  ],
  "fields": [
   {
@@ -180,10 +185,39 @@
    "fieldtype": "Long Text",
    "label": "Upload Defaults",
    "read_only": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "cabin_list_section",
+   "fieldtype": "Section Break",
+   "label": "Cabin List Update (Proses 2)"
+  },
+  {
+   "fieldname": "cabin_list_filename",
+   "fieldtype": "Data",
+   "label": "Cabin List Filename",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_cbnl",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "cabin_list_updated_on",
+   "fieldtype": "Datetime",
+   "label": "Cabin List Updated On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cabin_list_report",
+   "fieldtype": "Code",
+   "label": "Cabin List Report",
+   "options": "JSON",
+   "read_only": 1
   }
  ],
  "links": [],
- "modified": "2026-12-23 00:00:00.000000",
+ "modified": "2026-12-30 12:10:00.000000",
  "modified_by": "Administrator",
  "module": "Booking Manifest",
  "name": "Aroya Manifest Batch",

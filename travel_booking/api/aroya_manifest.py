@@ -28,9 +28,29 @@
 #   update_row_value()      — "update listing" kolum milik manifest.
 #   remove_batch()          — buang batch + baris (guard bila ada assignment).
 #
+# PROSES 2 — CABIN LIST (Excel yang Aroya balas dengan Stateroom # + Delegate #
+# baharu): 
+#   cabin_list_preview()    — parse + padankan baris Excel ↔ baris manifest
+#                             (first name + last name + birth date + kategori),
+#                             pulang preview perubahan per baris (tiada tulisan).
+#   cabin_list_apply()      — laksana preview yang sama + tulis-balik ke Booking
+#                             Reservation (hanya delegate_no + stateroom_no
+#                             sahaja — aroya_guest_no tidak disentuh) +
+#                             semakan semula + laporan.
+#                             Baris Excel "extra" (tiada padanan) mengisi baris
+#                             manifest KOSONG / dilampir sebagai baris baharu dan
+#                             ditanda not_in_reservation.
+#   refresh_from_reservations() — "Sync from Reservation": garap semula
+#                             kolum bersumber reservation (nama, lahir,
+#                             kontak…) untuk baris yang terpaut, ikut nilai
+#                             Booking Reservation yang terkini.
+# PROSES 3 — export_group_manifest(): borang semakan "Group Manifest".
+#
 # PRINSIP CUTOVER: modul/doctype/page semuanya BARU + aditif. Rekod Rooming
 # Aroya lama (tanpa `batch`) tidak disentuh; cabin_registry keutamakan baris
-# ber-batch bila wujud.
+# ber-batch bila wujud. Medan skema baharu (not_in_reservation, cabin_list_*)
+# diakses melalui has_field supaya selamat kalau backend dah reload tetapi
+# site belum di-migrate.
 
 import base64
 import io
@@ -77,6 +97,37 @@ MANIFEST_COLUMNS = [
 	{"header": "Localized Last Name",  "fieldname": "localized_last_name",  "kind": "text", "source": "traveller"},
 	{"header": "SMS Can Contact",      "fieldname": "sms_can_contact",      "kind": "bool", "source": "static_default"},
 ]
+
+# ── CABIN LIST (proses 2) ─────────────────────────────────────────────
+# Kolum MILIK AROYA — sentiasa dikemaskini daripada cabin list (nilai Excel
+# bukan-kosong menang, sel kosong tidak memadam nilai sedia ada). Kolum lain
+# (bersumber reservation / default tetap / Country of Birth) hanya dikemaskini
+# bila operator tandakan "apply_details" dalam preview — cth bandar & telefon
+# dalam fail Aroya bukan salinan tepat data reservation.
+# Kunci canonical (bentuk _norm_header_key — casefold, tanpa '*').
+_CABIN_ALWAYS_KEYS = frozenset((
+	"stateroom #", "delegate #", "guest #", "stateroom category", "voyage #"))
+
+# Kolum yang MESTI ada dalam fail cabin list.
+_CABIN_REQUIRED_HEADERS = ("First Name", "Last Name", "Birth Date",
+	"Stateroom Category", "Stateroom #", "Delegate #", "Guest #")
+
+# Kolum voyage-level di luar MANIFEST_COLUMNS yang ada medan sendiri pada
+# Rooming Aroya / batch → (fieldname, kind).
+_VOYAGE_COLUMN_FIELDS = {
+	"Ship": ("ship", "text"),
+	"Package Type": ("package_type", "text"),
+	"Sail Date From": ("sail_date_from", "date"),
+	"Sail Date To": ("sail_date_to", "date"),
+}
+
+# Label "Stateroom #" yang bermaksud bilik fizikal BELUM ditetapkan.
+_PLACEHOLDER_CABINS = ("gty",)
+
+# Borang semakan "Group Manifest" (proses 3) — format Aroya/Versonix.
+GROUP_MANIFEST_TITLE = "Group Manifest"
+GROUP_MANIFEST_SUBTITLE = "to be added only if the goup is not logged on Versonix/Otalio"
+GROUP_MANIFEST_HEADERS = ["#", "Name", "Last Name", "DOB", "Nat.", "Cabin Nr.", "Passport Nr."]
 
 # Default tetap (source=static_default) — diisi masa upload pada sel kosong.
 # TIADA lagi kolum default_prompt: wizard langkah "Default Values for Empty
@@ -131,9 +182,55 @@ _TRAVELLER_SOURCE_FIELDS = {
 	"Localized Last Name": "traveller_last_name",
 }
 
-# Header terbitan daripada no telefon traveller (Intl.Code & negara) —
-# diekstrak ketika assignment dibuat.
-_PHONE_DERIVED_HEADERS = ("Intl.Code", "Intl.Code Country")
+# Header kolum bersumber reservation → medan Rooming Aroya. Masa assign DAN
+# "Sync from Reservation" menulis kolum ini daripada nilai reservation terkini.
+_RESERVATION_ROW_FIELDS = {
+	"Last Name": "last_name",
+	"First Name": "first_name",
+	"Gender": "gender",
+	"Birth Date": "birthdate",
+	"Residency": "residency",
+	"Email": "email",
+	"Telephone": "telephone",
+	"City": "city",
+	"State": "state",
+	"Localized First Name": "localized_first_name",
+	"Localized Last Name": "localized_last_name",
+	"Intl.Code": "int_code",
+	"Intl.Code Country": "intcode_country",
+}
+
+# No. passport diambil daripada reservation bila manifest ada kolum passport —
+# tetapi BUKAN kolum passport yang lain (expiry, tempat keluar, gambar…).
+_PASSPORT_EXCLUDED = ("expir", "issue", "place", "country", "img", "image", "gambar", "scan", "attachment")
+
+
+def _is_passport_number_header(label: str) -> bool:
+	""""Passport", "Passport No", "Passport Nr." → ya; "Passport Expiry" → tidak."""
+	key = _norm_header_key(label)
+	return key.startswith("passport") and not any(t in key for t in _PASSPORT_EXCLUDED)
+
+
+def _reservation_column_values(occ, hmap: dict) -> tuple:
+	"""Satu Booking Reservation (occ = baris mirror traveller) → nilai kolum
+	bersumber reservation: (fieldname → nilai storan, label storan → nilai).
+	Satu-satunya derivation untuk kolum ini — dipakai _assign_one dan
+	refresh_from_reservations supaya kedua-dua aliran serupa."""
+	phone_code, phone_country = _split_calling_code(occ.traveller_phone)
+	field_values, raw_values = {}, {}
+	for header, field in _RESERVATION_ROW_FIELDS.items():
+		if header == "Intl.Code":
+			stored = phone_code
+		elif header == "Intl.Code Country":
+			stored = phone_country
+		else:
+			value = getattr(occ, _TRAVELLER_SOURCE_FIELDS[header], None)
+			stored = "" if value in (None, "") else (
+				value.isoformat() if isinstance(value, (datetime, date_obj)) else str(value))
+		field_values[field] = stored
+		raw_values[hmap.get(_norm_header_key(header), header)] = stored
+	return field_values, raw_values
+
 
 # Panggilan antarabangsa → nama negara (longest-prefix match).
 _CALLING_CODES = {
@@ -480,7 +577,7 @@ def get_batch(batch: str) -> dict:
 	_require_booking_manager()
 	bdoc = _load_batch(batch)
 	rows = _batch_rows(batch)
-	groups, categories = _group_rows(rows)
+	groups, categories = _group_rows(rows, _rows_not_in_reservation(batch))
 
 	traveller_names = {}
 	linked = [r.traveller_link for r in rows if r.traveller_link]
@@ -498,7 +595,21 @@ def get_batch(batch: str) -> dict:
 		"delegates": groups,
 		"categories": categories,
 		"traveller_names": traveller_names,
+		# Flag keupayaan — klien hanya papar UI cabin list / group manifest bila
+		# backend yang melayan request dah ada endpoint berkenaan.
+		"capabilities": {"cabin_list": True, "group_manifest": True, "reservation_sync": True},
 	}
+
+
+def _rows_not_in_reservation(batch: str) -> set:
+	"""Nama baris manifest yang ditanda "not in booking reservation" oleh
+	cabin list (medan skema baharu — set kosong bila belum di-migrate)."""
+	if not frappe.get_meta(MANIFEST_ROW).has_field("not_in_reservation"):
+		return set()
+	return set(frappe.get_all(
+		MANIFEST_ROW,
+		filters={"batch": batch, "not_in_reservation": 1},
+		pluck="name", limit_page_length=0))
 
 
 def _load_batch(batch: str):
@@ -511,6 +622,19 @@ def _load_batch(batch: str):
 def _batch_meta(bdoc) -> dict:
 	headers = json.loads(bdoc.column_order or "[]")
 	kinds = json.loads(bdoc.column_kinds or "[]")
+	# Ringkasan cabin list terakhir (proses 2) — medan skema baharu, getattr
+	# supaya selamat sebelum migrate.
+	cabin_list = None
+	if getattr(bdoc, "cabin_list_updated_on", None):
+		try:
+			report = json.loads(bdoc.cabin_list_report or "{}")
+		except Exception:
+			report = {}
+		cabin_list = {
+			"filename": bdoc.cabin_list_filename or "",
+			"updated_on": bdoc.cabin_list_updated_on,
+			"summary": report.get("summary") or {},
+		}
 	return {
 		"name": bdoc.name,
 		"batch_title": bdoc.batch_title,
@@ -527,6 +651,7 @@ def _batch_meta(bdoc) -> dict:
 		"assigned_rows": bdoc.assigned_rows or 0,
 		"headers": headers,
 		"kinds": kinds,
+		"cabin_list": cabin_list,
 	}
 
 
@@ -551,8 +676,12 @@ def _delegate_key(value) -> str:
 	return value.casefold()
 
 
-def _group_rows(rows: list) -> tuple:
-	"""Baris terkurun ikut delegate (susunan upload kekal) + ringkasan kategori."""
+def _group_rows(rows: list, not_in_reservation: set = None) -> tuple:
+	"""Baris terkurun ikut delegate (susunan upload kekal) + ringkasan kategori.
+
+	`not_in_reservation` — set nama baris yang ditanda cabin list sebagai tiada
+	Booking Reservation (ditanda "not in booking reservation" pada UI)."""
+	not_in_reservation = not_in_reservation or set()
 	groups: dict = {}
 	for r in rows:
 		key = _delegate_key(r.delegrate_no) or "?"
@@ -584,6 +713,7 @@ def _group_rows(rows: list) -> tuple:
 				"birthdate": r.birthdate,
 				"traveller_link": r.traveller_link or "",
 				"assigned": bool(r.traveller_link),
+				"not_in_reservation": r.name in not_in_reservation,
 			} for r in g["rows"]],
 		})
 
@@ -842,48 +972,27 @@ def _assign_one(batch: str, delegate_no: str, reservation: str) -> dict:
 			title=_("Room Size Mismatch"),
 		)
 
-	headers_fields = {
-		"Last Name": "last_name",
-		"First Name": "first_name",
-		"Gender": "gender",
-		"Birth Date": "birthdate",
-		"Residency": "residency",
-		"Email": "email",
-		"Telephone": "telephone",
-		"City": "city",
-		"State": "state",
-		"Localized First Name": "localized_first_name",
-		"Localized Last Name": "localized_last_name",
-		"Intl.Code": "int_code",
-		"Intl.Code Country": "intcode_country",
-	}
+	# Intl.Code & Intl.Code Country — terbitan no telefon traveller
 	hmap = _canonical_to_actual_map(json.loads(bdoc.column_order or "[]"))
+	stateroom = _real_cabin(rows[0].stateroom_no)
+	has_flag = frappe.get_meta(MANIFEST_ROW).has_field("not_in_reservation")
 	assigned = []
 	for row, occ in zip(rows, occupants):
 		raw = json.loads(row.raw_values or "{}")
 		pristine = json.loads(row.pristine_values or "{}")
 		updates = {"traveller_link": occ.name}
+		if has_flag:
+			# Baris yang dahulu "not in booking reservation" kini berpaut.
+			updates["not_in_reservation"] = 0
 
-		# Intl.Code & Intl.Code Country — terbitan no telefon traveller
-		phone_code, phone_country = _split_calling_code(occ.traveller_phone)
-		for header in _PHONE_DERIVED_HEADERS:
-			if header == "Intl.Code":
-				derived = phone_code
-			else:
-				derived = phone_country
-			raw[hmap.get(_norm_header_key(header), header)] = derived
-			field = headers_fields.get(header)
-			if field:
-				updates[field] = derived
-
-		for header, mirror in _TRAVELLER_SOURCE_FIELDS.items():
-			value = getattr(occ, mirror, None)
-			stored = "" if value in (None, "") else (
-				value.isoformat() if isinstance(value, (datetime, date_obj)) else str(value))
-			raw[hmap.get(_norm_header_key(header), header)] = stored
-			field = headers_fields.get(header)
-			if field:
-				updates[field] = _parse_date(stored) if field == "birthdate" else stored
+		# Kulum bersumber reservation (nama, tarikh lahir, kontak…) — helper
+		# yang sama dipakai "Sync from Reservation".
+		values, raw_values = _reservation_column_values(occ, hmap)
+		raw.update(raw_values)
+		updates.update({
+			field: _parse_date(stored) if field == "birthdate" else stored
+			for field, stored in values.items()
+		})
 		frappe.db.set_value(MANIFEST_ROW, row.name, {
 			**updates,
 			"raw_values": json.dumps(raw, ensure_ascii=False),
@@ -891,11 +1000,16 @@ def _assign_one(batch: str, delegate_no: str, reservation: str) -> dict:
 		})
 		assigned.append({"row": row.name, "reservation": occ.name,
 			"guest": occ.traveller_full_name or ""})
-		frappe.db.set_value("Booking Reservation", occ.name, {
+		res_updates = {
 			"delegate_no": (rows[0].delegrate_no or "").strip(),
-			# Guest # manifest → aroya_guest_no pada reservation (rujukan)
-			"aroya_guest_no": _as_int(row.guest_no),
-		})
+			# Guest # manifest → aroya_guest_no pada reservation (rujukan);
+			# lajur Int NOT NULL → 0 bila kosong
+			"aroya_guest_no": _as_int(row.guest_no) or 0,
+		}
+		if stateroom:
+			# Baris dah ada kabin sebenar (cabin list) → reservation mengikut
+			res_updates["stateroom_no"] = stateroom
+		frappe.db.set_value("Booking Reservation", occ.name, res_updates)
 
 	_refresh_batch_counters(batch)
 	return {
@@ -923,6 +1037,7 @@ def release_room(batch: str, delegate_no: str) -> dict:
 		frappe.throw(_("Delegate {0} has no assignment to release.").format(delegate_no))
 
 	delegate_value = (linked[0].delegrate_no or "").strip()
+	cabin_value = (linked[0].stateroom_no or "").strip()
 	hmap = _canonical_to_actual_map(json.loads(
 		frappe.db.get_value(MANIFEST_BATCH, batch, "column_order") or "[]"))
 	released = []
@@ -951,8 +1066,14 @@ def release_room(batch: str, delegate_no: str) -> dict:
 	for reservation in set(released):
 		current = frappe.db.get_value("Booking Reservation", reservation, "delegate_no")
 		if (current or "").strip() == delegate_value:
-			frappe.db.set_value("Booking Reservation", reservation,
-				{"delegate_no": None, "aroya_guest_no": 0})  # lajur Int NOT NULL
+			updates = {"delegate_no": None, "aroya_guest_no": 0}  # lajur Int NOT NULL
+			# Kabin sebenar yang ditulis cabin list batch ini → kosongkan juga
+			# (elak reservation tertekak "already has stateroom … assigned").
+			cabin = _real_cabin(cabin_value)
+			if cabin and (frappe.db.get_value(
+					"Booking Reservation", reservation, "stateroom_no") or "").strip() == cabin:
+				updates["stateroom_no"] = None
+			frappe.db.set_value("Booking Reservation", reservation, updates)
 
 	_refresh_batch_counters(batch)
 	frappe.db.commit()
@@ -1217,6 +1338,958 @@ def _export_cell(stored: str, kind: str):
 	return stored
 
 
+@frappe.whitelist()
+def refresh_from_reservations(batch: str) -> dict:
+	""""Sync from Reservation" — garap semula maklumat TERKINI daripada
+	Booking Reservation untuk semua baris manifest yang terpaut: nama, jantina,
+	tarikh lahir, residency, emel, telefon, bandar, negeri, localized name,
+	Intl.Code (+ no passport jika manifest ada kolum passport).
+
+	Kolum milik Aroya (Delegate #, Stateroom #, kategori) dan reservation
+	TIDAK diubah. Pulang laporan baris yang berubah + medan yang berubah."""
+	_require_booking_manager()
+	frappe.db.get_value(MANIFEST_BATCH, batch, "name", for_update=True)
+	bdoc = _load_batch(batch)
+	rows = _batch_rows(batch)
+	linked = [r.traveller_link for r in rows if r.traveller_link]
+	if not linked:
+		frappe.throw(_("No manifest row in this batch is linked to a Booking Reservation yet."),
+			title=_("Nothing to Sync"))
+	res_info = {
+		x["name"]: x for x in frappe.get_all(
+			"Booking Reservation", filters={"name": ["in", linked]},
+			fields=["name", "status", "traveller_passportno"]
+				+ sorted(set(_TRAVELLER_SOURCE_FIELDS.values())),
+			limit_page_length=0)
+	}
+	column_order = json.loads(bdoc.column_order or "[]")
+	hmap = _canonical_to_actual_map(column_order)
+	passport_label = next((h for h in column_order if _is_passport_number_header(h)), None)
+
+	changed, skipped, warnings = [], 0, []
+	for r in rows:
+		if not r.traveller_link:
+			skipped += 1  # baris crew / belum assign — tiada reservation untuk disegerak
+			continue
+		info = res_info.get(r.traveller_link)
+		if not info:
+			warnings.append(_("Row {0}: linked Booking Reservation {1} no longer exists.")
+				.format(r.row_index, r.traveller_link))
+			continue
+		raw = json.loads(r.raw_values or "{}")
+		values, raw_values = _reservation_column_values(info, hmap)
+		if passport_label:
+			raw_values[passport_label] = (info.traveller_passportno or "").strip()
+		different = [label for label, value in raw_values.items()
+			if (raw.get(label, "") or "") != value]
+		if not different:
+			continue
+		raw.update(raw_values)
+		frappe.db.set_value(MANIFEST_ROW, r.name, {
+			**{field: _parse_date(stored) if field == "birthdate" else stored
+				for field, stored in values.items()},
+			"raw_values": json.dumps(raw, ensure_ascii=False),
+		})
+		changed.append({
+			"row_index": r.row_index,
+			"name": " ".join(x for x in (values["first_name"], values["last_name"]) if x),
+			"reservation": r.traveller_link,
+			"fields": different,
+		})
+		if info.status == "Cancelled":
+			warnings.append(_("Row {0}: {1} is linked to a cancelled Booking Reservation.")
+				.format(r.row_index, r.traveller_link))
+	frappe.db.commit()
+	return {
+		"ok": True, "batch": batch,
+		"rows_linked": len(linked), "rows_changed": len(changed),
+		"rows_without_reservation": skipped,
+		"changed": changed, "warnings": warnings,
+	}
+
+
+@frappe.whitelist()
+def export_group_manifest(batch: str):
+	"""PROSES 3 — download borang semakan "Group Manifest" (format Aroya/
+	Versonix): #, Name, Last Name, DOB, Nat., Cabin Nr., Passport Nr.
+
+	Satu baris per tetamu manifest (urutan baris batch; baris tanpa nama
+	ditinggalkan). Nat. = Residency manifest; Passport Nr. daripada Booking
+	Reservation yang terpaut (kolum "Passport…" dalam manifest diutamakan
+	bila ada)."""
+	_require_booking_manager()
+	from openpyxl import Workbook
+	from openpyxl.styles import Border, Font, Side
+	from openpyxl.utils import get_column_letter
+
+	bdoc = _load_batch(batch)
+	rows = _batch_rows(batch)
+	column_order = json.loads(bdoc.column_order or "[]")
+	hmap = _canonical_to_actual_map(column_order)
+	passport_header = next((h for h in column_order if _is_passport_number_header(h)), None)
+
+	linked = [r.traveller_link for r in rows if r.traveller_link]
+	res_info = {
+		x["name"]: x for x in frappe.get_all(
+			"Booking Reservation", filters={"name": ["in", linked]},
+			fields=["name", "traveller_passportno", "traveller_nationality"],
+			limit_page_length=0)
+	} if linked else {}
+
+	data = []
+	for r in rows:
+		first, last = (r.first_name or "").strip(), (r.last_name or "").strip()
+		if not first and not last:
+			continue
+		raw = json.loads(r.raw_values or "{}")
+		info = res_info.get(r.traveller_link) if r.traveller_link else None
+		passport = ((raw.get(passport_header) or "").strip() if passport_header else "") \
+			or ((info.traveller_passportno or "").strip() if info else "")
+		nationality = _raw_get(raw, hmap, "Residency").strip() \
+			or ((info.traveller_nationality or "").strip() if info else "")
+		data.append([
+			first, last,
+			r.birthdate.strftime("%d/%m/%Y") if r.birthdate else "",
+			nationality,
+			(r.stateroom_no or "").strip(),
+			passport,
+		])
+
+	wb = Workbook()
+	ws = wb.active
+	ws.title = GROUP_MANIFEST_TITLE
+	thin = Side(style="thin", color="FF000000")
+	border = Border(left=thin, right=thin, top=thin, bottom=thin)
+	ws["A1"] = GROUP_MANIFEST_TITLE
+	ws["A1"].font = Font(bold=True, underline="single", size=12)
+	ws["A2"] = GROUP_MANIFEST_SUBTITLE
+	ws["A2"].font = Font(italic=True, size=10)
+	header_row = 4
+	for col, title in enumerate(GROUP_MANIFEST_HEADERS, 1):
+		ws.cell(row=header_row, column=col, value=title).border = border
+	# Tiada tetamu → borang kosong (7 baris bernombor, ikut templat)
+	body = data or [[""] * 6 for _ in range(7)]
+	for i, values in enumerate(body, 1):
+		for col, value in enumerate([i] + values, 1):
+			ws.cell(row=header_row + i, column=col, value=value).border = border
+	for col, width in enumerate((4, 32, 36, 14, 8, 12, 18), 1):
+		ws.column_dimensions[get_column_letter(col)].width = width
+
+	out = io.BytesIO()
+	wb.save(out)
+	base = re.sub(r"[^\w\- ]+", "", (bdoc.batch_title or bdoc.original_filename or bdoc.name)
+		.rsplit(".", 1)[0]).strip() or bdoc.name
+	frappe.local.response.update({
+		"type": "download",
+		"filename": f"{base}-group-manifest.xlsx",
+		"filecontent": out.getvalue(),
+	})
+
+
+# ══════════════════════════════════════════════
+# CABIN LIST — proses 2: Excel balasan Aroya (Stateroom # + Delegate # baharu)
+# ══════════════════════════════════════════════
+
+@frappe.whitelist()
+def cabin_list_preview(batch: str, filedata: str, filename: str = None,
+		force_match: str = None) -> dict:
+	"""Preview padanan cabin list ↔ baris manifest — TIADA tulisan.
+
+	`force_match` — JSON {excel_row: nama baris manifest} bagi konflik nama
+	yang admin pengesahkan "orang yang sama" (checkbox dalam preview).
+
+	Return {summary, new_columns, rows[], conflicts[], warnings[], missing_from_excel[]}."""
+	_require_booking_manager()
+	return _cabin_payload(_cabin_plan(batch, filedata, filename, force_match))
+
+
+@frappe.whitelist()
+def cabin_list_apply(batch: str, filedata: str, filename: str = None,
+		apply_details: int = 0, force_match: str = None) -> dict:
+	"""Laksana cabin list — plan dikira SEMULA daripada fail yang sama (bukan
+	dari cache preview), tulis balik ke Booking Reservation (delegate_no +
+	stateroom_no sahaja), semak semula, simpan laporan pada batch.
+	Semua-atau-tiada: semakan semula gagal → throw → request di-rollback
+	oleh framework."""
+	_require_booking_manager()
+	# Kunci baris batch — serialize import serentak
+	frappe.db.get_value(MANIFEST_BATCH, batch, "name", for_update=True)
+	plan = _cabin_plan(batch, filedata, filename, force_match)
+	report = _cabin_apply(plan, apply_details=bool(int(apply_details or 0)))
+	frappe.db.commit()
+	return report
+
+
+def _cabin_plan(batch: str, filedata: str, filename: str, force_match=None) -> dict:
+	"""Padankan baris cabin list ↔ baris manifest. Struktur DALAMAN (mengandungi
+	nilai mentah + objek baris untuk apply); klien terima _cabin_payload().
+
+	Padanan 2 tahap (satu-satu, ikut urutan fail):
+	  1. first name + last name + birth date + stateroom category (tepat);
+	  2. first name + last name + birth date sahaja — kategori berubah
+	     (dilaporkan sebagai amaran "category changed").
+	  3. (manual) first name + last name sahaja bila ADMIN pengesahkan "orang
+	     yang sama" melalui `force_match` — maklumat yang berbeza dianggap
+	     data lapuk/tersilap, bukan orang lain. Traveller details baris
+	     manifest TIDAK ditindih (kulum milik Aroya sahaja).
+	Baris Excel tanpa padanan = "extra" → mengisi baris manifest KOSONG
+	(nama kosong) mengikut kumpulan delegate; lebihan → baris BAHARU.
+	Keduanya ditanda not_in_reservation (tiada Booking Reservation)."""
+	filename = (filename or "").strip() or "cabin-list.xlsx"
+	if not (filedata or "").strip():
+		frappe.throw(_("Please attach the cabin list Excel file."))
+	bdoc = _load_batch(batch)
+	content = _decode_upload(filedata)
+	sheet_name, header_row_index, headers, kinds, raw_rows = _parse_workbook(content)
+	if not raw_rows:
+		frappe.throw(_("No data rows found in the cabin list file."))
+
+	excel_keys = [_norm_header_key(h) for h in headers]
+	missing = [h for h in _CABIN_REQUIRED_HEADERS if _norm_header_key(h) not in excel_keys]
+	if missing:
+		frappe.throw(_("Cabin list is missing required column(s): {0}").format(", ".join(missing)),
+			title=_("Cabin List Format"))
+
+	# ── Kolum: kolum sedia ada mengekalkan label tersimpan; kolum BAHARU
+	#    mengikut label & kedudukan fail cabin list; kolum lama yang tiada
+	#    dalam fail dikekalkan di hujung (nilai tidak hilang). ──
+	old_headers = json.loads(bdoc.column_order or "[]")
+	old_kinds = json.loads(bdoc.column_kinds or "[]")
+	old_kind_by_label = dict(zip(old_headers, old_kinds))
+	old_key_to_label = {}
+	for h in old_headers:
+		defn = _COLUMN_INDEX.get(_norm_header_key(h))
+		old_key_to_label[_norm_header_key(defn["header"]) if defn else _norm_header_key(h)] = h
+	new_labels = [h for h in headers if _excel_key(h) not in old_key_to_label]
+	inferred = _infer_column_kinds(content, header_row_index, new_labels)
+
+	column_order, column_kinds, excel_columns, new_columns = [], [], [], []
+	for label in headers:
+		key = _excel_key(label)
+		if key in old_key_to_label:
+			target = old_key_to_label[key]
+			kind = old_kind_by_label.get(target, "text")
+		else:
+			target, kind = label, inferred.get(label, "text")
+			if label not in new_columns:
+				new_columns.append(label)
+		if target in column_order:
+			continue  # lajur duplikat (canonical sama) — pertama diambil
+		column_order.append(target)
+		column_kinds.append(kind)
+		excel_columns.append((label, target))
+	for h in old_headers:
+		if h not in column_order:
+			column_order.append(h)
+			column_kinds.append(old_kind_by_label.get(h, "text"))
+	hmap = _canonical_to_actual_map(column_order)
+
+	# ── Baris Excel → nilai storan (kunci = label storan) + kunci padanan ──
+	entries = []
+	for i, raw in enumerate(raw_rows):
+		stored = {}
+		for label, target in excel_columns:
+			value = raw.get(label, "") or ""
+			if value or target not in stored:
+				stored[target] = value
+		first = _norm_key_text(_raw_get(stored, hmap, "First Name"))
+		last = _norm_key_text(_raw_get(stored, hmap, "Last Name"))
+		dob = _norm_date(_raw_get(stored, hmap, "Birth Date"))
+		category = _norm_key_text(_raw_get(stored, hmap, "Stateroom Category"))
+		entries.append({
+			"excel_row": header_row_index + 1 + i,
+			"stored": stored,
+			"first_name": (_raw_get(stored, hmap, "First Name")).strip(),
+			"last_name": (_raw_get(stored, hmap, "Last Name")).strip(),
+			"birthdate": dob,
+			"category": (_raw_get(stored, hmap, "Stateroom Category")).strip(),
+			"delegate_no": (_raw_get(stored, hmap, "Delegate #")).strip(),
+			"guest_no": (_raw_get(stored, hmap, "Guest #")).strip(),
+			"stateroom_no": (_raw_get(stored, hmap, "Stateroom #")).strip(),
+			"key3": (first, last, dob),
+			"key4": (first, last, dob, category),
+			"status": "new_row",
+			"row": None, "fill_row": None,
+		})
+
+	# ── Padanan terhadap baris manifest ──
+	rows = _batch_rows(batch)
+	used, by_key3, by_key4, empty_rows = set(), {}, {}, []
+	for r in rows:
+		if _row_is_empty(r):
+			empty_rows.append(r)
+			continue
+		k3 = (_norm_key_text(r.first_name), _norm_key_text(r.last_name), _norm_date(r.birthdate))
+		by_key3.setdefault(k3, []).append(r)
+		by_key4.setdefault(k3 + (_norm_key_text(r.stateroom_category),), []).append(r)
+
+	for e in entries:
+		for key, bucket in (("key4", by_key4), ("key3", by_key3)):
+			free = [r for r in bucket.get(e[key], []) if r.name not in used]
+			if free:
+				e["row"], e["status"] = free[0], ("matched" if key == "key4" else "category_changed")
+				used.add(free[0].name)
+				break
+	extras = [e for e in entries if e["status"] == "new_row"]
+	# Konflik nama (nama serupa, tarikh lahir berbeza) — dengan pengesahan
+	# manual admin (`force_match`) baris tersebut dipadankan juga.
+	conflicts, force_warnings = _name_conflicts(extras, rows, used, force_match)
+	# Konflik yang BELUM disahkan "orang yang sama" = orang lain → baris BAHARU
+	# yang berasingan (TIDAK mengisi slot kosong cth slot crew).
+	unresolved = {c["excel_row"] for c in conflicts if not c["forced"]}
+	extras = [e for e in entries if e["status"] == "new_row" and e["excel_row"] not in unresolved]
+	_fill_empty_rows(extras, empty_rows)
+
+	# ── Info reservation (satu query) ──
+	linked_names = [r.traveller_link for r in rows if r.traveller_link]
+	res_info = {
+		x["name"]: x for x in frappe.get_all(
+			"Booking Reservation",
+			filters={"name": ["in", linked_names]},
+			fields=["name", "status", "delegate_no", "stateroom_no",
+				"traveller_full_name", "booking_number"],
+			limit_page_length=0)
+	} if linked_names else {}
+
+	kind_by_label = dict(zip(column_order, column_kinds))
+	key_by_label = {label: _excel_key(label) for label in column_order}
+	for e in entries:
+		_evaluate_entry(e, kind_by_label, key_by_label, res_info)
+
+	# ── Amaran ──
+	warnings = force_warnings + _cabin_warnings(entries, bdoc, hmap)
+	missing_from_excel = [{
+		"row_index": r.row_index, "name": " ".join(x for x in (r.first_name, r.last_name) if x),
+		"delegate_no": (r.delegrate_no or "").strip(), "stateroom_no": (r.stateroom_no or "").strip(),
+	} for r in rows if not _row_is_empty(r) and r.name not in used]
+
+	cabin_changes = sum(len(e["cabin_changes"]) for e in entries)
+	detail_changes = sum(len(e["detail_changes"]) for e in entries)
+	not_in = [e for e in entries if e["in_reservation"] is False]
+	plan = {
+		"batch": batch,
+		"filename": filename,
+		"content": content,
+		"sheet": sheet_name,
+		"column_order": column_order,
+		"column_kinds": column_kinds,
+		"old_column_order": old_headers,
+		"new_columns": new_columns,
+		"ship": _first_value([e["stored"] for e in entries], hmap, "Ship"),
+		"package_type": _first_value([e["stored"] for e in entries], hmap, "Package Type"),
+		"entries": entries,
+		"warnings": warnings,
+		"conflicts": conflicts,
+		"missing_from_excel": missing_from_excel,
+		"summary": {
+			"excel_rows": len(entries),
+			"rows_matched": sum(1 for e in entries if e["status"] == "matched"),
+			"category_changed": sum(1 for e in entries if e["status"] == "category_changed"),
+			"forced_matches": sum(1 for e in entries if e["status"] == "forced_match"),
+			"rows_filled_empty": sum(1 for e in entries if e["status"] == "filled_empty"),
+			"rows_added": sum(1 for e in entries if e["status"] == "new_row"),
+			"rows_with_cabin_changes": sum(1 for e in entries if e["cabin_changes"]),
+			"cabin_changes": cabin_changes,
+			"detail_changes": detail_changes,
+			"reservations_to_update": sum(1 for e in entries if e["in_reservation"] and not e["reservation_skipped"] and e["reservation_changed"]),
+			"reservations_skipped": sum(1 for e in entries if e["in_reservation"] and e["reservation_skipped"]),
+			"rows_not_in_reservation": len(not_in),
+			"manifest_rows_not_in_excel": len(missing_from_excel),
+			"name_conflicts": len(conflicts),
+			"new_columns_count": len(new_columns),
+		},
+	}
+	return plan
+
+
+def _name_conflicts(extras: list, rows: list, used: set, force_match=None) -> tuple:
+	"""Konflik nama: baris Excel "extra" yang ada baris manifest NAMA SERUPA
+	(first + last) tetapi tidak terpadan — tarikh lahir berbeza. Boleh jadi
+	orang lain, atau maklumat lapuk/tersilap. Pulang (senarai konflik untuk
+	klien, amaran).
+
+	`force_match` = {excel_row: nama baris manifest} yang admin tick dalam
+	preview ("orang yang sama") → baris Excel itu dipadankan manual ke baris
+	manifest berkenaan (status "forced_match"); hanya konflik yang tersenarai
+	diterima."""
+	by_name = {}
+	for r in rows:
+		if not _row_is_empty(r):
+			by_name.setdefault(
+				(_norm_key_text(r.first_name), _norm_key_text(r.last_name)), []).append(r)
+	conflicts, lookup = [], {}
+	for e in extras:
+		if not e["key3"][0] and not e["key3"][1]:
+			continue
+		candidates = [r for r in by_name.get(e["key3"][:2], []) if r.name not in used]
+		if not candidates:
+			continue
+		excel_dob, name = _display_date(e["birthdate"]), " ".join(
+			x for x in (e["first_name"], e["last_name"]) if x)
+		for r in candidates[:5]:  # maksimum 5 calon bagi satu baris Excel
+			manifest_dob = _display_date(r.birthdate)
+			differences = []
+			if _norm_date(e["birthdate"]) != _norm_date(r.birthdate):
+				differences.append({"header": _("Birth Date"), "excel": excel_dob, "manifest": manifest_dob})
+			if _norm_key_text(e["category"]) != _norm_key_text(r.stateroom_category):
+				differences.append({"header": _("Stateroom Category"), "excel": e["category"], "manifest": r.stateroom_category or ""})
+			lookup[(e["excel_row"], r.name)] = (e, r)
+			conflicts.append({
+				"excel_row": e["excel_row"], "row": r.name, "row_index": r.row_index,
+				"name": name,
+				"excel_birthdate": excel_dob, "manifest_birthdate": manifest_dob,
+				"differences": differences,
+				"forced": False,
+				"message": _("Row {0}: {1} was NOT matched — manifest row {2} has the same name but a different {3} (Excel {4}, manifest {5}). Tick 'same person' to match them; otherwise it will be added as a NEW row without a reservation.")
+					.format(e["excel_row"], name, r.row_index,
+						" / ".join(d["header"] for d in differences) or _("detail"),
+						" / ".join(d["excel"] or "—" for d in differences),
+						" / ".join(d["manifest"] or "—" for d in differences)),
+			})
+
+	warnings = []
+	if force_match:
+		if isinstance(force_match, str):
+			try:
+				force_match = json.loads(force_match or "{}")
+			except Exception:
+				force_match = {}
+		for key, row_name in (force_match or {}).items():
+			conf = next((c for c in conflicts
+				if str(c["excel_row"]) == str(key) and c["row"] == row_name and not c["forced"]), None)
+			if not conf:
+				warnings.append(_("Manual match for Excel row {0} was ignored — it is not a name conflict.").format(key))
+				continue
+			if conf["row"] in used:
+				warnings.append(_("Manual match for Excel row {0} was ignored — manifest row {1} is already matched to another Excel row.")
+					.format(key, conf["row_index"]))
+				continue
+			e, r = lookup[(conf["excel_row"], conf["row"])]
+			e["row"], e["status"] = r, "forced_match"
+			used.add(r.name)
+			conf["forced"] = True
+	return conflicts, warnings
+
+
+def _display_date(value) -> str:
+	"""Tarikh → dd/mm/yyyy untuk mesej; kosong bila tiada."""
+	parsed = _parse_date(_norm_date(value)) if value else None
+	return parsed.strftime("%d/%m/%Y") if parsed else ""
+
+
+def _excel_key(label: str) -> str:
+	"""Label lajur fail → kunci canonical (label tanpa '*' / casefold)."""
+	defn = _COLUMN_INDEX.get(_norm_header_key(label))
+	return _norm_header_key(defn["header"]) if defn else _norm_header_key(label)
+
+
+def _infer_column_kinds(content: bytes, header_row_index: int, labels: list) -> dict:
+	"""Aka kind (int|date|bool|text) lajur BAHARU daripada jenis sel sebenar —
+	nombor jadi nombor, tarikh jadi tarikh; teks nombor (cth no. passport
+	ber-pinggul 0) kekal teks."""
+	from openpyxl import load_workbook
+
+	if not labels:
+		return {}
+	wb = load_workbook(filename=io.BytesIO(content), data_only=True, read_only=True)
+	try:
+		ws = wb.active
+		positions = {}
+		for row in ws.iter_rows(min_row=header_row_index, max_row=header_row_index):
+			for pos, cell in enumerate(row):
+				text = "" if cell.value is None else str(cell.value).strip()
+				if text in labels and text not in positions.values():
+					positions[pos] = text
+		values = {label: [] for label in labels}
+		for row in ws.iter_rows(min_row=header_row_index + 1):
+			for pos, label in positions.items():
+				if pos < len(row) and row[pos].value not in (None, ""):
+					values[label].append(row[pos].value)
+	finally:
+		wb.close()
+	return {label: _kind_of(values[label]) for label in labels}
+
+
+def _kind_of(values: list) -> str:
+	"""Senarai nilai sel → kind storan/eksport."""
+	non_empty = [v for v in values if v not in (None, "")]
+	if not non_empty:
+		return "text"
+	if all(isinstance(v, bool) for v in non_empty):
+		return "bool"
+	if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in non_empty):
+		return "int" if all(float(v).is_integer() for v in non_empty) else "text"
+	if all(isinstance(v, (datetime, date_obj)) for v in non_empty):
+		return "date"
+	return "text"
+
+
+# Header Aroya (kunci canonical) → kunci nilai muktamad satu baris
+_FINAL_KEYS = {
+	_norm_header_key("Delegate #"): "delegate_no",
+	_norm_header_key("Guest #"): "guest_no",
+	_norm_header_key("Stateroom #"): "stateroom_no",
+	_norm_header_key("Stateroom Category"): "category",
+}
+
+
+def _cabin_always_apply(header_key: str) -> bool:
+	"""Kolum MILIK AROYA → sentiasa dikemaskini (bukan-kosong menang)."""
+	if header_key in _CABIN_ALWAYS_KEYS:
+		return True
+	defn = _COLUMN_INDEX.get(header_key)
+	if not defn:
+		return True  # kolum yang tidak dikenalpasti (cth Special Request)
+	return not (defn["source"] in ("traveller", "static_default")
+		or defn["header"] == "Country of Birth")
+
+
+def _norm_key_text(value) -> str:
+	"""Teks kunci padanan: casefold, tanda bukan-huruf/digit jadi ruang, runkup."""
+	return re.sub(r"\s+", " ", re.sub(r"[^\w]+", " ", str(value or "").casefold())).strip()
+
+
+def _norm_date(value) -> str:
+	"""Tarikh (date/datetime/string) → ISO yyyy-mm-dd untuk perbandingan.
+	String ikut format Malaysia (hari-dulu): 18/06/1953 → 1953-06-18."""
+	if value in (None, ""):
+		return ""
+	if isinstance(value, datetime):
+		return value.date().isoformat()
+	if isinstance(value, date_obj):
+		return value.isoformat()
+	text = str(value).strip()
+	for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%Y/%m/%d",
+			"%d %b %Y", "%d %B %Y"):
+		try:
+			return datetime.strptime(text, fmt).date().isoformat()
+		except ValueError:
+			continue
+	parsed = _parse_date(text)
+	return parsed.isoformat() if parsed else text.casefold()
+
+
+def _as_bool(value):
+	folded = (value or "").strip().casefold()
+	if folded in ("true", "1", "yes"):
+		return True
+	if folded in ("false", "0", "no"):
+		return False
+	return None
+
+
+def _same_cell(old: str, new: str, kind: str) -> bool:
+	"""Nilai storan lama ↔ baharu sama? (int "01"=="1", bool "FALSE"=="False",
+	tarikh format berbeza)."""
+	old, new = (old or "").strip(), (new or "").strip()
+	if old == new:
+		return True
+	if kind == "int":
+		a, b = _as_int(old), _as_int(new)
+		return a is not None and a == b
+	if kind == "bool":
+		a, b = _as_bool(old), _as_bool(new)
+		return a is not None and a == b
+	if kind == "date":
+		return bool(_norm_date(old)) and _norm_date(old) == _norm_date(new)
+	return False
+
+
+def _real_cabin(value) -> str:
+	"""Stateroom # yang merupakan kabin SEBENAR (bukan kosong / GTY)."""
+	value = (value or "").strip()
+	return "" if value.casefold() in _PLACEHOLDER_CABINS else value
+
+
+def _row_is_empty(r) -> bool:
+	"""Baris manifest tanpa nama & tanpa reservation (cth slot yang Aroya
+	tinggalkan kosong untuk crew)."""
+	return not (r.first_name or "").strip() and not (r.last_name or "").strip() and not r.traveller_link
+
+
+def _fill_empty_rows(extras: list, empty_rows: list) -> None:
+	"""Baris Excel "extra" (tiada padanan nama) → baris manifest KOSONG.
+	Extra digroup ikut delegate baharu, baris kosong ikut delegate lama;
+	kumpulan SAIZ SAMA dipadankan dahulu, jika tiada → kumpulan kosong
+	paling besar yang muat, jika tiada lagi → merentas kumpulan ikut
+	row_index. Extra yang melebihi baris kosong kekal "new_row"."""
+	if not extras or not empty_rows:
+		return
+	empty_groups = []
+	for r in empty_rows:
+		key = _delegate_key(r.delegrate_no)
+		if empty_groups and empty_groups[-1]["key"] == key:
+			empty_groups[-1]["rows"].append(r)
+		else:
+			empty_groups.append({"key": key, "rows": [r]})
+	extra_groups = []
+	for e in extras:
+		key = _delegate_key(e["delegate_no"])
+		if extra_groups and extra_groups[-1]["key"] == key:
+			extra_groups[-1]["extras"].append(e)
+		else:
+			extra_groups.append({"key": key, "extras": [e]})
+
+	for grp in extra_groups:
+		queue = grp["extras"]
+		same = [g for g in empty_groups if len(g["rows"]) == len(queue)]
+		if same:
+			for r, e in zip(same[0]["rows"], queue):
+				e["fill_row"] = r
+			empty_groups.remove(same[0])
+			continue
+		fits = [g for g in empty_groups if len(g["rows"]) >= len(queue)]
+		if fits:
+			best = max(fits, key=lambda g: len(g["rows"]))
+			for r, e in zip(best["rows"], queue):
+				e["fill_row"] = r
+			best["rows"] = best["rows"][len(queue):]
+			if not best["rows"]:
+				empty_groups.remove(best)
+			continue
+		# Muat merentas kumpulan — ikut urutan row_index
+		flat = [r for g in empty_groups for r in g["rows"]]
+		for r, e in zip(flat, queue):
+			e["fill_row"] = r
+		used = {r.name for r in flat[:len(queue)]}
+		for g in empty_groups:
+			g["rows"] = [r for r in g["rows"] if r.name not in used]
+		empty_groups = [g for g in empty_groups if g["rows"]]
+
+
+def _evaluate_entry(e: dict, kind_by_label: dict, key_by_label: dict, res_info: dict) -> None:
+	"""Satu baris Excel yang dipadankan → perubahan sel + nilai muktamad +
+	impak reservation. Dikira penuh di peringkat plan supaya preview tepat
+	sama dengan apa yang apply tulis."""
+	r = e.get("fill_row") or e["row"]
+	filling = e["fill_row"] is not None or r is None
+	if e["fill_row"] is not None:
+		e["status"] = "filled_empty"
+	raw = json.loads(r.raw_values or "{}") if r is not None else {}
+	old = {
+		"delegate_no": (r.delegrate_no or "").strip() if r is not None else "",
+		"guest_no": (r.guest_no or "").strip() if r is not None else "",
+		"stateroom_no": (r.stateroom_no or "").strip() if r is not None else "",
+		"category": (r.stateroom_category or "").strip() if r is not None else "",
+	}
+	e["old"] = old
+	e["row_index"] = r.row_index if r is not None else None
+
+	e["cabin_changes"], e["detail_changes"] = [], []
+	final = dict(old)
+	for label, new in e["stored"].items():
+		if not new:
+			continue  # sel kosong TIDAK memadam nilai sedia ada
+		current = (raw.get(label, "") or "").strip()
+		key = key_by_label.get(label, _norm_header_key(label))
+		if _same_cell(current, new, kind_by_label.get(label, "text")):
+			continue
+		change = {"header": label, "old": current, "new": new}
+		if filling or _cabin_always_apply(key):
+			e["cabin_changes"].append(change)
+			if key in _FINAL_KEYS:
+				final[_FINAL_KEYS[key]] = new
+		else:
+			e["detail_changes"].append(change)
+	e["final"] = final
+
+	link = (r.traveller_link or "") if r is not None else ""
+	info = res_info.get(link) if link else None
+	e["reservation"] = link if info else ""
+	e["reservation_name"] = (info.traveller_full_name or "") if info else ""
+	e["reservation_booking"] = (info.booking_number or "") if info else ""
+	e["reservation_skipped"] = ""
+	if not info:
+		e["in_reservation"] = False
+		e["reason"] = ("new_row" if r is None
+			else "empty_row_filled" if filling else "unlinked")
+		e["reservation_changed"] = False
+		return
+	e["in_reservation"] = True
+	if info.status == "Cancelled":
+		e["reservation_skipped"] = info.status
+		e["reservation_changed"] = False
+		return
+	# Tulis-balik ke reservation: HANYA delegate_no + stateroom_no sahaja
+	# (aroya_guest_no kekal seperti yang ditulis masa assign).
+	expected = {"delegate_no": final["delegate_no"]}
+	e["current_cabin"] = (info.stateroom_no or "").strip()
+	if _real_cabin(final["stateroom_no"]):
+		expected["stateroom_no"] = _real_cabin(final["stateroom_no"])
+	elif _real_cabin(old["stateroom_no"]) and e["current_cabin"] == old["stateroom_no"]:
+		expected["stateroom_no"] = ""  # kabin ditarik balik (GTY/kosong) → kosongkan
+	else:
+		expected["stateroom_no"] = e["current_cabin"]  # kekal
+	e["expected"] = expected
+	e["reservation_changed"] = (
+		(info.delegate_no or "").strip() != expected["delegate_no"]
+		or e["current_cabin"] != expected["stateroom_no"])
+
+
+def _cabin_warnings(entries: list, bdoc, hmap: dict) -> list:
+	"""Amaran semakan cabin list (MAKLUMAT — bukan penghalang)."""
+	warnings = []
+	for e in entries:
+		if e["status"] == "category_changed":
+			warnings.append(_("Row {0}: {1} {2} matched by name + birth date but the category changed {3} → {4}.")
+				.format(e["excel_row"], e["first_name"], e["last_name"], e["old"]["category"] or "—", e["category"] or "—"))
+
+	pending = [e for e in entries if not _real_cabin(e["stateroom_no"]) or not e["delegate_no"]]
+	if pending:
+		warnings.append(_("{0} row(s) have no confirmed Stateroom # (blank/GTY) or no Delegate # — existing values are kept for those cells.")
+			.format(len(pending)))
+
+	by_delegate, by_cabin = {}, {}
+	for e in entries:
+		cabin = _real_cabin(e["stateroom_no"])
+		if cabin and e["delegate_no"]:
+			by_delegate.setdefault(e["delegate_no"], set()).add(cabin)
+			by_cabin.setdefault(cabin, set()).add(e["delegate_no"])
+	for delegate, cabins in by_delegate.items():
+		if len(cabins) > 1:
+			warnings.append(_("Delegate # {0} appears with more than one Stateroom #: {1}.")
+				.format(delegate, ", ".join(sorted(cabins))))
+	for cabin, delegates in by_cabin.items():
+		if len(delegates) > 1:
+			warnings.append(_("Stateroom # {0} appears with more than one Delegate #: {1}.")
+				.format(cabin, ", ".join(sorted(delegates))))
+
+	# Kabin yang sudah dipakai reservation LAIN pada pelayaran ini
+	cabins = sorted({_real_cabin(e["final"]["stateroom_no"]) for e in entries} - {""})
+	linked = [e["reservation"] for e in entries if e["reservation"]]
+	if cabins and bdoc.cruise_schedule:
+		others = frappe.get_all(
+			"Booking Reservation",
+			filters={"trip_cruise_schedule": bdoc.cruise_schedule,
+				"stateroom_no": ["in", cabins], "status": ["!=", "Cancelled"],
+				"name": ["not in", linked] if linked else ["is", "set"]},
+			fields=["name", "stateroom_no", "traveller_full_name", "booking_number"],
+			limit_page_length=0)
+		for o in others:
+			warnings.append(_("Stateroom # {0} is already assigned to {1} ({2}) outside this manifest batch.")
+				.format(o.stateroom_no, o.traveller_full_name or o.name, o.booking_number or "-"))
+
+	sail = _first_value([e["stored"] for e in entries], hmap, "Sail Date From")
+	if sail and bdoc.sail_date_from and _norm_date(sail) != _norm_date(bdoc.sail_date_from):
+		warnings.append(_("Cabin list sail date {0} differs from the batch sail date {1}.")
+			.format(sail, bdoc.sail_date_from))
+	return warnings
+
+
+def _cabin_payload(plan: dict) -> dict:
+	"""Plan dalaman → JSON untuk klien (tanpa nilai mentah/objek baris)."""
+	keys = ("excel_row", "first_name", "last_name", "birthdate", "category",
+		"delegate_no", "guest_no", "stateroom_no", "status", "row_index", "old",
+		"reservation", "reservation_name", "reservation_booking",
+		"reservation_skipped", "reservation_changed", "in_reservation",
+		"cabin_changes", "detail_changes")
+	rows = []
+	for e in plan["entries"]:
+		row = {k: e.get(k) for k in keys}
+		target = e.get("fill_row") or e.get("row")
+		row["row"] = target.name if target is not None else ""
+		rows.append(row)
+	return {**{k: v for k, v in plan.items() if k not in ("entries", "content")}, "rows": rows}
+
+
+def _cabin_apply(plan: dict, apply_details: bool) -> dict:
+	"""Laksana plan (dalam transaction request) → tulis baris manifest +
+	reservation → semak semula → simpan laporan + fail pada batch."""
+	bdoc = _load_batch(plan["batch"])
+	row_meta = frappe.get_meta(MANIFEST_ROW)
+	batch_meta = frappe.get_meta(MANIFEST_BATCH)
+	has_flag = row_meta.has_field("not_in_reservation")
+
+	# 1) Kolum batch — kolum baharu & susunan ikut fail cabin list
+	batch_updates = {}
+	if plan["column_order"] != plan["old_column_order"]:
+		batch_updates["column_order"] = json.dumps(plan["column_order"], ensure_ascii=False)
+		batch_updates["column_kinds"] = json.dumps(plan["column_kinds"], ensure_ascii=False)
+	for field in ("ship", "package_type"):
+		if plan.get(field):
+			batch_updates[field] = plan[field]
+			setattr(bdoc, field, plan[field])
+	if batch_updates:
+		frappe.db.set_value(MANIFEST_BATCH, bdoc.name, batch_updates)
+
+	hmap = _canonical_to_actual_map(plan["column_order"])
+	date_fields = {"birthdate", "sail_date_from", "sail_date_to"}
+	spec_by_key = {_norm_header_key(c["header"]): c["fieldname"] for c in MANIFEST_COLUMNS}
+	spec_by_key.update({_norm_header_key(h): v[0] for h, v in _VOYAGE_COLUMN_FIELDS.items()})
+	field_of = {hmap.get(k): v for k, v in spec_by_key.items() if hmap.get(k)}
+
+	rows = _batch_rows(plan["batch"])
+	schedule = _load_schedule(bdoc.cruise_schedule)
+	next_index = max((r.row_index for r in rows), default=0) + 1
+	rows_updated = reservations_updated = 0
+	not_in, skipped, new_cabins = [], [], set()
+
+	for e in plan["entries"]:
+		changes = e["cabin_changes"] + (e["detail_changes"] if apply_details else [])
+		target = e.get("fill_row") or e["row"]
+		if target is not None:
+			raw = json.loads(target.raw_values or "{}")
+			updates = {}
+			for ch in changes:
+				raw[ch["header"]] = ch["new"]
+				field = field_of.get(ch["header"])
+				if field:
+					updates[field] = _parse_date(ch["new"]) if field in date_fields else ch["new"]
+			if changes:
+				updates["raw_values"] = json.dumps(raw, ensure_ascii=False)
+			if e["status"] == "filled_empty":
+				# Sumber bukan-kosong pertama → baseline "nilai asal" baris ini
+				updates["pristine_values"] = json.dumps(raw, ensure_ascii=False)
+			if has_flag and not e["in_reservation"]:
+				updates["not_in_reservation"] = 1
+			if updates:
+				frappe.db.set_value(MANIFEST_ROW, target.name, updates)
+				rows_updated += bool(changes)
+			row_name, row_index = target.name, target.row_index
+		else:
+			# Baris BAHARU (extra melebihi baris kosong) — dilampir di hujung
+			doc = _insert_manifest_row(bdoc, schedule, next_index, e["stored"], hmap)
+			next_index += 1
+			extra = {}
+			for header, (field, _kind) in _VOYAGE_COLUMN_FIELDS.items():
+				value = (e["stored"].get(hmap.get(_norm_header_key(header))) or "").strip()
+				if value:
+					extra[field] = _parse_date(value) if field in date_fields else value
+			if has_flag:
+				extra["not_in_reservation"] = 1
+			if extra:
+				frappe.db.set_value(MANIFEST_ROW, doc.name, extra)
+			rows_updated += 1
+			row_name, row_index = doc.name, next_index - 1
+		e["_applied_row"] = row_name
+
+		cabin = _real_cabin(e["final"]["stateroom_no"])
+		if cabin:
+			new_cabins.add(cabin)
+		if not e["in_reservation"]:
+			not_in.append({
+				"row": row_name, "row_index": row_index, "excel_row": e["excel_row"],
+				"name": " ".join(x for x in (e["first_name"], e["last_name"]) if x) or "(no name)",
+				"delegate_no": e["final"]["delegate_no"], "stateroom_no": e["final"]["stateroom_no"],
+				"reason": e["reason"],
+			})
+			continue
+		if e["reservation_skipped"]:
+			skipped.append({"row": row_name, "reservation": e["reservation"],
+				"name": e["reservation_name"], "status": e["reservation_skipped"]})
+			continue
+		if e["reservation_changed"]:
+			expected = e["expected"]
+			updates = {"delegate_no": expected["delegate_no"]}
+			if e["current_cabin"] != expected["stateroom_no"]:
+				updates["stateroom_no"] = expected["stateroom_no"] or None
+			frappe.db.set_value("Booking Reservation", e["reservation"], updates)
+			reservations_updated += 1
+
+	_refresh_batch_counters(plan["batch"])
+	if new_cabins and bdoc.cruise_schedule:
+		from travel_booking.api.cabin_registry import refresh_cabin_status
+		for cabin in sorted(new_cabins):
+			refresh_cabin_status(bdoc.cruise_schedule, cabin)
+
+	# 2) Semakan semula — baca semula terus dari DB (bypass cache); gagal → throw
+	#    → framework rollback request (semua-atau-tiada).
+	mismatches = _cabin_verify(plan, apply_details)
+	if mismatches:
+		frappe.throw(_("Cabin list re-check FAILED — nothing was saved. {0} mismatch(es); first: {1}")
+			.format(len(mismatches), mismatches[0]["message"]), title=_("Cabin List Verification"))
+
+	# 3) Laporan + fail asli disimpan pada batch
+	now = frappe.utils.now_datetime()
+	report = {
+		"ok": True,
+		"batch": plan["batch"],
+		"filename": plan["filename"],
+		"sheet": plan["sheet"],
+		"applied_on": now.isoformat(),
+		"applied_by": frappe.utils.get_fullname() or "",
+		"detail_changes_applied": bool(apply_details),
+		"summary": {
+			**plan["summary"],
+			"rows_updated": rows_updated,
+			"reservations_updated": reservations_updated,
+			"verified_rows": len(plan["entries"]),
+			"verified_reservations": sum(
+				1 for e in plan["entries"] if e["in_reservation"] and not e["reservation_skipped"]),
+			"verification_ok": True,
+		},
+		"new_columns": plan["new_columns"],
+		"not_in_reservation": not_in,
+		"skipped_reservations": skipped,
+		"conflicts": plan["conflicts"],
+		"warnings": plan["warnings"],
+	}
+	_attach_file(bdoc.name, plan["filename"], plan["content"])
+	if batch_meta.has_field("cabin_list_report"):
+		frappe.db.set_value(MANIFEST_BATCH, bdoc.name, {
+			"cabin_list_filename": plan["filename"][:140],
+			"cabin_list_updated_on": now,
+			"cabin_list_report": json.dumps(report, ensure_ascii=False),
+		}, update_modified=True)
+	return report
+
+
+def _cabin_verify(plan: dict, apply_details: bool) -> list:
+	"""Semakan semula selepas apply: setiap perubahan yang sepatutnya ditulis
+	benar-benar ada pada baris manifest (raw_values + medan utama), dan setiap
+	reservation terpaut mencerminkan baris tersebut. Pulang senarai mismatch
+	(kosong = lulus)."""
+	db_rows = {
+		r["name"]: r for r in frappe.db.sql(
+			"select name, delegrate_no, guest_no, stateroom_no, stateroom_category,"
+			" first_name, last_name, birthdate, raw_values from `tabRooming Aroya`"
+			" where batch=%s", plan["batch"], as_dict=1)}
+	res_names = [e["reservation"] for e in plan["entries"] if e["in_reservation"]]
+	db_res = {
+		r["name"]: r for r in frappe.db.sql(
+			"select name, delegate_no, stateroom_no from `tabBooking Reservation`"
+			" where name in %s", (tuple(res_names),), as_dict=1)} if res_names else {}
+
+	mismatches = []
+	for e in plan["entries"]:
+		label = _("Excel row {0} ({1} {2})").format(
+			e["excel_row"], e["first_name"] or "-", e["last_name"] or "-")
+		r = db_rows.get(e.get("_applied_row"))
+		if not r:
+			mismatches.append({"row": e.get("_applied_row"), "message": _("{0}: manifest row not found.").format(label)})
+			continue
+		raw = json.loads(r.raw_values or "{}")
+		for ch in e["cabin_changes"] + (e["detail_changes"] if apply_details else []):
+			if (raw.get(ch["header"], "") or "") != ch["new"]:
+				mismatches.append({"row": r["name"], "message": _("{0}: column {1} expected {2}, stored {3}.").format(
+					label, ch["header"], ch["new"], raw.get(ch["header"], ""))})
+		stored = {
+			"delegate_no": (r["delegrate_no"] or "").strip(),
+			"guest_no": (r["guest_no"] or "").strip(),
+			"stateroom_no": (r["stateroom_no"] or "").strip(),
+			"category": (r["stateroom_category"] or "").strip(),
+		}
+		for key, expected in e["final"].items():
+			if stored[key] != expected:
+				mismatches.append({"row": r["name"], "message": _("{0}: {1} expected {2}, stored {3}.").format(
+					label, key, expected, stored[key])})
+		if not e["in_reservation"] or e["reservation_skipped"]:
+			continue
+		res = db_res.get(e["reservation"])
+		if not res:
+			mismatches.append({"row": r["name"], "message": _("{0}: reservation {1} not found.").format(label, e["reservation"])})
+			continue
+		expected = e["expected"]
+		actual = {
+			"delegate_no": (res["delegate_no"] or "").strip(),
+			"stateroom_no": (res["stateroom_no"] or "").strip(),
+		}
+		if actual != expected:
+			mismatches.append({"row": r["name"], "message": _("{0}: reservation {1} expected {2}, stored {3}.").format(
+				label, e["reservation"], expected, actual)})
+	return mismatches
+
+
 # ══════════════════════════════════════════════
 # UPDATE LISTING / REMOVE
 # ══════════════════════════════════════════════
@@ -1261,14 +2334,20 @@ def remove_batch(batch: str, force: int = 0) -> dict:
 	if assigned and not force:
 		return {"needs_confirm": True, "assigned_rows": assigned}
 
-	# Lepaskan delegate_no + aroya_guest_no reservation yang ditulis batch ini
+	# Lepaskan delegate_no + aroya_guest_no (+ stateroom_no cabin list) reservation
+	# yang ditulis batch ini
 	rows = _batch_rows(batch)
 	for r in rows:
 		if r.traveller_link:
 			current = frappe.db.get_value("Booking Reservation", r.traveller_link, "delegate_no")
-			if (current or "").strip() == (r.delegrate_no or "").strip():
-				frappe.db.set_value("Booking Reservation", r.traveller_link,
-					{"delegate_no": None, "aroya_guest_no": 0})  # lajur Int NOT NULL
+			if (current or "").strip() != (r.delegrate_no or "").strip():
+				continue  # reservation dah dipindah ke delegate/batch lain
+			updates = {"delegate_no": None, "aroya_guest_no": 0}  # lajur Int NOT NULL
+			cabin = _real_cabin(r.stateroom_no)
+			if cabin and (frappe.db.get_value(
+					"Booking Reservation", r.traveller_link, "stateroom_no") or "").strip() == cabin:
+				updates["stateroom_no"] = None
+			frappe.db.set_value("Booking Reservation", r.traveller_link, updates)
 
 	for r in rows:
 		frappe.delete_doc(MANIFEST_ROW, r.name, ignore_permissions=True)

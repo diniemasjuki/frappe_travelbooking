@@ -12,6 +12,7 @@
   "column_break_zrow",
   "cruise_schedule",
   "traveller_link",
+  "not_in_reservation",
   "room_arrangement_section",
   "voyage_no",
   "stateroom_category",
@@ -90,6 +91,12 @@
    "fieldtype": "Link",
    "label": "Booking Reservation",
    "options": "Booking Reservation"
+  },
+  {
+   "default": "0",
+   "fieldname": "not_in_reservation",
+   "fieldtype": "Check",
+   "label": "Not in Booking Reservation"
   },
   {
    "fieldname": "room_arrangement_section",
@@ -323,7 +330,7 @@
  ],
  "grid_page_length": 50,
  "links": [],
- "modified": "2026-12-23 00:00:00.000000",
+ "modified": "2026-12-30 12:10:00.000000",
  "modified_by": "Administrator",
  "module": "Module Travel Booking",
  "name": "Rooming Aroya",

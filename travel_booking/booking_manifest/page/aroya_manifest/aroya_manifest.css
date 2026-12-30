@@ -8,8 +8,12 @@
  *    kad dengan padding 12/16, jadual di dalam kad.
  * Prefix kelas: amf- (struktur dikekalkan untuk JS + ujian Playwright). */
 
-.amf-root {
-	/* skala local — rujuk token Frappe dengan fallback */
+.amf-root,
+.modal:has([class^="amf-"], [class*=" amf-"]) {
+	/* skala local — rujuk token Frappe dengan fallback.
+	   Skop kedua: dialog Frappe di-render DI LUAR .amf-root (dalam .modal),
+	   jadi elemen amf-* dalam dialog (preview/ laporan cabin list, auto-assign)
+	   perlukan token yang sama. */
 	--amf-card-bg: var(--surface-elevation-2, var(--card-bg, #ffffff));
 	--amf-border: var(--card-border-color, var(--border-color, #e2e6e9));
 	--amf-muted: var(--text-muted, var(--gray-600, #6b6d70));
@@ -33,7 +37,9 @@
 	--amf-sp-3: 12px;
 	--amf-sp-4: 16px;
 	--amf-sp-5: 24px;
+}
 
+.amf-root {
 	padding: var(--amf-sp-2) 0 var(--amf-sp-5);
 	color: var(--amf-ink);
 }
@@ -381,4 +387,209 @@
    SPA; tanpa skop, peraturan ini akan terkena page desk yang lain. */
 .layout-main-section:has(.amf-root) {
 	padding: 20px;
+}
+
+/* ── Chip bahaya (not in booking reservation) ── */
+.amf-chip-danger {
+	background: var(--amf-red-bg);
+	color: var(--amf-red-ink);
+}
+
+/* ── Cabin list (proses 2) ── */
+.amf-cabin-meta {
+	font-size: var(--text-sm, 12px);
+	margin-top: var(--amf-sp-1);
+}
+
+.amf-cabin-missing-count {
+	color: var(--amf-amber-ink);
+	font-weight: 600;
+}
+
+.amf-cabin-intro p {
+	margin: 0 0 var(--amf-sp-2);
+}
+
+.amf-cabin-pick {
+	display: flex;
+	align-items: center;
+	gap: var(--amf-sp-3);
+	padding: var(--amf-sp-3) var(--amf-sp-4);
+	border: 1px dashed var(--amf-border);
+	border-radius: var(--amf-radius);
+	background: var(--amf-gray-bg);
+}
+
+.amf-cabin-pick-btn {
+	margin: 0;
+	cursor: pointer;
+}
+
+.amf-cabin-fname {
+	font-size: var(--text-sm, 12px);
+	word-break: break-all;
+}
+
+.amf-cabin-summary {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--amf-sp-2);
+	margin-bottom: var(--amf-sp-3);
+}
+
+.amf-cabin-summary .amf-chip strong {
+	margin-left: 2px;
+}
+
+.amf-cabin-note {
+	margin-bottom: var(--amf-sp-3);
+}
+
+.amf-alert {
+	border-radius: var(--amf-radius);
+	border: 1px solid transparent;
+	padding: var(--amf-sp-3) var(--amf-sp-4);
+	margin-bottom: var(--amf-sp-3);
+	font-size: var(--text-base, 13px);
+}
+
+.amf-alert ul {
+	margin: var(--amf-sp-2) 0 0;
+	padding-left: var(--amf-sp-5);
+}
+
+.amf-alert-warn {
+	background: var(--amf-amber-bg);
+	color: var(--amf-amber-ink);
+	border-color: var(--amf-amber-ink);
+}
+
+.amf-alert-danger {
+	background: var(--amf-red-bg);
+	color: var(--amf-red-ink);
+	border-color: var(--amf-red-ink);
+}
+
+.amf-cabin-table-wrap {
+	max-height: 52vh;
+	overflow: auto;
+}
+
+.amf-cabin-table {
+	font-size: var(--text-sm, 12px);
+	margin-bottom: 0;
+}
+
+.amf-cabin-table th {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	background: var(--amf-card-bg);
+	font-size: 11px;
+	letter-spacing: 0;
+	color: var(--amf-muted);
+	white-space: normal;
+	vertical-align: bottom;
+}
+
+.amf-th-sub {
+	font-weight: 400;
+	opacity: 0.8;
+}
+
+.amf-cabin-table td {
+	vertical-align: top;
+	white-space: nowrap;
+}
+
+.amf-cabin-table td:first-child {
+	white-space: normal;
+	min-width: 0;
+}
+
+.amf-cabin-table th:nth-child(1),
+.amf-cabin-table td:nth-child(1) {
+	width: 1%;
+}
+
+.amf-cabin-table td.amf-cabin-changes {
+	white-space: normal;
+	min-width: 170px;
+}
+
+.amf-cabin-table td.amf-cabin-name {
+	white-space: normal;
+	min-width: 150px;
+	max-width: 230px;
+}
+
+.amf-cabin-table details summary {
+	cursor: pointer;
+	color: var(--amf-primary);
+}
+
+.amf-cabin-table details ul {
+	margin: var(--amf-sp-1) 0 0;
+	padding-left: var(--amf-sp-4);
+}
+
+.amf-cabin-table .amf-cabin-detail {
+	color: var(--amf-muted);
+}
+
+.amf-cabin-h {
+	font-weight: 600;
+}
+
+.amf-cabin-old {
+	white-space: nowrap;
+}
+
+.amf-cabin-row-new_row td {
+	background: var(--amf-red-bg);
+}
+
+.amf-alert .amf-cabin-report-table {
+	margin: var(--amf-sp-2) 0 0;
+	background: var(--amf-card-bg);
+}
+
+/* ── Konflik nama: checkbox "orang yang sama" ── */
+.amf-conflict {
+	padding: var(--amf-sp-2) 0;
+	border-top: 1px dashed currentColor;
+}
+
+.amf-conflict-hint {
+	margin: var(--amf-sp-1) 0 var(--amf-sp-2);
+	font-weight: 400;
+	opacity: 0.9;
+}
+
+.amf-force-label {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--amf-sp-2);
+	margin: 0;
+	cursor: pointer;
+	font-weight: 600;
+}
+
+.amf-force-label input {
+	flex: 0 0 auto;
+	margin-top: 4px;
+	cursor: pointer;
+}
+
+.amf-conflict-diff {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--amf-sp-1) var(--amf-sp-4);
+	margin: var(--amf-sp-1) 0 0 calc(var(--amf-sp-4) + 14px);
+	font-size: var(--text-sm, 12px);
+	font-weight: 400;
+}
+
+.amf-conflict-forced {
+	color: var(--amf-green-ink);
 }
